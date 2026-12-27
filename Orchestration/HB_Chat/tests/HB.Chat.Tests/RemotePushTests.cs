@@ -168,6 +168,50 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Empty(_sent);
     }
 
+    /// <summary>하위 방의 답은 총괄 방에 보고로 가므로 알리지 않는다. 사람이 봐야 하는 실패와 카드는 알린다.</summary>
+    [Fact]
+    public async Task SubRoom_SignalsFailuresAndCards_NotEnds()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var lead = App.Room("총괄");
+        var ended = await EndedAsync("하위 답", "say 1");
+        var failed = await EndedAsync("하위 실패", "fail");
+        var (asking, _) = await CardAsync("하위 카드");
+        foreach (var room in new[] { ended, failed, asking }) App.Store.Update(room.Id, r => r with { IsSub = true, Lead = lead.Id });
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Equal(["승인 요청 · 하위 카드", "실패 · 하위 실패"], Take(push, devices, cookie).Select(n => n.Title).Order());
+        Hub.Stop(asking.Id);
+        foreach (var room in new[] { ended, failed }) App.Store.Update(room.Id, r => r with { ReadUpTo = 1000 });
+    }
+
+    /// <summary>백그라운드 작업을 기다리느라 끝난 답은 작업이 끝나면 이어지므로 알리지 않는다. 이어지지 않으면 그때부터 세어 알린다.</summary>
+    [Fact]
+    public async Task EndWaitingForTasks_IsSilent_UntilTheyAreGone()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var room = await EndedAsync("기다리는 방", "say 1");
+        Hub.Send(room.Id, "bghang");
+        await Until(() => Hub.RestingTasks(room.Id) == 1);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+
+        Hub.Stop(room.Id);
+        await Until(() => !Hub.HasRestingTasks(room.Id));
+        await push.LookAsync(default);
+        Assert.Empty(_sent); // 작업이 막 끝났다 — 이어지는 답이 곧 시작한다
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        Assert.Single(_sent);
+        Assert.Equal("답 끝 · 기다리는 방", Assert.Single(Take(push, devices, cookie)).Title);
+        App.Store.Update(room.Id, r => r with { ReadUpTo = 1000 });
+    }
+
     /// <summary>폰이 받아 가다 끊겼으면 다음에 다시 준다. 그 사이 새로 온 것은 띄웠다고 해도 남는다.</summary>
     [Fact]
     public async Task Notice_IsKept_UntilShown()

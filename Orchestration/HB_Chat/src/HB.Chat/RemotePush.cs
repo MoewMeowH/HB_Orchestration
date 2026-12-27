@@ -34,6 +34,8 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     /// <summary>이미 본 카드 · 방마다 이미 본 답의 끝. <see cref="LookAsync"/>만 쓴다.</summary>
     private readonly HashSet<string> _seenCards = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _seenEnds = new(StringComparer.Ordinal);
+    /// <summary>방마다 답이 끝난 뒤에도 백그라운드 작업이 돌던 것을 마지막으로 본 때. <see cref="LookAsync"/>만 쓴다.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _lastWork = new(StringComparer.Ordinal);
 
     /// <summary>이만큼 그대로면 알린다 — PC에서 보고 있으면 그 안에 답하거나 읽음이 된다.</summary>
     internal TimeSpan Wait { get; set; } = TimeSpan.FromSeconds(30);
@@ -86,11 +88,17 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     {
         foreach (var card in hub.CardsOf(room.Id))
             if (now - card.At >= Wait && _seenCards.Add(card.Id)) yield return new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id);
-        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end } || now - end.At < Wait
+        if (hub.RestingTasks(room.Id) > 0) _lastWork[room.Id] = now;
+        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end }
             || _seenEnds.TryGetValue(room.Id, out var seen) && seen == end.At) yield break;
+        var ok = end.Outcome == TurnOutcome.Ok;
+        // 백그라운드 작업을 기다리느라 끝난 답은 작업이 끝나면 이어진다 — 이어지지 않으면 그때부터 세어 알린다
+        var from = ok && _lastWork.TryGetValue(room.Id, out var work) && work > end.At ? work : end.At;
+        if (now - from < Wait) yield break;
         var unread = IsUnread(room, end);
         _seenEnds[room.Id] = end.At;
-        if (unread) yield return new(room.Id, end.Outcome == TurnOutcome.Ok ? "답 끝" : "실패", end.At, end.At + EndLife, null);
+        if (ok && room.Role == RoomRole.Sub) yield break; // 하위 방의 답은 총괄 방에 보고로 간다
+        if (unread) yield return new(room.Id, ok ? "답 끝" : "실패", end.At, end.At + EndLife, null);
     }
 
     /// <summary>끝난 답을 아직 보지 않았는지. 실패는 글 없이 끝나기도 해서 읽을 줄이 없어도 알린다.</summary>
