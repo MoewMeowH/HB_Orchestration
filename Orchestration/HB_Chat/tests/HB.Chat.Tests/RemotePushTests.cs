@@ -253,6 +253,27 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         App.Store.Update(room.Id, r => r with { ReadUpTo = 1000 });
     }
 
+    /// <summary>빠른 질문은 폰에서 열리지 않는다 — 방으로 만들면 그때부터 알린다.</summary>
+    [Fact]
+    public async Task QuickAsk_IsSilent_UntilKeptAsRoom()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var (asking, _) = await CardAsync("빠른 카드");
+        var ended = await EndedAsync("빠른 답", "say 1");
+        foreach (var room in new[] { asking, ended }) App.Store.Update(room.Id, r => r with { Quick = true });
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+
+        App.Store.Update(asking.Id, r => r with { Quick = false });
+        await push.LookAsync(default);
+        Assert.Single(_sent);
+        Assert.Equal("승인 요청 · 빠른 카드", Assert.Single(Take(push, devices, cookie)).Title);
+        Hub.Stop(asking.Id);
+    }
+
     [Fact]
     public async Task OldEnd_IsNotShownLater()
     {

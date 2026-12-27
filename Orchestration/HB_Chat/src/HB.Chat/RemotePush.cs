@@ -69,7 +69,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         if (on.Count == 0) return;
 
         var now = devices.Clock();
-        var rooms = store.All().Where(r => r.DeletedAt is null).ToList();
+        var rooms = store.All().Where(r => r.DeletedAt is null && !r.Quick).ToList(); // 빠른 질문은 폰에서 열리지 않는다
         foreach (var room in rooms)
             try
             {
