@@ -64,7 +64,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
         "/Room Post Peers", "/Room Post Redo", "/Room Post Restore",
-        "/Room Post Shell", "/Room Post ShellStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
+        "/Room Post Shell", "/Room Post ShellStop", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
         "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
@@ -179,8 +179,8 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [Fact]
     public void ForPhone_LeavesOutTerminalsAndShell()
     {
-        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
-        var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀") });
+        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end", "side-ask", "side-ask-delta" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
+        var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀"), SideAsk = new("a", [], false, true, null) });
         Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
     }
 

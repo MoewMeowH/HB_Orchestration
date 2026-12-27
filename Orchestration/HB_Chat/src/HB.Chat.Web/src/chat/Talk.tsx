@@ -34,13 +34,13 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 
 interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onSideAsk: (q: Quote) => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
   /** 마지막으로 파일이나 명령을 남긴 답. */
   changed: TurnChangesJson | undefined; onChanged: (answer: TurnChangesJson) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onSay, onPick, onFile, onRun, changed, onChanged }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onSideAsk, onSay, onPick, onFile, onRun, changed, onChanged }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
@@ -239,7 +239,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
       if (now) now.click();
       else alert(`${name} — 그 사이 대화가 바뀌어 하지 못했어요. 메뉴를 다시 열어 보세요.`);
     } };
-    menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), "-", press("되돌리기", ".undo")]);
+    const aside = chat?.codex || phone ? null : quote ?? quoteOf(msg);
+    menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), aside && { name: "옆에서 묻기", run: () => onSideAsk(aside) }, "-", press("되돌리기", ".undo")]);
   };
 
   const undone = (done: UndoOutcome) => {
