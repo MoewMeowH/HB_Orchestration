@@ -7,7 +7,7 @@ namespace HB.Chat.Tests;
 /// <summary>끊긴 답의 줄과 단추 (실제 브라우저).</summary>
 public sealed class ReactCutTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
-    private const string Cut = ".system.cut", Text = "document.querySelector('" + Cut + "')?.innerText ?? ''";
+    private const string Cut = ".system.cut-line", Text = "document.querySelector('" + Cut + "')?.innerText ?? ''";
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
     private static Task PressAsync(ChatPage page, string label) =>
         page.EvalAsync<bool>($"[...document.querySelectorAll('{Cut} button')].find(b => b.textContent === '{label}').click(), true");
@@ -49,6 +49,9 @@ public sealed class ReactCutTests(ChatApp app, ChatBrowser browser) : IClassFixt
         await page.WaitForAsync($"({Text}).includes('에 이어서 해요')", "예약됨", ChatPage.TurnWait);
         Assert.Equal("지금 이어서 하기|예약 취소", await ButtonsAsync(page));
         await ShotAsync(page, "cut-reserved.png");
+        await page.ResizeAsync(420, 900); // 좁은 창에서도 단추가 잘리지 않는다
+        Assert.True(await page.EvalAsync<bool>($"(() => {{ const c = document.querySelector('{Cut}'); return c.scrollWidth <= c.clientWidth; }})()"));
+        await page.ResizeAsync(1440, 900);
         await PressAsync(page, "예약 취소");
         await page.WaitForAsync($"({Text}).includes('에 풀려요')", "예약 취소됨", ChatPage.TurnWait);
         Assert.Null(app.Store.Get(room.Id)!.Cut!.ReserveAt);

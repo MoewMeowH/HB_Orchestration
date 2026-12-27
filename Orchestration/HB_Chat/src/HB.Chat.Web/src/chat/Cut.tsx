@@ -24,7 +24,7 @@ export function CutLine({ room, cut }: { room: string; cut: CutJson }) {
   const button = (label: string, handler: string, title: string) =>
     <button type="button" className="link" disabled={busy} title={title} onClick={() => void run(handler, { cut: cut.id })}>{label}</button>;
   return (
-    <div className="system cut" role="status">
+    <div className="system cut-line" role="status">
       {cut.text}{shut && !cut.reserveAt && ` · ${when(cut.resetsAt!)}에 풀려요`}{cut.reserveAt && ` · ${when(cut.reserveAt)}에 이어서 해요`}
       {button(cut.reserveAt ? "지금 이어서 하기" : "이어서 하기", "Continue", "지휘자에게 끊긴 곳부터 이어서 해 달라고 보내요")}
       {cut.reserveAt
