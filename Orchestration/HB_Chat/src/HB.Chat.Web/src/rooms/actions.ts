@@ -19,6 +19,16 @@ export async function trashRoom(id: string, name: string): Promise<boolean> {
   return true;
 }
 
+/** 빠른 질문을 목록에 보이는 방으로. */
+export const keepQuick = (id: string, onDone: () => void) =>
+  void post(id, "QuickKeep", {}).then(onDone, (e: unknown) => alert(`방으로 만들지 못했어요 — ${errorText(e)}`));
+
+/** 빠른 질문을 바로 지운다 (휴지통을 거치지 않는다). */
+export function deleteQuick(id: string, onDone: () => void) {
+  if (!confirm("이 빠른 질문을 지울까요?\n대화와 그림, Claude 세션 기록까지 바로 지워요. 되살릴 수 없어요.")) return;
+  void post(id, "QuickDelete", {}).then(onDone, (e: unknown) => alert(errorText(e)));
+}
+
 /** 폴더 경로를 클립보드에 — 방이 일하는 폴더(work) 또는 등록된 원래 폴더(root). */
 export const copyFolder = (id: string, which: keyof WorkFoldersJson) =>
   void roomJson<WorkFoldersJson>(id, "WorkFoldersJson").then((f) => (f[which] ? copyText(f[which]) : alert("작업 폴더를 찾지 못했어요. 설정의 등록이 지워졌는지 보세요.")), (e: unknown) => alert(`경로를 받지 못했어요 — ${errorText(e)}`));

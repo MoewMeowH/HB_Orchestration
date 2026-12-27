@@ -146,6 +146,12 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Pinned { get; init; }
 
+    /// <summary>
+    /// 빠른 질문 — 방 목록에 보이지 않고, 오래되면 휴지통을 거치지 않고 세션 기록까지 지운다 (<see cref="RoomRemover"/>). 갈래 · /clear로 만든 방에는 따라가지 않는다.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Quick { get; init; }
+
     /// <summary>이 하위 방의 마지막 보고.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RoomReport? Report { get; init; }

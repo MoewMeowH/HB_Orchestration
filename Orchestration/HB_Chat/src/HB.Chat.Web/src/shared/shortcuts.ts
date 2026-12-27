@@ -19,6 +19,8 @@ export const shortcutIds = Object.keys(shortcuts) as Shortcut[];
 /** 다른 앱을 쓰는 중에도 데스크톱 앱이 듣는 것. 하는 일은 데스크톱의 표(MainForm의 _hotkeys)에 — 이름과 기본 키를 거기와 같게. */
 export const hotkeys = {
   mini: { keys: "Ctrl+Alt+Space", name: "미니 창 열기 · 닫기" },
+  quick: { keys: "Ctrl+Alt+KeyQ", name: "빠른 질문" },
+  shot: { keys: "Ctrl+Alt+KeyS", name: "캡처해서 묻기" },
 } as const;
 export type HotkeyId = keyof typeof hotkeys;
 export const hotkeyIds = Object.keys(hotkeys) as HotkeyId[];

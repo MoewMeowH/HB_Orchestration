@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useReducer
 import type { AnswerChangesJson, TurnChangesJson, ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
-import { pinRoom } from "../rooms/actions";
+import { deleteQuick, keepQuick, pinRoom } from "../rooms/actions";
 import type { Command } from "../rooms/Palette";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
@@ -13,6 +13,7 @@ import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
 import { noSideLive, sideLiveReducer, type AskRest, type Subscribe } from "../side/live";
 import { useRepoPeers } from "../side/useRepoPeers";
+import { attachShot } from "./attachShot";
 import { Banners } from "./Banners";
 import { Composer, type ComposerHandle } from "./Composer";
 import { giveBack } from "./draft";
@@ -56,6 +57,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   const patchChat = (saved: Partial<ChatJson>) => setChat((c) => c && { ...c, ...saved });
   const reloadChat = () => setRefresh((n) => n + 1);
 
+  useEffect(() => attachShot(room), [room]);
   useEffect(() => {
     store.open();
     store.onReturned = (prompt, id) => {
@@ -190,13 +192,16 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
     : waiting[0] ? { text: waiting[0].question ? "답 기다림" : "승인 기다림", tone: "warn" as const } : null;
   const idle = gone ? "" : (row && stateText(row)) || "쉬는 중";
   const othersBadge = others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null;
+  const toType = mini && !!row?.quick;
+  useEffect(() => { if (toType) composer.current?.focus(); }, [toType]); // 단축키로 연 빠른 질문은 바로 칠 수 있게
+  const quick = row?.quick ? { keep: () => keepQuick(room, onRooms), remove: () => deleteQuick(room, () => onPick(null)) } : null;
   return (
     <InsertContext value={insert}>
       <main className={dropping ? "main dropping" : "main"}>
-        {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
+        {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} quick={quick} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
           onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }}
-          pin={canPin && row ? { on: row.pinned, flip: () => void pinRoom(row, !row.pinned, onRooms) } : null} />}
+          pin={canPin && row ? { on: row.pinned, flip: () => void pinRoom(row, !row.pinned, onRooms) } : null} quick={quick} />}
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}

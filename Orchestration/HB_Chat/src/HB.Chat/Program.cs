@@ -22,6 +22,7 @@ if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.File
 // 폰 전용 입구: 설정(Chat:Remote)이 있을 때만
 var remote = RemoteGate.Open(builder, out var remoteClosed);
 builder.Services.AddSingleton(new RemoteEntrance(remote?.Address.GetLeftPart(UriPartial.Authority), remoteClosed));
+if (remote is not null) builder.Services.AddSingleton(remote);
 builder.Services.AddRemoteLogin(remote);
 
 builder.Services.AddRazorPages(o =>
@@ -414,7 +415,7 @@ app.MapGet("/api/rooms", (RoomList list, ProfileStore profiles, FaceCatalog face
 {
     ctx.Response.Headers.CacheControl = "no-store";
     // 미리보기는 늘 싣는다 — 펫 말풍선(4초, 알림 센터에 남지 않음)은 늘 보이고(결정 "말풍선은 늘"), 토스트 본문은 데스크톱이 notifyBody로 가린다
-    return Results.Json(RoomApi.Rows(list.All(), withPreview: true, faceUrl: s => faces.Url(s.Face, packs.For(packs.Effective(s.StickerPack)))),
+    return Results.Json(RoomApi.Rows(list.All().Where(r => !r.Quick || remote?.IsRemote(ctx) != true), withPreview: true, faceUrl: s => faces.Url(s.Face, packs.For(packs.Effective(s.StickerPack)))),
         RoomApi.Json);
 });
 // 데스크톱 앱: 최근 한도 문턱 알림 (오래된 것부터) — 앞에 못 본 것만 Windows 알림. 읽기만.

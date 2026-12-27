@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HomeJson, ShortcutsJson } from "./api-types";
 import { RoomView } from "./chat/RoomView";
 import { NewRoom, StoreNotice } from "./home/NewRoom";
@@ -48,7 +48,8 @@ function useAppearance() {
 export function App() {
   const [place, setPlace] = useState(placeInUrl);
   const { room } = place;
-  const { rooms, error, side, limits, load } = useRooms();
+  const { rooms: all, error, side, limits, load } = useRooms();
+  const rooms = useMemo(() => all && all.filter((r) => !r.quick), [all]); // 빠른 질문은 목록에 없다 — 연 화면과 검색에서만 본다
   const { load: loadTheme, soon: themeSoon } = useAppearance();
   const keys = useKeys();
   const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김
@@ -122,8 +123,8 @@ export function App() {
     go(id ? roomPage(id) : "/");
     if (line !== undefined) setReveal({ line });
   };
-  const row = rooms?.find((r) => r.id === room);
-  const canPin = row && (row.pinned || !rooms?.some((r) => r.id === row.lead)); // 하위 방은 총괄 방을 따라간다. 고정한 뒤 하위 방이 된 것은 풀 수만 있다
+  const row = all?.find((r) => r.id === room);
+  const canPin = row && !row.quick && (row.pinned || !rooms?.some((r) => r.id === row.lead)); // 하위 방은 총괄 방을 따라간다. 고정한 뒤 하위 방이 된 것은 풀 수만 있다
   const hiding = narrow ? listOpen : listShown;
   // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
@@ -174,7 +175,7 @@ export function App() {
         company={company} onCompany={setCompany} search={search} query={query} onQuery={setQuery} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
       {listOpen && !listFirst && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
       <RoomsContext value={rooms}>{place.view === "room"
-        ? <RoomView key={place.room} room={place.room} row={row} canPin={!!canPin} commands={roomCommands} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
+        ? <RoomView key={place.room} room={place.room} row={row} canPin={!!canPin} commands={roomCommands} reveal={reveal} missing={!!all && !row}
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
         : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} onRun={run} go={go} /></Page>

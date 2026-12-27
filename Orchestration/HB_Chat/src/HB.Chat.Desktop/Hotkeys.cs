@@ -60,33 +60,59 @@ public sealed class Hotkeys(IReadOnlyList<HotkeyUse> uses, Func<int, Hotkey, int
 
     private static int Id(int slot, int turn) => FirstId + slot * 2 + turn;
 
-    /// <summary>들어야 할 키로 맞추고 상태를 돌려준다.</summary>
-    public IReadOnlyList<HotkeyState> Apply(IReadOnlyDictionary<string, string> saved) => [.. uses.Select((use, i) => Apply(use, i, saved) with { Base = Hotkey.Parse(use.Fallback)?.ToString() ?? use.Fallback?.Trim() ?? "" })];
+    /// <summary>들어야 할 키로 맞추고 상태를 돌려준다. 앱의 다른 줄이 쥔 키는 그 줄이 떠난 뒤에 잡고, 서로의 키를 원하면(맞바꾸기) 하나를 먼저 놓는다.</summary>
+    public IReadOnlyList<HotkeyState> Apply(IReadOnlyDictionary<string, string> saved)
+    {
+        var keys = new string[uses.Count];
+        var errors = new string?[uses.Count];
+        var left = new List<(int Slot, Hotkey Want)>();
+        for (var i = 0; i < uses.Count; i++)
+        {
+            keys[i] = (saved.TryGetValue(uses[i].Name, out var mine) ? mine : uses[i].Fallback)?.Trim() ?? "";
+            if (keys[i].Length == 0)
+            {
+                Release(i);
+                _slots[i].Key = null;
+            }
+            else if (Hotkey.Parse(keys[i]) is not { } want) errors[i] = "키 모양이 맞지 않아요.";
+            else
+            {
+                keys[i] = want.ToString();
+                if (!_slots[i].Registered || _slots[i].Key != want) left.Add((i, want));
+            }
+        }
+        while (left.Count > 0)
+        {
+            var at = left.FindIndex(l => Holder(l.Want) < 0);
+            if (at < 0) at = left.FindIndex(l => !left.Exists(o => o.Slot == Holder(l.Want))); // 떠나지 않는 줄이 쥐고 있다
+            if (at < 0)
+            {
+                Release(Holder(left[0].Want));
+                continue;
+            }
+            var (i, want) = left[at];
+            left.RemoveAt(at);
+            errors[i] = Holder(want) >= 0 ? "앱의 다른 단축키가 쓰고 있어요." : Take(i, want);
+        }
+        for (var i = 0; i < uses.Count; i++) // 못 잡은 줄은 듣던 키로 — 다른 줄이 새 키를 다 잡은 뒤에
+            if (errors[i] is not null && _slots[i] is { Registered: false, Key: { } old } slot && register(Id(i, slot.Turn), old) == 0) slot.Registered = true;
+        return [.. uses.Select((use, i) => new HotkeyState(use.Name, keys[i], _slots[i] is { Registered: true, Key: { } held } ? held.ToString() : "", errors[i],
+            Hotkey.Parse(use.Fallback)?.ToString() ?? use.Fallback?.Trim() ?? ""))];
+    }
 
-    private HotkeyState Apply(HotkeyUse use, int i, IReadOnlyDictionary<string, string> saved)
+    /// <summary>이 키를 듣고 있는 줄. 없으면 -1.</summary>
+    private int Holder(Hotkey key) => Array.FindIndex(_slots, s => s.Registered && s.Key == key);
+
+    /// <summary>새 키를 잡고 옛 키를 놓는다. 못 잡으면 그 까닭.</summary>
+    private string? Take(int i, Hotkey want)
     {
         var slot = _slots[i];
-        var text = (saved.TryGetValue(use.Name, out var mine) ? mine : use.Fallback)?.Trim() ?? "";
-        if (text.Length == 0)
-        {
-            Release(i);
-            slot.Key = null;
-            return new(use.Name, "", "", null);
-        }
-        if (Hotkey.Parse(text) is not { } want) return Failed(text, "키 모양이 맞지 않아요.");
-        if (slot.Registered && slot.Key == want) return new(use.Name, want.ToString(), want.ToString(), null);
         var turn = 1 - slot.Turn;
         if (register(Id(i, turn), want) is var error and not 0)
-            return Failed(want.ToString(), error == AlreadyRegistered ? "다른 프로그램이 쓰고 있어서 등록하지 못했어요." : $"등록하지 못했어요 (오류 {error}).");
+            return error == AlreadyRegistered ? "다른 프로그램이 쓰고 있어서 등록하지 못했어요." : $"등록하지 못했어요 (오류 {error}).";
         Release(i);
         (slot.Key, slot.Registered, slot.Turn) = (want, true, turn);
-        return new(use.Name, want.ToString(), want.ToString(), null);
-
-        HotkeyState Failed(string keys, string why)
-        {
-            if (!slot.Registered && slot.Key is { } old && register(Id(i, slot.Turn), old) == 0) slot.Registered = true;
-            return new(use.Name, keys, slot is { Registered: true, Key: { } held } ? held.ToString() : "", why);
-        }
+        return null;
     }
 
     /// <summary>모두 놓는다 (화면이 새 키를 받는 동안 · 창이 없어질 때). 듣던 키는 기억해 <see cref="Apply"/>에서 돌아온다.</summary>

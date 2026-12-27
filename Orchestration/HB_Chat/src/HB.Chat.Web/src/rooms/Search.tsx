@@ -23,7 +23,7 @@ export function SearchHits({ query, onPick }: { query: string; onPick: (id: stri
       {found?.hits.map((h, i) => ( // 한 줄에서 둘이 나올 수 있어(질문과 답) 줄 번호만으로는 key가 겹친다
         <a key={`${h.roomId}:${h.line ?? ""}:${i}`} href={roomPage(h.roomId)} className="hit-row" onClick={inApp(() => onPick(h.roomId, h.line ?? undefined))}>
           <span className="r-top"><span className="r-name">{h.title}</span>{h.at && <span className="muted">{shortTime(h.at)}</span>}</span>
-          <span className="hit-text">{h.line == null ? <span className="badge">방 이름</span> : <b>{h.who}:</b>} {h.snippet}</span>
+          <span className="hit-text">{h.quick && <><span className="badge">빠른 질문</span> </>}{h.line == null ? <span className="badge">방 이름</span> : <b>{h.who}:</b>} {h.snippet}</span>
         </a>
       ))}
       {found?.hits.length === 0 && <p className="muted">찾은 것이 없어요.</p>}

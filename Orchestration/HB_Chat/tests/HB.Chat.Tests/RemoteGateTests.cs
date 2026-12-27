@@ -58,12 +58,12 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     /// <summary>폰에서 막기로 정한 처리기 ("페이지 메서드 이름"). 여는 것은 RemoteGate.OpenHandlers에 있다. 설정 · 놀이방은 페이지째 막는다.</summary>
     private static readonly string[] Blocked =
     [
-        "/Index Get SubPickJson", "/Index Get TrashJson",
-        "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
-        "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
+        "/Index Get QuickFoldersJson", "/Index Get SubPickJson", "/Index Get TrashJson",
+        "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Quick", "/Index Post Restore",
+        "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get AttachedJson", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
-        "/Room Post Peers", "/Room Post Redo", "/Room Post Restore",
+        "/Room Post Peers", "/Room Post QuickDelete", "/Room Post QuickKeep", "/Room Post Redo", "/Room Post Restore",
         "/Room Post Shell", "/Room Post ShellStop", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
@@ -469,6 +469,22 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))
             + " · 코드에 없는 처리기: " + string.Join(", ", Blocked.Except(all)));
         foreach (var page in BlockedPages) Assert.False(RemoteGate.IsOpenPath(page, "GET"), page);
+    }
+
+    /// <summary>빠른 질문은 폰의 목록 · 검색에 보내지 않는다.</summary>
+    [Fact]
+    public async Task Phone_NeverGetsQuickAsks()
+    {
+        var room = App.Room("폰에 없는 방", ChatApp.User("고래고래", 1));
+        App.Store.Update(room.Id, r => r with { Quick = true });
+        using var pc = new AppClient(App);
+        foreach (var url in new[] { "/api/rooms", "/?handler=SearchJson&q=" + Uri.EscapeDataString("고래고래") })
+        {
+            Assert.Contains(room.Id, await pc.Http.GetStringAsync(url));
+            var (code, text) = await Phone(url);
+            Assert.Equal(HttpStatusCode.OK, code);
+            Assert.DoesNotContain(room.Id, text);
+        }
     }
 
     [Fact]

@@ -40,8 +40,11 @@ public sealed partial class IndexModel
             return new(room, title, total * 100 / all, total > 0 ? sub * 100 / total : 0);
         }
         var known = used.Where(u => rooms.Contains(u.Session)).GroupBy(u => rooms[u.Session].First()).OrderByDescending(g => g.Sum(u => u.Total)).ToList();
+        var quick = known.Where(g => g.Key.Quick).ToList();
+        known.RemoveAll(quick.Contains);
         var rows = known.Take(ShareRooms).Select(g => Row(g.Key.Id, RoomList.TitleOf(g.Key, transcripts.Read(g.Key.SessionId)), g)).ToList();
         if (known.Count > ShareRooms) rows.Add(Row(null, $"그 밖의 방 {known.Count - ShareRooms}개", known.Skip(ShareRooms).SelectMany(g => g)));
+        if (quick.Count > 0) rows.Add(Row(null, "빠른 질문", quick.SelectMany(g => g)));
         var others = used.Where(u => !rooms.Contains(u.Session)).ToList();
         if (others.Count > 0) rows.Add(Row(null, "방이 아닌 세션", others));
         return rows;

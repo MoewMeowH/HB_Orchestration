@@ -16,7 +16,8 @@ public sealed class MiniForm : Form
     private readonly ComboBox _rooms = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly Button _open = new() { Text = "큰 창", AutoSize = true, Dock = DockStyle.Right };
     private readonly Panel _top;
-    private IReadOnlyList<RoomState> _last = [];
+    private IReadOnlyList<RoomState> _given = [], _last = []; // 받은 목록 · 거기서 빠른 질문을 뺀 것
+    private readonly HashSet<string> _quick = [];
     private string _itemsKey = "";
     private bool _appClosing, _dark;
 
@@ -54,7 +55,7 @@ public sealed class MiniForm : Form
         // 사용자가 고른 때만 (화살표 · 휠로 움직일 때마다 고정 · 다시 읽지 않게 — /self-review bde22e2224 C2)
         _rooms.SelectionChangeCommitted += (_, _) =>
         {
-            if (_rooms.SelectedItem is not RoomItem item) return;
+            if (_rooms.SelectedItem is not RoomItem item || item.Id == QuickNow) return;
             _choice.Pin(item.Id); // null이면 자동
             if ((item.Id ?? MiniRoom.Next(_last, null, null)) is { } id && id != Current) ShowRoom(id);
         };
@@ -92,19 +93,36 @@ public sealed class MiniForm : Form
             if (id != Current)
             {
                 Current = id;
-                _choice.Move(id, _last);
+                if (_quick.Contains(id)) _choice.Held = id; // 목록에 없는 방이라 옮겨 간 방으로 두면 없어진 것으로 본다
+                else _choice.Move(id, _last);
                 FillRooms(); // 고정이 옮겨 갔으면 위 줄도
             }
             if (!u.Query.Contains("view=mini", StringComparison.OrdinalIgnoreCase)) ShowRoom(id);
         }
+        else if (QuickNow is not null)
+        {
+            // 보던 빠른 질문을 지웠다
+            _choice.Held = null;
+            Current = null;
+            Follow();
+        }
         else if (Current is { } back) ShowRoom(back);
     }
+
+    /// <summary>지금 보는 방이 빠른 질문이면 그 방.</summary>
+    private string? QuickNow => Current is { } id && _quick.Contains(id) ? id : null;
 
     /// <summary>방 목록이 바뀌었을 때 (UI 스레드). 목록이 실제로 바뀌었을 때만 고르기 칸을 다시 채운다 (열어 둔 칸이 닫히지 않게 — C2).</summary>
     public void UpdateRooms(IReadOnlyList<RoomState> rooms)
     {
-        if (!ReferenceEquals(rooms, _last)) _choice.KeepPin(rooms); // 창을 열 때는 같은 목록을 다시 준다
-        _last = rooms;
+        if (!ReferenceEquals(rooms, _given)) // 창을 열 때는 같은 목록을 다시 준다
+        {
+            _given = rooms;
+            _last = [.. rooms.Where(r => !r.Quick)];
+            _quick.Clear();
+            _quick.UnionWith(rooms.Where(r => r.Quick).Select(r => r.Id));
+            _choice.KeepPin(_last);
+        }
         FillRooms();
         Follow();
     }
@@ -112,8 +130,10 @@ public sealed class MiniForm : Form
     private void FillRooms()
     {
         var items = new List<RoomItem> { new(null, "자동 (승인 · 답 기다림 · 최근 방)") };
+        if (QuickNow is { } quick) items.Insert(0, new(quick, "빠른 질문"));
         items.AddRange(_last.Select(r => new RoomItem(r.Id, Label(r))));
-        var key = string.Join("\n", items.Select(i => i.Id + "\t" + i.Label)) + "\n" + _choice.Pinned;
+        var selected = QuickNow ?? _choice.Pinned;
+        var key = string.Join("\n", items.Select(i => i.Id + "\t" + i.Label)) + "\n" + selected;
         // 펼쳐 둔 동안은 다시 채우지 않는다 — 닫힌 뒤 다음 목록 갱신에 맞춘다
         if (key != _itemsKey && !_rooms.DroppedDown)
         {
@@ -121,7 +141,7 @@ public sealed class MiniForm : Form
             _rooms.BeginUpdate();
             _rooms.Items.Clear();
             _rooms.Items.AddRange([.. items]);
-            _rooms.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Id == _choice.Pinned));
+            _rooms.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Id == selected));
             _rooms.EndUpdate();
         }
     }
@@ -130,7 +150,9 @@ public sealed class MiniForm : Form
     private void Follow()
     {
         if (Current is not null && ActiveForm == this) return;
-        if (_choice.Next(_last, Current, Visible) is { } next) ShowRoom(next);
+        if (_choice.Next(_last, Current, Visible) is not { } next) return;
+        ShowRoom(next);
+        FillRooms(); // 빠른 질문에서 나왔으면 위 줄도
     }
 
     private static string Label(RoomState r)
@@ -140,11 +162,12 @@ public sealed class MiniForm : Form
         return mark + (title.Length > 0 ? title : r.Id);
     }
 
-    public void ShowRoom(string id)
+    /// <param name="shot">입력칸에 붙일 찍은 그림 — 그 방에 올린 첨부의 이름.</param>
+    public void ShowRoom(string id, string? shot = null)
     {
         if (!MainForm.IsRoomId(id) || View.CoreWebView2 is null) return;
         Current = id;
-        var url = new Uri(_chatUrl, $"/Room/{id}?view=mini").AbsoluteUri;
+        var url = new Uri(_chatUrl, $"/Room/{id}?view=mini{(shot is null ? "" : "&shot=" + Uri.EscapeDataString(shot))}").AbsoluteUri;
         _trip.Start(url == View.CoreWebView2.Source ? null : id); // 같은 주소를 다시 열면 주소가 바뀌었다는 알림이 없다
         View.CoreWebView2.Navigate(url);
     }
@@ -180,10 +203,23 @@ public sealed class MiniForm : Form
         if (Visible && WindowState != FormWindowState.Minimized) Hide();
         else
         {
+            Follow(); // 숨긴 동안 붙잡기가 풀렸다 — 빠른 질문으로 다시 열리지 않게
             Show();
             WindowState = FormWindowState.Normal;
             Activate();
         }
+    }
+
+    /// <summary>빠른 질문을 연다. 숨길 때까지 다른 방으로 바꾸지 않는다. 이미 보던 것이면 다시 읽지 않는다 (붙일 그림이 있을 때 말고).</summary>
+    public void OpenQuick(string id, string? shot)
+    {
+        _quick.Add(id); // 방금 만든 것은 아직 목록에 없다
+        _choice.Held = id;
+        if (id != Current || shot is not null) ShowRoom(id, shot);
+        FillRooms();
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
     }
 
     /// <summary>

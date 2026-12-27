@@ -2,7 +2,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 방 하나에 딸린 데이터 폴더의 파일 · 폴더 목록 — 방 지우기(<see cref="Trash"/>)와 주인 없는 파일 쓸기(<see cref="Sweep"/>)가 같이 쓴다. 방 ID로 이름 짓는 파일을 새로 만들면 여기에 더한다.
-/// 워크트리(worktrees/)는 쓰다 만 임시 파일만 치운다 — 나머지는 사본 대조가 필요해 <see cref="WorktreeService"/>가, Claude 세션 기록은 앱 밖이라 아무도 지우지 않는다.
+/// 워크트리(worktrees/)는 쓰다 만 임시 파일만 치운다 — 나머지는 사본 대조가 필요해 <see cref="WorktreeService"/>가, Claude 세션 기록은 앱 밖이라 빠른 질문의 것만 <see cref="RoomRemover"/>가 지운다.
 /// </summary>
 internal static class RoomFiles
 {
