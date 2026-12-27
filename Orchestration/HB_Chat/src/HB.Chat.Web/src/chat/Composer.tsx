@@ -11,6 +11,7 @@ import type { AskRest } from "../side/live";
 import { boxOf, changeDraft, countUpload, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
 import { displayText } from "./live";
 import { ModePick } from "./ModePick";
+import { MaxTableRows, tableText } from "./pasteTable";
 
 export interface ComposerHandle {
   quote: (q: Quote) => void;
@@ -127,9 +128,23 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     if (list.onKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !touch) { e.preventDefault(); void send(false); }
   };
-  const onPaste = (e: ClipboardEvent) => {
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const { files, types } = e.clipboardData;
-    // 글자가 같이 있으면(Excel · Word 복사 등) 보통 붙여 넣기
+    const table = tableText(e.clipboardData.getData("text/html"));
+    if (table) {
+      const { value, selectionStart: from, selectionEnd: to, maxLength } = e.currentTarget;
+      const before = value.slice(0, from), after = value.slice(to);
+      // 표에 붙은 글은 표의 한 줄로 읽힌다 — 빈 줄로 뗀다
+      const text = (!before.trim() || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n") + table.text + (after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n");
+      const why = table.rows > MaxTableRows ? `표가 ${MaxTableRows}줄을 넘어`
+        : maxLength >= 0 && before.length + text.length + after.length > maxLength ? `표로 바꾸면 ${maxLength.toLocaleString()}자를 넘어` : null;
+      setError(why && `${why} 글자로 붙였어요.`);
+      if (why) return;
+      e.preventDefault();
+      document.execCommand("insertText", false, text); // 값을 직접 바꾸면 Ctrl+Z가 글을 망가뜨린다
+      return;
+    }
+    // 글자가 같이 있으면(Word 복사 등) 보통 붙여 넣기
     if (files.length === 0 || types.includes("text/plain") || types.includes("text/html")) return;
     e.preventDefault();
     void upload([...files]);
