@@ -1435,6 +1435,8 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
             await page.EvalAsync("document.querySelector('.feed').scrollTop = 0");
             await page.ScreenshotAsync(Path.Combine(shots, $"chat-top-{width}.png"));
         }
+        await ClickAsync(page, ".hdr [title='방 메뉴']");
+        await ReactPhoneTests.AssertMenuFits(page, ".hdr .menu-items");
         Hub.Stop(room.Id);
         page.AssertNoErrors();
     }

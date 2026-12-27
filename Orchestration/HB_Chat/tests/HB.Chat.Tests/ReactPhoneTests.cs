@@ -25,7 +25,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         page.EvalAsync<string>($"[...document.querySelectorAll({ReactScreenTests.Js(selector)})].filter(e => e.checkVisibility()).map(e => e.textContent.trim()).join('|')");
 
     /// <summary>편 메뉴가 창 밖으로 잘리지 않는다.</summary>
-    private static async Task AssertMenuFits(ChatPage page, string menu) =>
+    internal static async Task AssertMenuFits(ChatPage page, string menu) =>
         Assert.True(await page.EvalAsync<bool>($"(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector({ReactScreenTests.Js(menu)}).getBoundingClientRect())"), menu);
 
     [ReactFact]
