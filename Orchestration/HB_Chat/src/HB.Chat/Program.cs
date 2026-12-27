@@ -19,7 +19,14 @@ builder.Configuration.Sources.Insert(commandLineIndex < 0 ? builder.Configuratio
 if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.FileConfigurationSource>().FirstOrDefault(s => s.ReloadOnChange) is { } reloading)
     throw new InvalidOperationException($"설정 파일 다시 읽기가 켜져 있어요: {reloading.Path}");
 
-builder.Services.AddRazorPages(o => o.Conventions.ConfigureFilter(new KnownHandlersOnly()));
+// 폰 전용 입구: 설정(Chat:Remote)이 있을 때만
+var remote = RemoteGate.Open(builder, out var remoteClosed);
+
+builder.Services.AddRazorPages(o =>
+{
+    o.Conventions.ConfigureFilter(new KnownHandlersOnly());
+    if (remote is not null) o.Conventions.ConfigureFilter(remote);
+});
 builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection("Chat"));
 
 // 스티커 설정은 대시보드 설정 파일(Dashboard:Stickers)을 그대로 읽는다 — 목록 · 그림 폴더를 두 벌 두지 않게.
@@ -52,7 +59,8 @@ builder.Services.AddSingleton<McpProbe>(); // 곁칸 연결 탭 "확인"
 builder.Services.AddHttpContextAccessor();
 // 지휘자 브라우저: 방마다 화면 없는 Chrome(없으면 Edge) · 별도 프로필 — 같은 앱 MCP
 builder.Services.AddSingleton(sp => new AgentBrowser(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder,
-    blockedPorts: () => TerminalMcp.BlockedPorts(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>(), sp.GetRequiredService<IOptions<ChatOptions>>().Value)));
+    blockedPorts: () => TerminalMcp.BlockedPorts(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>(), sp.GetRequiredService<IOptions<ChatOptions>>().Value),
+    phoneHost: RemoteGate.AddressHost(builder.Configuration)));
 builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools(AppTools.Types);
 // agy 헤드리스 실행(agy_run · 카나리): 데이터 폴더 agy.json · 중계 폴더
 builder.Services.AddSingleton(sp =>
@@ -143,6 +151,8 @@ builder.Services.AddSingleton<RoomRuns>();
 builder.Services.AddSingleton(sp => new RoomNotes(sp.GetRequiredService<IOptions<ChatOptions>>())); // 방 기록 줄 (승인 결과 · 정리 표시)
 
 var app = builder.Build();
+
+if (remoteClosed is not null) app.Logger.LogWarning("폰 입구를 열지 않았습니다: {Reason}", remoteClosed);
 
 // 스티커 설정 폴더를 못 찾으면 스티커 · 표정 그림이 조용히 빠진다 — 상대 경로(content root 기준)로 바뀐 뒤라 시작 로그에 남긴다
 if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configuredStickers && (stickerBase is null || !Directory.Exists(stickerBase)))
@@ -295,6 +305,7 @@ using var purgeTimer = new Timer(_ =>
     SweepOrphans();
 }, null, TimeSpan.FromDays(1), TimeSpan.FromDays(1));
 
+RemoteGate.Use(app, remote); // 폰 입구로 온 요청은 설정한 주소 · 계정 · 연 기능만, PC 주소는 이 PC에서 바로 온 요청만
 app.UseSameOriginGuard();
 app.UseTerminalMcpToken(); // 앱 MCP는 그 방 실행 토큰이 맞을 때만
 // 위젯 (2-2 f): 말풍선 안 격리 iframe(srcdoc)이 스스로 다른 주소로 이동하지 못하게 (위젯 글을 밖으로 실어 나르는 길).
@@ -397,12 +408,14 @@ app.MapGet("/events/{id}", async (string id, RoomStore store, RoomHub hub, HttpC
     }
     ctx.Response.Headers.ContentType = "text/event-stream";
     ctx.Response.Headers.CacheControl = "no-store";
+    var phone = remote?.IsRemote(ctx) == true;
     var ch = hub.Subscribe(id);
     try
     {
         await foreach (var ev in ch.Reader.ReadAllAsync(ctx.RequestAborted))
         {
-            await ctx.Response.WriteAsync($"data: {JsonSerializer.Serialize(ev, sseJson)}\n\n", ctx.RequestAborted);
+            if ((phone ? RemoteGate.ForPhone(ev) : ev) is not { } sent) continue;
+            await ctx.Response.WriteAsync($"data: {JsonSerializer.Serialize(sent, sseJson)}\n\n", ctx.RequestAborted);
             await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
         }
     }

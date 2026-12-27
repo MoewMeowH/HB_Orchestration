@@ -1,0 +1,170 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.HostFiltering;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
+
+namespace HB.Chat;
+
+/// <summary>
+/// 폰 전용 입구 (보안). Tailscale Serve가 넘겨주는 로컬 포트를 하나 더 열고, 그 포트로 온 요청은 설정한 주소 · 계정 · 아래에 적은 기능만 받는다.
+/// 폰인지는 들어온 포트로 가린다 — Host 같은 머리글은 보내는 쪽이 꾸밀 수 있다. PC 주소는 이 PC에서 바로 온 요청만 받는다.
+/// 계정 머리글(<see cref="LoginHeader"/>)은 Serve가 덮어쓰므로 폰에서는 꾸밀 수 없다. 이 PC 안의 프로그램은 꾸밀 수 있지만, 그 프로그램은 PC 주소도 부를 수 있다.
+/// 기능은 연 것만 적는다 — 새 처리기 · 새 주소는 저절로 막힌다.
+/// </summary>
+public sealed class RemoteGate : IPageFilter
+{
+    internal const string LoginHeader = "Tailscale-User-Login";
+    /// <summary>Serve가 넘기는 요청마다 붙이는 머리글 (공개 요청 · 태그 붙은 기기도).</summary>
+    internal const string ForwardedHeader = "X-Forwarded-Host";
+    internal const string NotOpen = "폰에서는 쓸 수 없는 기능이에요. PC에서 해 주세요.";
+
+    /// <summary>폰에서 여는 처리기 (페이지 · 메서드 · 이름).</summary>
+    private static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
+    [
+        .. Handlers("/Index", "Get", "SideJson", "SearchJson", "LimitsJson", "SharesJson"),
+        .. Handlers("/Room", "Get",
+            "ChatJson", "MessagesJson", "FindJson", "RunsJson", "OpinionsJson", "Commands",
+            "InfoJson", "SideRunsJson", "SubRoomsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
+            "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
+        .. Handlers("/Room", "Post",
+            "Send", "Interrupt", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
+            "Answer", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml"),
+    ];
+
+    /// <summary>폰에서 여는 주소 (읽기만). 첫 화면과 /Room/{방}은 <see cref="IsPage"/> — 처리기를 위 표가 다시 가른다.</summary>
+    private static readonly string[] OpenPaths = ["/chat.embeds.js", "/chat.util.js", "/v2/token", "/api/appearance", "/api/rooms", "/events"];
+    private static readonly PathString[] OpenFolders = ["/events", "/v2/assets", "/lib", "/sticker", "/sticker-pack", "/profile-image"];
+
+    private readonly int _port;
+    private readonly Uri _address;
+    private readonly string _login;
+
+    private RemoteGate(int port, Uri address, string login) => (_port, _address, _login) = (port, address, login);
+
+    /// <summary>
+    /// 설정(Chat:Remote)이 있으면 입구를 더한다. 없으면 null, 설정이 틀렸거나 포트를 쓸 수 없어도 null이고 까닭을 준다 — 앱은 그대로 켠다.
+    /// 앱을 만들기 전에 부른다: 만든 뒤 app.Urls에 더하거나 Kestrel Listen을 쓰면 원래 주소가 닫힌다.
+    /// </summary>
+    public static RemoteGate? Open(WebApplicationBuilder builder, out string? closed)
+    {
+        closed = null;
+        var remote = builder.Configuration.GetSection("Chat:Remote");
+        var (portText, addressText, login) = (remote["Port"], remote["Address"], remote["Login"]?.Trim());
+        if (string.IsNullOrWhiteSpace(portText) && string.IsNullOrWhiteSpace(addressText) && string.IsNullOrEmpty(login)) return null;
+
+        var urls = builder.Configuration["urls"] ?? "";
+        Socket? held = null;
+        closed = WhyInvalid(portText, addressText, login, urls, out var port, out var address) ?? Hold(port, out held);
+        if (closed is not null) return null;
+
+        // 원래 주소가 앞 — 앱 MCP가 첫 로컬 주소를 쓴다 (TerminalMcp.LoopbackUrl)
+        builder.WebHost.UseUrls($"{urls};http://127.0.0.1:{port}");
+        builder.Services.Configure<SocketTransportOptions>(o => o.CreateBoundListenSocket = at =>
+            at.Equals(held!.LocalEndPoint) ? held : SocketTransportOptions.CreateDefaultBoundListenSocket(at));
+        builder.Services.PostConfigure<HostFilteringOptions>(o => o.AllowedHosts = [.. o.AllowedHosts, address!.Host]);
+        return new RemoteGate(port, address!, login!);
+    }
+
+    /// <summary>설정이 틀린 까닭. 주소는 ts.net만 — 다른 터널은 계정 머리글을 덮어쓰지 않아 누구나 꾸밀 수 있다.</summary>
+    internal static string? WhyInvalid(string? portText, string? addressText, string? login, string urls, out int port, out Uri? address)
+    {
+        address = null;
+        if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535)
+            return "Chat:Remote:Port는 1~65535 사이 숫자여야 해요";
+        if (string.IsNullOrWhiteSpace(urls)) return "앱 주소(Urls)가 비어 있으면 폰 입구만 열리게 돼요 — Urls를 적어 주세요";
+        var number = port;
+        if (urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(u => BindingAddress.Parse(u).Port == number))
+            return $"Chat:Remote:Port {port}는 이 앱이 이미 쓰는 포트예요 — 다른 번호로 적어 주세요";
+        if (!Uri.TryCreate(addressText?.Trim(), UriKind.Absolute, out address) || address.Scheme != Uri.UriSchemeHttps
+            || !address.Host.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase) || address.PathAndQuery != "/" || address.UserInfo.Length > 0 || address.Fragment.Length > 0)
+            return "Chat:Remote:Address는 https://PC이름.tail이름.ts.net 모양이어야 해요";
+        return string.IsNullOrEmpty(login) ? "Chat:Remote:Login에 내 Tailscale 계정을 적어야 해요" : null;
+    }
+
+    /// <summary>
+    /// 포트를 미리 잡는다 — 못 잡으면 그 까닭. 잡은 소켓은 앱이 켜질 때 그대로 넘긴다: 놓았다가 다시 열면 그 사이 다른 프로그램이 가져갈 수 있고,
+    /// 그러면 앱 전체가 켜지지 않는다.
+    /// </summary>
+    private static string? Hold(int port, out Socket? held)
+    {
+        held = null;
+        try
+        {
+            held = SocketTransportOptions.CreateDefaultBoundListenSocket(new IPEndPoint(IPAddress.Loopback, port));
+            return null;
+        }
+        catch (SocketException ex)
+        {
+            return $"포트 {port}을(를) 열 수 없어요: {ex.Message}";
+        }
+    }
+
+    /// <summary>폰 입구로 온 요청인지.</summary>
+    public bool IsRemote(HttpContext ctx) => ctx.Connection.LocalPort == _port;
+
+    /// <summary>설정에 적은 폰 주소의 호스트 — 입구를 못 열었어도 준다 (같은 설정으로 먼저 켠 앱이 받고 있을 수 있다). 없으면 null.</summary>
+    public static string? AddressHost(IConfiguration configuration) =>
+        Uri.TryCreate(configuration["Chat:Remote:Address"]?.Trim(), UriKind.Absolute, out var address) ? address.Host : null;
+
+    /// <summary>폰으로 보낼 방 신호. 터미널 · '!' 명령은 폰에서 막은 기능이라 목록 · 출력도 보내지 않는다 (null이면 안 보냄).</summary>
+    public static LiveEvent? ForPhone(LiveEvent ev) =>
+        ev.Kind.StartsWith("term", StringComparison.Ordinal) || ev.Kind.StartsWith("shell-", StringComparison.Ordinal) ? null : ev with { Terminals = null, Shell = null };
+
+    /// <summary>PC 주소로 온 요청을 받지 않는 까닭 — Serve를 PC 포트에 잘못 이으면 계정 확인 없이 모든 기능이 열린다. Host는 꾸밀 수 있어 그것만으로는 못 가린다.</summary>
+    private static string? PcRefusal(HttpContext ctx, RemoteGate? remote) =>
+        ctx.Request.Headers.ContainsKey(ForwardedHeader) || string.Equals(ctx.Request.Host.Host, remote?._address.Host, StringComparison.OrdinalIgnoreCase)
+            ? "PC 주소는 이 PC에서 바로 온 요청만 받아요." : null;
+
+    /// <summary>폰 요청을 받지 않는 까닭 (null이면 받음).</summary>
+    private string? Refusal(HttpContext ctx)
+    {
+        var req = ctx.Request;
+        if (!string.Equals(req.Host.Value, _address.Authority, StringComparison.OrdinalIgnoreCase)) return "폰 입구는 설정한 주소로만 열려요.";
+        if (!string.Equals(req.Headers[LoginHeader], _login, StringComparison.OrdinalIgnoreCase)) return "설정한 Tailscale 계정만 쓸 수 있어요.";
+        return IsOpenPath(req.Path, req.Method) ? null : NotOpen;
+    }
+
+    /// <summary>
+    /// 다른 문지기보다 먼저 부른다 (입구가 없어도 — PC 주소를 지킨다). 통과한 폰 요청은 https로 표시한다: Serve가 https를 풀어 넘기므로,
+    /// 안 하면 같은 출처 검사에서 걸린다.
+    /// </summary>
+    public static void Use(WebApplication app, RemoteGate? remote) => app.Use(async (ctx, next) =>
+    {
+        var phone = remote?.IsRemote(ctx) == true;
+        if ((phone ? remote!.Refusal(ctx) : PcRefusal(ctx, remote)) is { } why)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            ctx.Response.ContentType = "text/plain; charset=utf-8";
+            await ctx.Response.WriteAsync(why);
+            return;
+        }
+        if (phone) ctx.Request.Scheme = Uri.UriSchemeHttps;
+        await next();
+    });
+
+    internal static bool IsOpenPath(PathString path, string method) => IsPage(path)
+        || ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+            && (OpenPaths.Contains(path.Value, StringComparer.OrdinalIgnoreCase) || OpenFolders.Any(f => path.StartsWithSegments(f, out var rest) && rest.HasValue)));
+
+    /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면과 /Room/{방} — 그 아래 주소는 아니다.</summary>
+    private static bool IsPage(PathString path) => path == "/" || (path.StartsWithSegments("/Room", out var room) && room.Value is ['/', _, ..] id && id.LastIndexOf('/') == 0);
+
+    internal static bool IsOpenHandler(string page, string method, string? handler) => OpenHandlers.Contains((page, method, handler ?? ""));
+
+    private static IEnumerable<(string, string, string)> Handlers(string page, string method, params string[] names) => names.Select(n => (page, method, n));
+
+    public void OnPageHandlerSelected(PageHandlerSelectedContext context) { }
+
+    /// <summary>실제로 고른 처리기로 본다 — 주소 글자로 보면 다르게 쓴 주소가 빠져나갈 수 있다.</summary>
+    public void OnPageHandlerExecuting(PageHandlerExecutingContext context)
+    {
+        if (!IsRemote(context.HttpContext)) return;
+        if (context.HandlerMethod is { } handler && IsOpenHandler(context.ActionDescriptor.ViewEnginePath, handler.HttpMethod, handler.Name)) return;
+        context.Result = new ContentResult { StatusCode = StatusCodes.Status403Forbidden, Content = NotOpen, ContentType = "text/plain; charset=utf-8" };
+    }
+
+    public void OnPageHandlerExecuted(PageHandlerExecutedContext context) { }
+}

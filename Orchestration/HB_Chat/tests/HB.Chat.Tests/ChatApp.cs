@@ -33,10 +33,15 @@ public sealed class ChatApp : IDisposable
     public Uri BaseAddress { get; } = null!;
     public IServiceProvider Services => Factory.Services;
     public RoomStore Store => Services.GetRequiredService<RoomStore>();
+    /// <summary>앱이 듣는 주소 (폰 입구는 뒤).</summary>
+    public IReadOnlyList<string> Addresses => [.. Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses ?? []];
     /// <summary>설정 화면 CLI 도구의 가짜 실행기 (돌린 명령 기록 · 설치 버전).</summary>
     public FakeCli Cli { get; } = new();
 
-    public ChatApp()
+    public ChatApp() : this([]) { }
+
+    /// <param name="settings">더할 설정 — 시험 앱 기본값보다 먼저다.</param>
+    internal ChatApp(params (string Key, string Value)[] settings)
     {
         Directory.CreateDirectory(Path.Combine(Dir, "ws"));
         // 읽기 방은 작업 폴더 .mcp.json의 기본 서버 항목이 있어야 돈다 (RoomHubTests와 같다)
@@ -61,6 +66,9 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Chat:StickerSettingsDir", "");
             b.UseSetting("Chat:ClaudePath", Path.Combine(Dir, "no-claude.exe")); // 가짜 claude를 빼먹으면 진짜 대신 실패로 보이게
             b.UseSetting("Chat:CallLogPath", Path.Combine(Dir, "calls.jsonl")); // 기본값은 실제 호출 기록 파일 (외부 말풍선이 읽는다)
+            // 폰 입구는 앱을 만들기 전에 설정을 읽어, 아래에서 빼기 전의 appsettings.local.json이 보인다 — 비워서 사용자 포트를 열지 않게
+            foreach (var key in new[] { "Port", "Address", "Login" }) b.UseSetting("Chat:Remote:" + key, "");
+            foreach (var (key, value) in settings) b.UseSetting(key, value);
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
             b.ConfigureTestServices(s => s.AddSingleton(Cli.Tools()));
             b.ConfigureTestServices(s => s.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(), Path.Combine(Orchestration, "HB_Orchestration"))));
@@ -89,7 +97,7 @@ public sealed class ChatApp : IDisposable
         {
             Factory.UseKestrel(0);
             Factory.StartServer();
-            BaseAddress = Factory.ClientOptions.BaseAddress;
+            BaseAddress = new Uri(Addresses[0]); // 주소가 둘이면(폰 입구) ClientOptions.BaseAddress는 뒤의 것이다
             CheckIsolated();
         }
         catch
@@ -110,7 +118,7 @@ public sealed class ChatApp : IDisposable
         var o = Services.GetRequiredService<IOptions<ChatOptions>>().Value;
         string[] paths = [o.DataFolder, o.ProjectsRoot, o.ResolveClaude(), o.CallLogFile, .. o.Workspaces.Values];
         var outside = paths.Where(p => !Path.GetFullPath(p).StartsWith(Dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList();
-        var addresses = Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.ToList() ?? [];
+        var addresses = Addresses;
         var badAddresses = addresses.Where(a => !Uri.TryCreate(a, UriKind.Absolute, out var u) || u.Host != "127.0.0.1" || u.Port is 5290 or 5291).ToList();
         var localRead = Services.GetRequiredService<IConfiguration>() is IConfigurationRoot root
             && root.Providers.OfType<FileConfigurationProvider>().Any(p => p.Source.Path == LocalSettings);

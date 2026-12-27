@@ -60,6 +60,25 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
 | `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 워크트리 폴더 · 데이터 폴더 밖이어야 한다 |
 | `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
+| `Chat:Remote:Port` · `Chat:Remote:Address` · `Chat:Remote:Login` | (비움 = 폰 입구 없음) | 폰 전용 입구 — 아래 "폰에서 쓰기" |
+
+## 폰에서 쓰기 (Tailscale)
+
+폰 전용 입구를 따로 열고, 내 Tailscale 계정으로 온 요청만 받습니다. 설정이 없으면 입구도 없습니다.
+
+1. PC와 폰에 Tailscale을 깔고 같은 계정으로 로그인합니다. 그 계정에는 2단계 인증을 켭니다.
+2. `src/HB.Chat/appsettings.local.json`의 `Chat`에 더하고 앱을 다시 켭니다. 주소는 Tailscale에 보이는 이 PC의 이름, 계정은 Tailscale에 로그인한 이름입니다.
+   ```json
+   "Remote": { "Port": 5390, "Address": "https://<PC 이름>.<tailnet 이름>.ts.net", "Login": "<Tailscale 계정>" }
+   ```
+3. PC에서 한 번 돌립니다: `tailscale serve --bg --https=443 http://127.0.0.1:5390`. 인터넷에 공개하는 `tailscale funnel`은 쓰지 않습니다.
+4. 폰 Chrome으로 그 주소를 엽니다.
+
+- **되는 것**: 방 목록 · 검색 · 대화 · 곁칸 보기, 말 보내기 · 끼어들기 · 첨부, 질문 카드 답하기, 중지.
+- **안 되는 것**: 승인 카드 답하기, 새 방, 방 설정 바꾸기 · 지우기 · 되돌리기, 터미널 · `!` 명령(출력도 안 보냄), 설정 화면, 놀이방. 여는 것만 `RemoteGate.cs`에 적혀 있고 나머지는 모두 막힙니다.
+- 앱 단계 방은 말만 보내도 PC에서 명령이 돕니다. 폰을 잃어버리면 Tailscale 관리 화면에서 그 기기를 바로 끊으세요.
+- 설정이 틀렸거나 포트를 다른 프로그램이 쓰고 있으면 입구만 열지 않고 앱은 켜집니다. 까닭은 서버 로그에 남습니다.
+- 같은 폴더에서 앱을 하나 더 띄우면(시험 서버 등) 먼저 켠 쪽이 폰 입구를 가져갑니다. 그런 실행에는 `--Chat:Remote:Port= --Chat:Remote:Address= --Chat:Remote:Login=`를 붙여 입구를 끕니다.
 
 ## 데이터 폴더 (`%LOCALAPPDATA%\HB_Chat\`)
 
@@ -88,7 +107,7 @@ Claude 방의 대화 내용 자체는 Claude Code의 세션 기록(`~/.claude/pr
 
 ## 보안 전제
 
-- **로컬 전용입니다.** 로그인이 없고, 명령 방은 PC에서 명령을 실행합니다. 주소를 밖으로 열지 마세요 (포트 포워딩 · 공개 터널 X).
+- **로컬 전용입니다.** 로그인이 없고, 명령 방은 PC에서 명령을 실행합니다. 주소를 밖으로 열지 마세요 (포트 포워딩 · 공개 터널 X). 폰은 전용 입구로만 받고("폰에서 쓰기"), PC 주소는 다른 프로그램이 넘겨준 요청(`X-Forwarded-Host`)을 받지 않습니다.
 - 쓰기 요청은 같은 출처만 받고(antiforgery 포함), Host는 `AllowedHosts`만.
 - 답 속 Markdown은 원시 HTML · 위험한 링크 · 속성을 지우고 그립니다. 위젯은 격리된 틀에서, 스크립트는 사용자가 "실행"을 눌러야 돕니다.
 

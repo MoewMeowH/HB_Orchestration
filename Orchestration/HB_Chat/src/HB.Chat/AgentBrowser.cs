@@ -13,12 +13,12 @@ public sealed record BrowserView(bool Open, string? Url, string? Title, string? 
 /// 사용자의 브라우저 · 클릭과 섞이지 않는다. 처음 쓸 때 띄우고, 30분 안 쓰면 닫는다(프로필은 남김, 결정 "30분 미사용 시 닫기").
 /// 문서 요청은 모두 가로채 localhost · 127.0.0.1 · [::1]과 그 방에서 카드로 허용한 사이트만 통과시킨다(결정 "localhost만 묻지 않음") —
 /// 페이지 안의 이동 · 링크 · iframe도 같은 길(0단계 실측 ④, 사이트 격리를 꺼 iframe도 같은 프로세스). 새 탭은 바로 닫는다.
-/// 단 이 앱 · 대시보드 포트는 로컬이어도 막는다 — 열면 같은 출처라 자기 승인 카드를 누를 수 있다.
+/// 단 이 앱 · 대시보드 포트는 로컬이어도, 이 앱의 폰 주소도 막는다 — 열면 같은 출처라 자기 승인 카드를 누를 수 있다.
 /// 하위 요청(fetch · img)은 막지 않는다 — 문서 이동만 막는다. 화면은 screencast로 곁칸에 흘린다(결정 "보기만").
 /// 앱 Job 안이라 앱이 끝나면 함께 끝나고, 닫을 때는 프로세스 트리째 끝낸다(실측: 조종하던 쪽이 죽어도 Chrome은 남았다).
 /// </summary>
-public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>? findBrowser = null, Func<IReadOnlyCollection<int>>? blockedPorts = null)
-    : IDisposable
+public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>? findBrowser = null, Func<IReadOnlyCollection<int>>? blockedPorts = null,
+    string? phoneHost = null) : IDisposable
 {
     /// <summary>처음 화면 크기 — 띄울 때마다 이 크기로 시작한다. 띄운 뒤에는 <see cref="ResizeAsync"/>로 바꾼다.</summary>
     public const int Width = 1280, Height = 800;
@@ -78,8 +78,10 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
     /// <summary>
     /// 늘 막는 주소: 로컬의 이 앱 · 대시보드 포트 (카드로도 열 수 없다). 열면 같은 출처라 같은 출처 검사 · antiforgery를 지나
     /// 자기 승인 카드 허용 · 내 셸 · 권한 바꾸기를 누를 수 있다 (/self-review security 8b11177bd5 C1 · 822a55c0cf C1 · 지휘자 S1).
+    /// 폰 주소도 이 앱이다: PC가 사용자의 Tailscale 기기라 계정 확인을 지나, 자기 질문에 답하거나 다른 방에 말을 보낼 수 있다.
     /// </summary>
-    public bool IsForbidden(Uri url) => IsLocalHost(url.Host) && (blockedPorts?.Invoke() ?? []).Contains(url.Port);
+    public bool IsForbidden(Uri url) => (phoneHost is not null && NormalHost(url.Host) == NormalHost(phoneHost))
+        || (IsLocalHost(url.Host) && (blockedPorts?.Invoke() ?? []).Contains(url.Port));
 
     /// <summary>그 방에서 묻지 않고 열 수 있는지: 막힌 주소가 아니고, 로컬이거나 카드로 허용한 사이트.</summary>
     public bool IsAllowed(string roomId, Uri url)

@@ -1,0 +1,390 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using HB.Chat;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.RazorPages.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HB.Chat.Tests;
+
+/// <summary>폰 입구를 연 시험 앱. 요청은 Tailscale Serve가 넘겨주는 모양으로 만든다 (http로 오고, Host는 폰 주소, 계정 머리글이 붙음).</summary>
+public sealed class RemoteApp : IDisposable
+{
+    public const string Host = "pc.tail1234.ts.net";
+    public const string Login = "me@example.com";
+
+    public RemoteApp()
+    {
+        Port = FreePort();
+        App = Start(Port);
+    }
+
+    public int Port { get; }
+    public ChatApp App { get; }
+
+    internal static ChatApp Start(int port) =>
+        new(("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login));
+
+    /// <summary>비어 있는 포트. Windows가 연결마다 나눠 주는 범위(49152~) 밖에서 고른다 — 안이면 앱이 열기 전에 다른 시험의 연결이 가져갈 수 있다.</summary>
+    private static int FreePort()
+    {
+        while (true)
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, Random.Shared.Next(20000, 40000));
+            try { probe.Start(); }
+            catch (SocketException) { continue; }
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+    }
+
+    public void Dispose() => App.Dispose();
+}
+
+public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>, IDisposable
+{
+    /// <summary>폰에서 막기로 정한 처리기 ("페이지 메서드 이름"). 여는 것은 RemoteGate.OpenHandlers에 있다. 설정 · 놀이방은 페이지째 막는다.</summary>
+    private static readonly string[] Blocked =
+    [
+        "/Index Get HomeJson", "/Index Get SubPickJson", "/Index Get TrashJson",
+        "/Index Post Create", "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
+        "/Room Get Terminal", "/Room Get Modes", "/Room Get Export",
+        "/Room Post Approve", "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
+        "/Room Post EndRest", "/Room Post Fork", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
+        "/Room Post Peers", "/Room Post PlanNext", "/Room Post Redo", "/Room Post Rename", "/Room Post Restore", "/Room Post Settings",
+        "/Room Post Shell", "/Room Post ShellStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
+        "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
+        "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash", "/Room Post TrustOff",
+        "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity",
+    ];
+    private static readonly string[] BlockedPages = ["/Settings", "/House"];
+
+    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false });
+
+    public void Dispose() => _http.Dispose();
+
+    private ChatApp App => remote.App;
+
+    /// <summary>폰에서 온 요청 (login · host를 바꿔 틀린 요청을 만든다).</summary>
+    private async Task<(HttpStatusCode Code, string Text)> Phone(string url, HttpMethod? method = null, string? login = RemoteApp.Login,
+        string host = RemoteApp.Host, string origin = "https://" + RemoteApp.Host, string? token = null, params (string Key, string Value)[] form)
+    {
+        using var req = new HttpRequestMessage(method ?? HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{url}");
+        req.Headers.Host = host;
+        if (login is not null) req.Headers.Add(RemoteGate.LoginHeader, login);
+        if (method == HttpMethod.Post)
+        {
+            req.Headers.Add("Origin", origin);
+            req.Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token ?? ""), .. form.Select(f => KeyValuePair.Create(f.Key, f.Value))]);
+        }
+        using var res = await _http.SendAsync(req);
+        return (res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<string> PhoneToken() => (string)JsonNode.Parse((await Phone("/v2/token")).Text)!["token"]!;
+
+    [Fact]
+    public async Task Phone_ReadsAndPostsOpenFeatures()
+    {
+        var room = App.Room("폰", ChatApp.User("안녕", 1), ChatApp.Conductor("반가워요", 2));
+        foreach (var url in new[] { "/chat.util.js", "/api/appearance", "/api/rooms", "/?handler=SideJson", "/?handler=SearchJson&q=x",
+                     $"/Room/{room.Id}?handler=ChatJson", $"/Room/{room.Id}?handler=InfoJson" })
+        {
+            var (code, text) = await Phone(url);
+            Assert.True(code == HttpStatusCode.OK, $"{url}: {code} {text}");
+        }
+        // 화면을 빌드하지 않은 곳에서는 503 안내가 온다 — 문지기를 지난 것만 본다
+        foreach (var url in new[] { "/", "/Room/" + room.Id }) Assert.NotEqual(HttpStatusCode.Forbidden, (await Phone(url)).Code);
+
+        var (posted, why) = await Phone($"/Room/{room.Id}?handler=LiveHtml", HttpMethod.Post, token: await PhoneToken(), form: [("text", "**둘"), ("open", "true")]);
+        Assert.True(posted == HttpStatusCode.OK, why);
+        Assert.Contains("<strong>둘</strong>", (string)JsonNode.Parse(why)!["tail"]!);
+    }
+
+    [Fact]
+    public async Task Phone_ReceivesLiveEvents()
+    {
+        var room = App.Room("폰 신호", ChatApp.User("안녕", 1));
+        foreach (var url in new[] { "/events", "/events/" + room.Id })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{url}");
+            req.Headers.Host = RemoteApp.Host;
+            req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+            using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            Assert.Equal((HttpStatusCode.OK, "text/event-stream"), (res.StatusCode, res.Content.Headers.ContentType?.MediaType));
+        }
+    }
+
+    /// <summary>터미널은 폰에서 막은 기능이다 — 실시간 신호로도 목록 · 출력이 가지 않는다.</summary>
+    [Fact]
+    public async Task Phone_LiveEvents_LeaveOutTerminals()
+    {
+        var room = App.Room("폰 터미널", ChatApp.User("안녕", 1));
+        var terminals = App.Services.GetRequiredService<Terminals>();
+        Assert.Null(terminals.Start(room.Id, "before", "echo before", App.Dir, out _));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var phone = await Listen($"http://127.0.0.1:{remote.Port}/events/{room.Id}", RemoteApp.Host, limit.Token);
+        using var pc = await Listen($"{App.BaseAddress}events/{room.Id}", null, limit.Token);
+        Assert.Null(terminals.Start(room.Id, "after", "echo after", App.Dir, out _));
+
+        var onPc = await ReadUntil(pc, "term-out", limit.Token);
+        Assert.NotNull(onPc[0]["terminals"]); // 첫 신호(snapshot)의 목록
+        using (var http = new AppClient(App)) Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/Room/{room.Id}?handler=Rename", ("title", "끝"))).Code);
+        await ReadUntil(pc, "rooms", limit.Token);
+        var onPhone = await ReadUntil(phone, "rooms", limit.Token);
+        Assert.Equal("snapshot", (string?)onPhone[0]["kind"]);
+        Assert.Null(onPhone[0]["terminals"]);
+        Assert.DoesNotContain(onPhone, e => ((string)e["kind"]!).StartsWith("term", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ForPhone_LeavesOutTerminalsAndShell()
+    {
+        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
+        var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀") });
+        Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
+    }
+
+    private async Task<StreamReader> Listen(string url, string? phoneHost, CancellationToken ct)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, url);
+        if (phoneHost is not null)
+        {
+            req.Headers.Host = phoneHost;
+            req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        }
+        var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        return new(await res.EnsureSuccessStatusCode().Content.ReadAsStreamAsync(ct));
+    }
+
+    /// <summary>그 종류가 올 때까지 받은 신호 전부.</summary>
+    private static async Task<List<JsonNode>> ReadUntil(StreamReader events, string kind, CancellationToken ct)
+    {
+        var got = new List<JsonNode>();
+        while (got.Count == 0 || (string?)got[^1]["kind"] != kind)
+            if (await events.ReadLineAsync(ct) is { } line && line.StartsWith("data: ", StringComparison.Ordinal)) got.Add(JsonNode.Parse(line["data: ".Length..])!);
+        return got;
+    }
+
+    [Theory]
+    [InlineData(null, RemoteApp.Host)] // 태그 붙은 기기 · 공개(funnel) 요청에는 계정이 없다
+    [InlineData("", RemoteApp.Host)]
+    [InlineData("other@example.com", RemoteApp.Host)]
+    [InlineData("other@example.com, me@example.com", RemoteApp.Host)]
+    [InlineData(RemoteApp.Login, "127.0.0.1")]
+    [InlineData(RemoteApp.Login, "localhost")]
+    [InlineData(RemoteApp.Login, RemoteApp.Host + ":8443")]
+    public async Task Phone_OtherAccountOrAddress_Refused(string? login, string host)
+    {
+        foreach (var url in new[] { "/", "/chat.util.js", "/?handler=SideJson", "/v2/token", "/events" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await Phone(url, login: login, host: host)).Code);
+    }
+
+    [Fact]
+    public async Task Phone_UnknownHost_Refused() =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await Phone("/", host: "other.tail1234.ts.net")).Code);
+
+    [Fact]
+    public async Task Phone_OtherSitePost_Refused()
+    {
+        var room = App.Room("폰 다른 출처");
+        var token = await PhoneToken();
+        foreach (var origin in new[] { "https://evil.example", "http://" + RemoteApp.Host })
+            Assert.Equal(HttpStatusCode.Forbidden, (await Phone($"/Room/{room.Id}?handler=MarkRead", HttpMethod.Post, origin: origin, token: token)).Code);
+    }
+
+    [Theory]
+    [InlineData("/Settings")]
+    [InlineData("/settings/")]
+    [InlineData("/Settings?handler=GeneralJson")]
+    [InlineData("/House/{room}")]
+    [InlineData("/house.js")]
+    [InlineData("/api/limits/alerts")]
+    [InlineData("/mcp/terminal")]
+    [InlineData("/MCP/terminal")]
+    [InlineData("/Room/{room}/more")]
+    [InlineData("/v2/room/{room}")]
+    [InlineData("/Index?handler=SideJson")]
+    [InlineData("/Index?handler=HomeJson")]
+    [InlineData("/?handler=homejson")]
+    [InlineData("/?handler=HomeJson&handler=SideJson")]
+    [InlineData("/room/{room}?handler=terminal")]
+    [InlineData("/Room/{room}?HANDLER=Terminal")]
+    [InlineData("/Room/{room}?handler=Export&handler=ChatJson")]
+    public async Task Phone_ClosedAddress_Refused(string url)
+    {
+        url = url.Replace("{room}", App.Room("막힘").Id);
+        Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone(url));
+        var (posted, why) = await Phone(url, HttpMethod.Post, token: await PhoneToken());
+        Assert.True(posted is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, $"{posted} {why}");
+    }
+
+    /// <summary>HttpClient는 '..'을 보내기 전에 편다 — 그대로 보내서 서버가 보는 주소로 확인한다.</summary>
+    [Theory]
+    [InlineData("/lib/../mcp/terminal", 403)]
+    [InlineData("/lib/%2e%2e/api/limits/alerts", 403)]
+    [InlineData("/lib/%2e%2e%2fapi/limits/alerts", 404)]
+    [InlineData("/lib/..%5capi/limits/alerts", 404)]
+    public async Task Phone_TwistedAddress_NotOpened(string url, int expected)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, remote.Port);
+        await using var stream = tcp.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET {url} HTTP/1.1\r\nHost: {RemoteApp.Host}\r\n{RemoteGate.LoginHeader}: {RemoteApp.Login}\r\nConnection: close\r\n\r\n"));
+        using var reader = new StreamReader(stream);
+        Assert.Equal($"HTTP/1.1 {expected}", (await reader.ReadLineAsync())?[..12]);
+    }
+
+    /// <summary>연 주소라도 처리기 표가 가르지 않는 곳은 읽기만.</summary>
+    [Fact]
+    public async Task Phone_OpenAddress_OnlyReads()
+    {
+        var token = await PhoneToken();
+        foreach (var url in new[] { "/api/rooms", "/api/appearance", "/events" })
+            Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone(url, HttpMethod.Post, token: token));
+    }
+
+    [Fact]
+    public async Task Phone_BlockedHandlers_AllRefused()
+    {
+        var room = App.Room("막힌 처리기");
+        var token = await PhoneToken();
+        foreach (var parts in Blocked.Select(b => b.Split(' ')))
+        {
+            var url = $"{(parts[0] == "/Index" ? "/" : "/Room/" + room.Id)}?handler={parts[2]}";
+            var got = await Phone(url, new HttpMethod(parts[1].ToUpperInvariant()), token: token);
+            Assert.True(got == (HttpStatusCode.Forbidden, RemoteGate.NotOpen), $"{url}: {got}");
+        }
+    }
+
+    /// <summary>새 처리기를 만들면 폰에서 열지 막을지 정하게 한다. 정하지 않아도 앱에서는 막혀 있다.</summary>
+    [Fact]
+    public async Task EveryHandler_IsDecidedForPhone()
+    {
+        var loader = App.Services.GetRequiredService<PageLoader>();
+        var pages = App.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items.OfType<PageActionDescriptor>();
+        var all = new HashSet<string>();
+        foreach (var page in pages.Where(p => !BlockedPages.Contains(p.ViewEnginePath)))
+            foreach (var h in (await loader.LoadAsync(page, EndpointMetadataCollection.Empty)).HandlerMethods.Where(h => h.HttpMethod != "Page")) // 필터 메서드(OnPageHandlerExecuted)를 덮어쓴 것도 처리기로 잡힌다
+                all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
+
+        var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
+        Assert.Equal(40, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Empty(open.Intersect(Blocked));
+        Assert.True(all.SetEquals(open.Concat(Blocked)),
+            "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))
+            + " · 코드에 없는 처리기: " + string.Join(", ", Blocked.Except(all)));
+        foreach (var page in BlockedPages) Assert.False(RemoteGate.IsOpenPath(page, "GET"), page);
+    }
+
+    [Fact]
+    public async Task Pc_WorksAsBefore()
+    {
+        using var http = new AppClient(App);
+        var room = App.Room("PC");
+        foreach (var url in new[] { "/api/rooms", "/?handler=HomeJson", "/Settings?handler=GeneralJson", $"/Room/{room.Id}?handler=Modes", "/Index?handler=SideJson" })
+        {
+            using var res = await http.Http.GetAsync(url);
+            Assert.True(res.StatusCode == HttpStatusCode.OK, $"{url}: {res.StatusCode}");
+        }
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/Room/{room.Id}?handler=Rename", ("title", "바꾼 이름"))).Code);
+    }
+
+    /// <summary>PC 포트로 잘못 이어진 Serve: 계정이 맞아도, Host를 PC 주소로 꾸며도 받지 않는다.</summary>
+    [Theory]
+    [InlineData(RemoteApp.Host, false)]
+    [InlineData(RemoteApp.Host + ":5290", false)]
+    [InlineData(RemoteApp.Host, true)]
+    [InlineData("localhost", true)]
+    [InlineData("127.0.0.1", true)]
+    public async Task Pc_RefusesForwardedRequest(string host, bool forwarded) =>
+        Assert.Equal(HttpStatusCode.Forbidden, await PcCode(App, host, forwarded));
+
+    private async Task<HttpStatusCode> PcCode(ChatApp app, string host, bool forwarded)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{app.BaseAddress}api/rooms");
+        req.Headers.Host = host;
+        req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        if (forwarded) req.Headers.Add(RemoteGate.ForwardedHeader, host);
+        using var res = await _http.SendAsync(req);
+        return res.StatusCode;
+    }
+
+    [Fact]
+    public void Entrance_IsAddedAfterOriginalAddress()
+    {
+        Assert.Equal(2, App.Addresses.Count);
+        Assert.Equal($"http://127.0.0.1:{remote.Port}", App.Addresses[1]);
+        var server = App.Services.GetRequiredService<IServer>();
+        Assert.Equal(App.Addresses[0], TerminalMcp.LoopbackUrl(server)); // 앱 MCP는 원래 주소로
+    }
+
+    /// <summary>지휘자 브라우저 · Chrome은 폰 입구도, 폰 주소도 못 연다 — 열면 사용자인 척 자기 질문에 답하거나 다른 방에 말을 보낼 수 있다.</summary>
+    [Fact]
+    public void Conductor_CannotOpenPhoneAddress()
+    {
+        var browser = App.Services.GetRequiredService<AgentBrowser>();
+        foreach (var url in new[] { $"http://127.0.0.1:{remote.Port}/", $"https://{RemoteApp.Host}/", $"https://{RemoteApp.Host.ToUpperInvariant()}.:8443/Room/x", $"http://{RemoteApp.Host}/" })
+            Assert.True(browser.IsForbidden(new Uri(url)), url);
+        Assert.False(browser.IsForbidden(new Uri("https://other.tail1234.ts.net/")));
+        Assert.NotNull(ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeNavigateTool, $$"""{"url":"{{RemoteApp.Host}}"}"""));
+    }
+
+    [Fact]
+    public async Task PortInUse_AppStartsWithoutEntrance()
+    {
+        using var other = new TcpListener(IPAddress.Loopback, 0);
+        other.Start();
+        using var app = RemoteApp.Start(((IPEndPoint)other.LocalEndpoint).Port);
+        await AssertNoEntrance(app);
+        // 입구를 못 열었어도 폰 주소는 지휘자에게 막는다 — 같은 설정으로 먼저 켠 앱이 받고 있을 수 있다
+        Assert.True(app.Services.GetRequiredService<AgentBrowser>().IsForbidden(new Uri($"https://{RemoteApp.Host}/")));
+    }
+
+    [Fact]
+    public async Task NoSettings_NoEntrance()
+    {
+        using var app = new ChatApp();
+        await AssertNoEntrance(app);
+    }
+
+    private async Task AssertNoEntrance(ChatApp app)
+    {
+        Assert.Single(app.Addresses);
+        using var http = new AppClient(app);
+        Assert.NotNull(await http.GetAsync<JsonNode>("/?handler=SideJson"));
+        Assert.Equal(HttpStatusCode.BadRequest, await PcCode(app, RemoteApp.Host, false));
+        Assert.Equal(HttpStatusCode.Forbidden, await PcCode(app, "localhost", true)); // 입구가 없어도 넘겨받은 요청은 안 받는다
+    }
+
+    [Theory]
+    [InlineData("5390", "https://pc.tail1234.ts.net", "me@example.com", null)]
+    [InlineData("5390", "https://pc.tail1234.ts.net:8443/", "me@example.com", null)]
+    [InlineData("", "https://pc.tail1234.ts.net", "me@example.com", "Port")]
+    [InlineData("0", "https://pc.tail1234.ts.net", "me@example.com", "Port")]
+    [InlineData("70000", "https://pc.tail1234.ts.net", "me@example.com", "Port")]
+    [InlineData("5290", "https://pc.tail1234.ts.net", "me@example.com", "Port")] // 앱이 쓰는 포트 — PC 화면까지 폰으로 다루게 된다
+    [InlineData("5390", "", "me@example.com", "Address")]
+    [InlineData("5390", "http://pc.tail1234.ts.net", "me@example.com", "Address")]
+    [InlineData("5390", "https://pc.example.com", "me@example.com", "Address")]
+    [InlineData("5390", "https://evilts.net", "me@example.com", "Address")]
+    [InlineData("5390", "https://pc.tail1234.ts.net/chat", "me@example.com", "Address")]
+    [InlineData("5390", "https://pc.tail1234.ts.net", "", "Login")]
+    [InlineData("5390", "https://pc.tail1234.ts.net", null, "Login")]
+    public void Settings_WrongOnesKeepEntranceClosed(string? port, string? address, string? login, string? wrong)
+    {
+        var why = RemoteGate.WhyInvalid(port, address, login, "http://localhost:5290", out _, out _);
+        if (wrong is null) Assert.Null(why);
+        else Assert.StartsWith("Chat:Remote:" + wrong, why);
+    }
+
+    /// <summary>앱 주소가 비면 Kestrel 기본 주소가 사라지고 폰 입구만 남는다.</summary>
+    [Fact]
+    public void NoAppAddress_KeepsEntranceClosed() =>
+        Assert.Contains("Urls", RemoteGate.WhyInvalid("5390", "https://pc.tail1234.ts.net", "me@example.com", "", out _, out _));
+}
