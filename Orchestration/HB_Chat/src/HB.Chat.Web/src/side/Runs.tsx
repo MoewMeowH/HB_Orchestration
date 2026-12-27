@@ -1,6 +1,7 @@
 import type { SideRun } from "../api-types";
 import type { Spot } from "../chat/Find";
 import { shortTime } from "../shared/format";
+import { phone } from "../shared/nav";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Opinions } from "./Opinions";
 
@@ -21,7 +22,7 @@ export function Runs({ room, shown, refresh, open, onOpen, onGo }: TabProps & { 
             <li key={r.runId}>
               <button type="button" className="link mono" title="답과 판정을 나란히 보기" onClick={() => onOpen({ id: r.runId })}>{r.mode}</button>
               <span className="muted">{shortTime(r.at)} · 응답 {r.replies}{r.errors > 0 && <> · <span className="err">실패 {r.errors}</span></>}</span>
-              {r.link ? <a className="mono" href={r.link} target="_blank" rel="noopener" title="대시보드 실행 화면">{r.runId}</a> : <span className="mono muted">{r.runId}</span>}
+              {r.link && !phone ? <a className="mono" href={r.link} target="_blank" rel="noopener" title="대시보드 실행 화면">{r.runId}</a> : <span className="mono muted">{r.runId}</span>}
             </li>
           ))}
         </ul>

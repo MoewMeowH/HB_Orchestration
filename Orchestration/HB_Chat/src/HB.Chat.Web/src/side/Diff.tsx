@@ -3,6 +3,7 @@ import { errorText, post, roomJson } from "../shared/api";
 import type { ChangeDiffJson, DiffComment, DiffLine } from "../api-types";
 import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
+import { phone } from "../shared/nav";
 
 /** 쓰던 코멘트 — 다시 받기 · 목록으로 · 다른 파일에 다녀와도 남는다 (이 탭 메모리에만, 파일마다 하나). */
 interface Draft { row: number; line: string; text: string }
@@ -131,12 +132,12 @@ const Chunk = memo(function Chunk({ lines, comments, room, path, token, draftKey
     if (line) onOpen(line);
   };
   return (
-    <div className="chunk" style={{ containIntrinsicHeight: `auto ${lines.length * 18}px` }} onClick={click}>
+    <div className="chunk" style={{ containIntrinsicHeight: `auto ${lines.length * 18}px` }} onClick={phone ? undefined : click}>
       {lines.map((l) => (
         <Fragment key={l.row}>
           {l.anchored ? (
             <div className={`dl ${l.kind.toLowerCase()}`} data-row={l.row}>
-              <button type="button" className="dc" aria-label={`${l.new ?? l.old}행에 코멘트`} title="이 줄에 코멘트" />
+              {!phone && <button type="button" className="dc" aria-label={`${l.new ?? l.old}행에 코멘트`} title="이 줄에 코멘트" />}
               <span className="ln">{l.old}</span><span className="ln">{l.new}</span><span className="code">{l.text}</span>
             </div>
           ) : <div className={`dl ${l.kind.toLowerCase()}`}><span className="code">{l.text}</span></div>}
@@ -210,7 +211,7 @@ export function CommentCard({ room, c, current, onDeleted }: { room: string; c: 
       <div className="diff-cmt-head">
         <span className="muted mono">{commentLabel(c)}</span>
         {current ? <><CopyButton text={quoted} label="복사" /><button type="button" className="btn" onClick={() => insert(quoted)}>입력창에 넣기</button></> : <span className="muted mono">&gt; {c.line}</span>}
-        <button type="button" className="btn" disabled={busy} onClick={() => void remove()}>지우기</button>
+        {!phone && <button type="button" className="btn" disabled={busy} onClick={() => void remove()}>지우기</button>}
       </div>
       <div className="diff-cmt-text">{c.text}</div>
       {error && <div className="error-line" role="alert">{error}</div>}

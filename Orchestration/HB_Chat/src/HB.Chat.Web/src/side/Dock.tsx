@@ -4,6 +4,7 @@ import type { FileAt } from "../chat/fileRefs";
 import type { Spot } from "../chat/Find";
 import type { Command } from "../rooms/Palette";
 import { Icon } from "../shared/Icons";
+import { phone } from "../shared/nav";
 import { useStoredFlag, useStoredSet } from "../shared/stored";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -51,7 +52,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   const [recent, setRecent] = useState(savedRecent);
   const picked = recent[0];
   const setPicked = (t: Tab) => setRecent((now) => first(t, now));
-  const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || info.data?.canLead !== false || subs.length > 0)); // 하위 방 아이콘은 맨 위라, 둘 수 없는 방인 것을 안 뒤에 뺀다 (보통 방에서 아래 아이콘이 밀리지 않게)
+  const tabs = allTabs.filter((t) => (t === "term" ? !phone : t === "browser" ? info.data?.runsCommands : t !== "subs" || info.data?.canLead !== false || subs.length > 0)); // 하위 방 아이콘은 맨 위라, 둘 수 없는 방인 것을 안 뒤에 뺀다 (보통 방에서 아래 아이콘이 밀리지 않게)
   const [subsHere, setSubsHere] = useState(false); // 기억한 탭이 "하위 방"이어도, 하위 방이 없는 방에서는 여기서 고른 때만 연다
   if (!subsHere && subs.length > 0) setSubsHere(true);
   const usable = (t: Tab) => tabs.includes(t) && (t !== "subs" || subsHere);

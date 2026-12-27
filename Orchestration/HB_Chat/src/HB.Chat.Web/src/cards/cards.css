@@ -4,6 +4,7 @@
 .left { font-weight: 500; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .approve-cmd, .plan-text { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-code); border: 1px solid var(--border); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approve-cmd { font-family: var(--mono); font-size: 12px; max-height: 240px; }
+[data-remote] .approve-cmd { max-height: max(240px, 50dvh); }
 .plan-text { max-height: 50vh; }
 .desc { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .warn-line { font-size: 12.5px; color: var(--ochre); overflow-wrap: anywhere; }

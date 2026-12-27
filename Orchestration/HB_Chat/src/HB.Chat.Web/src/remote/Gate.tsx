@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getJson, HttpError, loginNeeded } from "../shared/api";
 
-/** 폰 입구로 연 화면인가 — 서버가 첫 문서에 표시한다. PC에서 연 화면에는 로그인이 없다. */
-export const phone = "remote" in document.documentElement.dataset;
-
 /** until = 들어온 것이 끝나는 때 (이 기기 시계, 0이면 안 들어옴). */
 interface Entry { until: number; hasDevices: boolean }
 

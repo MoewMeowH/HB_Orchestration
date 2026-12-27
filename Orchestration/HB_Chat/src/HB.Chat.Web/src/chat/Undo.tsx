@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { UndoneJson, UndoOutcome, UndoPreview } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { Icon } from "../shared/Icons";
+import { phone } from "../shared/nav";
 
 const Title = "마지막 답 되돌리기";
 const ask = async <T,>(room: string, handler: string, fields: Record<string, string> = {}) => (await (await post(room, handler, fields)).json()) as T;
@@ -86,7 +87,7 @@ export function UndoneLine({ room, undone, onDone }: { room: string; undone: Und
   return (
     <div className="system undone" role="status">
       {undone.text}
-      <button type="button" className="link" disabled={busy} title="걷어낸 답과 되돌린 파일을 다시 가져와요 (새 말을 보내기 전까지)" onClick={() => void redo()}>{busy ? "되살리는 중…" : "되살리기"}</button>
+      {!phone && <button type="button" className="link" disabled={busy} title="걷어낸 답과 되돌린 파일을 다시 가져와요 (새 말을 보내기 전까지)" onClick={() => void redo()}>{busy ? "되살리는 중…" : "되살리기"}</button>}
       {error && <div className="error-line" role="alert">{error}</div>}
     </div>
   );

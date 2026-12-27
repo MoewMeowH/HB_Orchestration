@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { OptionJson, RoomInfoJson } from "../api-types";
 import { errorText, HttpError, post } from "../shared/api";
 import { fileSize, longTime, shortTime, tokens } from "../shared/format";
+import { phone } from "../shared/nav";
 import type { useRoomJson } from "../shared/useRoomJson";
 import { LevelHelp } from "../shared/rules";
 import type { AskRest } from "./live";
@@ -137,7 +138,7 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
       </Fact>
       <Fact name="만든 때">{longTime(info.createdAt)}</Fact>
       <Fact name="마지막 실행">{info.lastRunAt ? longTime(info.lastRunAt) : "—"}</Fact>
-      {info.packs.length > 0 && (
+      {!phone && info.packs.length > 0 && (
         <Fact name="스티커 팩">
           <select className="field" name="pack" aria-label="스티커 팩" value={info.pack} disabled={busy} onChange={(e) => { const pack = e.target.value; void save(async () => { await post(room, "StickerPack", { pack }); patch({ pack }); }); }}><Options list={info.packs} /></select>
           {error && <p className="error-line" role="alert">{error}</p>}
@@ -145,7 +146,7 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
       )}
       {info.allowsAgents && <Fact name="서브에이전트">{info.agents?.length ? info.agents.join(" · ") : "이 방이 한 번 돈 뒤에 보여요"} <span className="muted">(이 방 권한 안에서만)</span></Fact>}
       {!info.allowsAgents && !info.codex && info.level === "Command" && <Fact name="서브에이전트"><span className="muted">명령 방에서는 쓰지 않아요 — 에이전트가 명령 승인을 건너뛸 수 있어서예요 (읽기 · 앱 방에서 써요).</span></Fact>}
-      {info.dashboard && <Fact name="대시보드"><a href={info.dashboard} target="_blank" rel="noopener">채팅방 열기</a></Fact>}
+      {!phone && info.dashboard && <Fact name="대시보드"><a href={info.dashboard} target="_blank" rel="noopener">채팅방 열기</a></Fact>}
     </dl>
   );
 }

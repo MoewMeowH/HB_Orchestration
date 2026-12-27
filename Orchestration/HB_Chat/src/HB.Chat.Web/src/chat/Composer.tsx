@@ -3,7 +3,7 @@ import type { ChatJson, QueuedMessage, StepItem } from "../api-types";
 import { errorText, post, type Fields } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
-import { mini } from "../shared/nav";
+import { mini, phone } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -51,6 +51,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   });
 
   const canAttach = !!chat && chat.trashDays == null;
+  const canRequest = !!chat?.canModeRequest && !phone;
   const upload = async (files: File[]) => {
     setError(null);
     if (!chat) { if (files.length) setError("방 정보를 아직 받지 못해 첨부할 수 없어요. 잠시 뒤 다시 넣으세요."); return; }
@@ -162,10 +163,10 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
           value={draft.text} onChange={(e) => { list.reopen(); change(() => ({ text: e.target.value })); }} onKeyDown={onKeyDown} onPaste={onPaste} onBlur={list.close} {...list.aria} />
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
-          {(canAttach || chat?.canModeRequest) && (
-            <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청" up>
+          {(canAttach || canRequest) && (
+            <Menu label={<Icon name="plus" />} title={phone ? "첨부" : "첨부 · 외부 에이전트 요청"} up>
               {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 돼요 (하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB, ${chat.maxAttachments}개까지)`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
-              {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
+              {canRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
@@ -275,7 +276,7 @@ function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room:
     }
   };
   return switches.map((s) => {
-    const value = chat[s.key];
+    const value = (!phone || s.key === "planNext") && chat[s.key];
     return value && (
       <button key={s.key} type="button" role="switch" aria-checked={value.on} className="switch-chip" title={s.title} disabled={saving === s.key} onClick={() => void toggle(s, !value.on)}>{s.name}</button>
     );

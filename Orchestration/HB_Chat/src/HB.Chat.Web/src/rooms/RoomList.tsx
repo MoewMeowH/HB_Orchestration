@@ -6,7 +6,7 @@ import { MenuContext } from "../shared/ContextMenu";
 import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { launch } from "../shared/launch";
-import { inApp, roomPage, type Go } from "../shared/nav";
+import { inApp, newRoomPage, phone, roomPage, type Go } from "../shared/nav";
 import { shortcuts } from "../shared/shortcuts";
 import { useStoredSet } from "../shared/stored";
 import { copyFolder, forkRoom, pinRoom, trashRoom } from "./actions";
@@ -46,22 +46,22 @@ export function RoomList(p: ListProps) {
   const menus = use(MenuContext);
   const tell = (e: unknown) => alert(`하지 못했어요 — ${errorText(e)}`);
   const onMenu = (e: MouseEvent, r: RoomRow, sub: boolean) => menus.open(e, [
-    { name: "작업 폴더 열기", run: () => launch(r.id, "work") },
-    menus.terminal && { name: "터미널 열기", run: () => launch(r.id, "terminal") },
-    { name: "폴더 경로 복사", run: () => copyFolder(r.id, "work") },
+    !phone && { name: "작업 폴더 열기", run: () => launch(r.id, "work") },
+    !phone && menus.terminal && { name: "터미널 열기", run: () => launch(r.id, "terminal") },
+    !phone && { name: "폴더 경로 복사", run: () => copyFolder(r.id, "work") },
     "-",
     !sub && { name: r.pinned ? "고정 해제" : "고정", run: () => void pinRoom(r, !r.pinned, p.onReload) },
     { name: "이름 바꾸기", run: () => setRenaming({ id: r.id }) },
-    !r.codex && { name: "방 복제 (갈래)", run: () => void forkRoom(r.id, `"${r.title}" 방의 대화`).then((id) => { if (id) { p.onPick(id); p.onReload(); } }, tell) },
-    { name: "Markdown 내보내기", run: () => download(roomUrl(r.id, "Export")) },
+    !phone && !r.codex && { name: "방 복제 (갈래)", run: () => void forkRoom(r.id, `"${r.title}" 방의 대화`).then((id) => { if (id) { p.onPick(id); p.onReload(); } }, tell) },
+    !phone && { name: "Markdown 내보내기", run: () => download(roomUrl(r.id, "Export")) },
     "-",
-    { name: "휴지통으로", run: () => void trashRoom(r.id, `"${r.title}" 방`).then((done) => { if (done) { if (location.pathname === roomPage(r.id)) go("/"); p.onReload(); } }, tell) },
+    !phone && { name: "휴지통으로", run: () => void trashRoom(r.id, `"${r.title}" 방`).then((done) => { if (done) { if (location.pathname === roomPage(r.id)) go("/"); p.onReload(); } }, tell) },
   ]);
   const onFolderMenu = (e: MouseEvent, r: RoomRow) => menus.open(e, [
     { name: "이 폴더로 새 방", run: () => go(`/?workspace=${encodeURIComponent(r.workspace)}`) },
     "-",
-    { name: "폴더 열기", run: () => launch(r.id, "root") },
-    { name: "폴더 경로 복사", run: () => copyFolder(r.id, "root") },
+    !phone && { name: "폴더 열기", run: () => launch(r.id, "root") },
+    !phone && { name: "폴더 경로 복사", run: () => copyFolder(r.id, "root") },
   ]);
   const toggle = (id: string) => setPicking((now) => {
     const next = new Set(now);
@@ -72,17 +72,17 @@ export function RoomList(p: ListProps) {
     <nav className="sidebar" aria-label="방 목록">
       <div className="side-head">
         <a className="brand" href="/" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
-        <a className="btn push new-room" href="/" onClick={link}><Icon name="plus" size={14} />새 방</a>
+        <a className="btn push new-room" href={newRoomPage} onClick={link}><Icon name="plus" size={14} />새 방</a>
         <button type="button" className="btn hide-btn" title={`방 목록 접기 (${shortcuts.rooms.keys})`} aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
-      {side?.cliBanner && <a className="side-banner warn" href="/Settings#cli" onClick={link}>{side.cliBanner}</a>}
+      {side?.cliBanner && (phone ? <p className="side-banner warn">{side.cliBanner}</p> : <a className="side-banner warn" href="/Settings#cli" onClick={link}>{side.cliBanner}</a>)}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}
       {p.error && <p className="error-line side-error" role="alert">방 목록을 불러오지 못했어요 — {p.error}</p>}
       <input ref={p.search} type="search" className="field search" aria-label="검색" placeholder="방 · 대화 검색" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.stopPropagation(); setQuery(""); } }} />
       {!!rooms?.length && (picking
         ? <TrashPicked hidden={searching} busy={moving} onBusy={setMoving} rooms={rooms.filter((r) => picking.has(r.id))} onDone={(left) => { setPicking(left.size ? left : null); p.onReload(); }} onCancel={() => setPicking(null)} go={go} />
-        : !searching && <div className="list-tools"><span className="muted">방 {rooms.length}개</span><button type="button" className="link push" title="여러 방을 한 번에 휴지통으로 보내기" onClick={() => setPicking(new Set())}>고르기</button></div>)}
+        : !searching && <div className="list-tools"><span className="muted">방 {rooms.length}개</span>{!phone && <button type="button" className="link push" title="여러 방을 한 번에 휴지통으로 보내기" onClick={() => setPicking(new Set())}>고르기</button>}</div>)}
       {searching ? <SearchHits query={query.trim()} onPick={p.onPick} /> : (
         <div className="rooms">
           {!rooms && !p.error && <p className="muted" role="status">방 목록을 받는 중…</p>}
@@ -93,8 +93,8 @@ export function RoomList(p: ListProps) {
       )}
       <Limits limits={p.limits} onPick={p.onPick} />
       <div className="side-foot">
-        <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
-        <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>
+        {!phone && <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>}
+        {!phone && <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>}
         <label className="push" title="지휘자 표정 · 스티커를 숨겨요 (이 브라우저만)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>
       </div>
     </nav>

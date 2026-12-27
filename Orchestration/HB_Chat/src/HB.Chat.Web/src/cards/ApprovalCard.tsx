@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState, type UIEvent } from "react";
 import type { ApprovalView } from "../api-types";
+import { phone } from "../shared/nav";
 import type { Card } from "./cards";
 import { forgetDraft } from "./drafts";
 import { DenyBox, ErrorLine, Frame, useAnswer } from "./Frame";
@@ -26,29 +27,47 @@ function DoneCard({ card }: { card: Card }) {
 
 interface CardProps { room: string; a: ApprovalView; onClose: (id: string) => void }
 
+/** 폰은 화면이 작아 긴 명령의 뒤쪽을 못 보고 허용하기 쉽다 — 칸을 끝까지 내려 본 뒤에만 done. PC에서는 처음부터 done. */
+function useReadToEnd() {
+  const [done, setDone] = useState(!phone);
+  const look = useCallback((el: Element) => { if (el.clientHeight > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setDone(true); }, []);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!phone || !el) return;
+    const watch = new ResizeObserver(() => look(el)); // 다 보이는 짧은 글은 그려지자마자 본 것이 된다
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [look]);
+  return { done, box: { ref, onScroll: (e: UIEvent) => look(e.currentTarget) } };
+}
+
 function CommandCard({ room, a, onClose }: CardProps) {
   const { locked, error, allow, deny } = useAnswer(room, a.id, onClose);
+  const summary = useReadToEnd();
+  const extra = useReadToEnd();
+  const unread = !summary.done || (!!a.extra && !extra.done);
+  const shut = locked || unread;
   // 터미널 · 브라우저 · 하위 방에 전달 · 파일 보여주기 카드의 설명은 앱이 쓴 안내다 — 지휘자 설명으로 보이지 않게
   const fromApp = a.tool === "터미널" || a.tool === "브라우저" || a.tool === "하위 방에 전달" || a.tool === "파일 보여주기";
   return (
     <Frame id={a.id} title={`승인 요청 · ${a.tool}${a.fromAgent ? " · 서브에이전트" : ""}`} expires={a.expiresAt}>
-      <div className="approve-cmd" tabIndex={0}>{a.summary}</div>
+      <div className="approve-cmd" tabIndex={0} {...summary.box}>{a.summary}</div>
       {a.description && <div className="desc">{fromApp ? "" : "Claude 설명: "}{a.description}</div>}
       {a.outsideWrite && <div className="warn-line">작업 폴더 밖 파일 쓰기예요. 허용하면 위 경로의 파일이 만들어지거나 바뀌어요.</div>}
       {a.alwaysFolder && <div className="desc">'이 폴더 늘 허용' 대상: {a.alwaysFolder} (하위 폴더 포함 · 모든 앱 단계 방 · 설정 화면에서 뺌)</div>}
-      {a.extra && <div className="approve-cmd" tabIndex={0}>{a.outsideWrite ? "쓸 내용: " : "추가 입력: "}{a.extra}</div>}
+      {a.extra && <div className="approve-cmd" tabIndex={0} {...extra.box}>{a.outsideWrite ? "쓸 내용: " : "추가 입력: "}{a.extra}</div>}
       {!!a.backgroundMinutes && (
         <div className="warn-line">백그라운드: 답이 끝난 뒤에도 최대 {a.backgroundMinutes}분 계속 돌아요. 대화 아래 '지금 끝내기'로 먼저 끝낼 수 있어요.</div>
       )}
       {a.risky ? <div className="warn-line">위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있어요.</div>
         : a.truncated && <div className="warn-line">명령이나 입력이 너무 길어 끝까지 보이지 않아요. 거절만 할 수 있어요.</div>}
+      {unread && !a.risky && !a.truncated && <div className="warn-line">글이 길어요. 칸을 끝까지 내려 보면 허용할 수 있어요.</div>}
       <ErrorLine text={error} />
       <div className="acts">
         {!a.risky && !a.truncated && (
           <>
-            <button type="button" className="btn primary" disabled={locked} onClick={() => allow()}>허용</button>
-            {a.turnAllow && <button type="button" className="btn" disabled={locked} onClick={() => allow("turn")}>이 턴 동안 묻지 않기</button>}
-            {a.alwaysFolder && <button type="button" className="btn" disabled={locked} onClick={() => allow("folder")}>이 폴더 늘 허용</button>}
+            <button type="button" className="btn primary" disabled={shut} onClick={() => allow()}>허용</button>
+            {a.turnAllow && <button type="button" className="btn" disabled={shut} onClick={() => allow("turn")}>이 턴 동안 묻지 않기</button>}
+            {a.alwaysFolder && <button type="button" className="btn" disabled={shut} onClick={() => allow("folder")}>이 폴더 늘 허용</button>}
           </>
         )}
         <DenyBox id={a.id} locked={locked} onDeny={deny} />

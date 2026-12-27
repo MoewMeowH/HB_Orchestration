@@ -3,6 +3,12 @@ import type { MouseEvent } from "react";
 /** 데스크톱 미니 창 (?view=mini) — 방 하나의 대화와 입력칸만. 주소에서 빠지면 데스크톱이 화면을 다시 연다. */
 export const mini = new URLSearchParams(location.search).get("view") === "mini";
 
+/** 폰 입구로 연 화면인가 — 서버가 첫 문서에 표시한다. 폰에서 막힌 기능은 보이지 않게 한다. */
+export const phone = "remote" in document.documentElement.dataset;
+
+/** 폰의 첫 화면(/)은 방 목록이다. */
+export const newRoomPage = phone ? "/#new" : "/";
+
 export const roomPage = (id: string) => `/Room/${encodeURIComponent(id)}${mini ? "?view=mini" : ""}`;
 
 /** 화면 안에서 옮겨 간다 (다시 불러오지 않고). */

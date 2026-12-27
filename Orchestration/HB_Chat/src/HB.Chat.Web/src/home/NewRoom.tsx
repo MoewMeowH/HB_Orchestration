@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { HomeJson, OptionJson, WorktreeNoticeJson } from "../api-types";
 import { errorText, post, postPage } from "../shared/api";
-import { inApp, roomPage, type Go } from "../shared/nav";
+import { inApp, phone, roomPage, type Go } from "../shared/nav";
 import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { emptyDraft, subRequest, SubPicker, usePicks, type SubChoice } from "../side/SubPicker";
@@ -52,7 +52,7 @@ export function Notices({ notices, onChanged }: { notices: WorktreeNoticeJson[];
       {notices.map((n) => (
         <div key={n.id} className="banner warn notice" role="status">
           <span>워크트리 <code>{n.path}</code>: {n.text}</span>
-          <button type="button" className="btn" onClick={() => void close(n.id)}>닫기</button>
+          {!phone && <button type="button" className="btn" onClick={() => void close(n.id)}>닫기</button>}
         </div>
       ))}
       {error && <p className="error-line" role="alert">{error}</p>}
@@ -109,7 +109,7 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
       setBusy(false);
     }
   };
-  const settings = <a href="/Settings#tab-work" onClick={inApp(go)}>설정</a>;
+  const settings = phone ? "PC의 설정" : <a href="/Settings#tab-work" onClick={inApp(go)}>설정</a>;
   if (data.workspaces.length === 0) return <p>작업 폴더가 없어요 — {settings}에서 먼저 더하세요.</p>;
   if (missed) return (
     <div className="card-form" role="alert">
@@ -144,7 +144,7 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
         <label className="check"><input type="checkbox" name="worktree" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} /> 워크트리에서 (새 브랜치)</label>
         <div className="form-note muted note">지금 커밋에서 새 브랜치와 폴더를 만들어 그 안에서 작업해요. <More><span className="mono">{data.worktreeFolder}</span> 아래에 만들어요. 그 워크트리를 쓰는 방을 모두 휴지통에서 지웠을 때, 커밋 안 한 변경이 없으면 폴더를 치우고 브랜치는 남겨요.</More></div>
       </details>
-      <label className="toggle" title={codex ? "Codex 방에는 하위 방을 둘 수 없어요" : undefined}><input type="checkbox" role="switch" className="switch" name="lead" checked={lead} disabled={codex} onChange={(e) => setWantLead(e.target.checked)} /><span>총괄 방으로 시작</span></label>
+      {!phone && <label className="toggle" title={codex ? "Codex 방에는 하위 방을 둘 수 없어요" : undefined}><input type="checkbox" role="switch" className="switch" name="lead" checked={lead} disabled={codex} onChange={(e) => setWantLead(e.target.checked)} /><span>총괄 방으로 시작</span></label>}
       {lead && (
         <div className="lead-box">
           <p className="muted note">큰 일을 하위 방으로 나눠 맡기는 방이에요. 하위 방은 끝나거나 막히면 이 방에 보고해요. 나중에 곁칸 "하위 방"에서 더하고 뺄 수도 있어요.</p>

@@ -9,7 +9,7 @@ import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { ContextMenus } from "./shared/ContextMenu";
-import { mini, roomPage, type Go } from "./shared/nav";
+import { mini, newRoomPage, phone, roomPage, type Go } from "./shared/nav";
 import { hears, isKey, shortcuts } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
@@ -53,11 +53,13 @@ export function App() {
   const narrow = useMedia("(max-width: 760px)");
   const [listOpen, setListOpen] = useState(false); // 좁은 창: 목록이 겹쳐 열린다
   const [listShown, setListShown] = useStoredFlag("hbchat.rooms", true); // 넓은 창: 접을 수 있다 (Ctrl+B)
+  const listFirst = phone && narrow && place.view === "home" && place.hash !== "#new" && !place.workspace; // 폰의 첫 화면은 방 목록
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(""); // 방 · 대화 검색 칸의 글
   const showList = (show: boolean) => {
     const at = document.activeElement;
     if (narrow) setListOpen(show); else setListShown(show);
+    if (phone && narrow && show) return; // 검색칸에 초점을 주면 화면 키보드가 목록을 가린다
     // 사라진 단추에 초점이 남지 않게만 옮긴다 — 입력칸에서 Ctrl+B를 누른 경우는 그대로
     if (at?.closest(".sidebar, .list-btn")) requestAnimationFrame(() => (show ? search.current : document.querySelector<HTMLElement>(".list-btn"))?.focus());
   };
@@ -102,12 +104,14 @@ export function App() {
   const hiding = narrow ? listOpen : listShown;
   // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
-    { id: "new", name: "새 방", icon: "plus", run: () => leave("/") },
+    { id: "new", name: "새 방", icon: "plus", run: () => leave(newRoomPage) },
     { id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) },
     ...(canPin ? [{ id: row.pinned ? "unpin" : "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
     ...(roomCommands.current?.() ?? []),
-    { id: "settings", name: "설정", icon: "settings", run: () => leave("/Settings") },
-    { id: "trash", name: "휴지통", icon: "trash", run: () => leave("/?trash=1") },
+    ...(phone ? [] : [
+      { id: "settings", name: "설정", icon: "settings" as const, run: () => leave("/Settings") },
+      { id: "trash", name: "휴지통", icon: "trash" as const, run: () => leave("/?trash=1") },
+    ]),
   ];
   /** 명령 창에서 화면을 옮긴다. 초점이 있던 칸은 앞 화면과 함께 사라지니 새 화면으로 보낸다. */
   const leave = (url: string) => {
@@ -126,15 +130,16 @@ export function App() {
   const onList = () => showList(narrow ? !listOpen : true);
   const page = { onList, onRooms: load, onTheme: themeSoon };
   return (
-    <ContextMenus terminal={!!side?.terminal} rider={!!side?.rider}><div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
+    <ContextMenus terminal={!!side?.terminal} rider={!!side?.rider}><div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}${listFirst ? " phone-home" : ""}`}>
       {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room}
         company={company} onCompany={setCompany} search={search} query={query} onQuery={setQuery} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
-      {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
+      {listOpen && !listFirst && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
       <RoomsContext value={rooms}>{place.view === "room"
-        ? <RoomView key={place.room} room={place.room} row={row} commands={roomCommands} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
+        ? <RoomView key={place.room} room={place.room} row={row} canPin={!!canPin} commands={roomCommands} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
         : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} go={go} /></Page>
+        : listFirst ? <ListHome {...page} />
         : <Page title="새 방" {...page}><NewRoom place={place} onPick={pick} go={go} /></Page>}</RoomsContext>
       {asking && <Palette box={palette} rooms={rooms} current={room} commands={asking} onRoom={(id) => { if (id !== room) leave(roomPage(id)); }}
         onCommand={(id) => commands().find((c) => c.id === id)?.run()} onSearch={searchFor} onClosed={() => setAsking(null)} />}
@@ -142,13 +147,26 @@ export function App() {
   );
 }
 
-/** 방이 아닌 화면의 틀. 방 SSE가 없으니 앱 전체 알림에 붙는다. */
-function Page({ title, onList, onRooms, onTheme, children }: { title: string; onList: () => void; onRooms: () => void; onTheme: () => void; children: ReactNode }) {
+interface PageProps { onList: () => void; onRooms: () => void; onTheme: () => void }
+
+/** 방 SSE가 없는 화면은 앱 전체 알림에 붙는다. */
+function usePage(title: string, { onRooms, onTheme }: PageProps) {
   useLive("/events", () => { onRooms(); onTheme(); }); // 테마가 바뀐 것도 방 신호로 온다
   useEffect(() => { document.title = `${title} · HB Chat`; }, [title]);
+}
+
+/** 폰의 첫 화면: 방 목록이 창을 채워 본문이 없다. */
+function ListHome(p: PageProps) {
+  usePage("방 목록", p);
+  return null;
+}
+
+/** 방이 아닌 화면의 틀. */
+function Page({ title, children, ...p }: { title: string; children: ReactNode } & PageProps) {
+  usePage(title, p);
   return (
     <main className="main">
-      <header className="hdr"><button type="button" className="btn list-btn" onClick={onList}>방 목록</button><h1 className="hdr-title">{title}</h1></header>
+      <header className="hdr"><button type="button" className="btn list-btn" onClick={p.onList}>방 목록</button><h1 className="hdr-title">{title}</h1></header>
       <div className="page" tabIndex={-1}><div className="page-in">{children}</div></div>
     </main>
   );

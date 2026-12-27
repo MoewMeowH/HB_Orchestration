@@ -31,12 +31,14 @@
   .shade.list { display: block; }
   .btn.list-btn { display: inline-flex; }
   .hide-btn { display: none; }
+  .phone-home .sidebar { display: flex; position: static; width: 100%; border-right: 0; }
 }
 /* 배지 둘(기다림 · 다른 방)까지 한 줄에 들어가지 않는 너비 — 제목을 윗줄로 */
 @media (max-width: 560px) {
   .hdr { flex-wrap: wrap; }
   .hdr-text { flex-basis: 100%; order: -1; }
   .hdr > .avatar { display: none; }
+  [data-remote] .hdr > .dock-btn { margin-left: auto; } /* 방 메뉴는 단추 오른쪽 끝에 맞춰 왼쪽으로 펴진다 — 단추가 왼쪽에 있으면 창 밖으로 잘린다 */
 }
 @media (max-width: 420px) {
   .hdr { padding: 6px 10px; gap: 5px; }

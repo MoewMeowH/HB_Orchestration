@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useReducer
 import type { ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
+import { pinRoom } from "../rooms/actions";
 import type { Command } from "../rooms/Palette";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
@@ -25,11 +26,11 @@ import { Talk, useChat } from "./Talk";
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
 
 interface RoomProps {
-  room: string; row: RoomRow | undefined; commands: Ref<() => Command[]>; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
+  room: string; row: RoomRow | undefined; canPin: boolean; commands: Ref<() => Command[]>; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
   onPick: (id: string | null) => void; onList: () => void; onRooms: () => void; onTheme: () => void;
 }
 
-export function RoomView({ room, row, commands, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
+export function RoomView({ room, row, canPin, commands, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [store] = useState(() => new ChatStore(room));
   const [ready, setReady] = useState(false);
   const [cards, dispatch] = useReducer(cardReducer, []);
@@ -185,7 +186,8 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
       <main className={dropping ? "main dropping" : "main"}>
         {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
-          onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
+          onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }}
+          pin={canPin && row ? { on: row.pinned, flip: () => void pinRoom(row, !row.pinned, onRooms) } : null} />}
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}

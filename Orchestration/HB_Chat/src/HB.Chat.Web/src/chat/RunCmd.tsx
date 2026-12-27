@@ -5,7 +5,7 @@ import { Html } from "./Body";
 
 const RelockMs = 1000; // 보낸 뒤 '도는 중' 알림이 올 때까지 — 두 번 눌러 두 번 돌지 않게
 
-/** 실행 단추의 상태. null이면 단추가 없다 (휴지통 방 · 방 정보를 받기 전). */
+/** 실행 단추의 상태. null이면 단추가 없다 (휴지통 방 · 방 정보를 받기 전 · 폰). */
 export const RunContext = createContext<{ room: string; busy: boolean; onRan: () => void } | null>(null);
 
 /** 지휘자 말풍선 본문. 한 줄짜리 cmd 코드 블록에 ▶ 단추를 단다 — 누르면 입력칸의 '!'처럼 바로 돈다. */

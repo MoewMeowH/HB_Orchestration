@@ -1,4 +1,5 @@
 import type { UnityJson } from "../api-types";
+import { phone } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 
 const Shown = 3;
@@ -6,7 +7,7 @@ const Shown = 3;
 /** Unity 컴파일 확인 줄: 코드를 고친 답 뒤에 앱이 열려 있는 에디터에서 본 결과. 고치기는 단추를 눌러야 한다. */
 export function UnityCheckLine({ room, line }: { room: string; line: UnityJson }) {
   const { busy, error, run } = useAction(room);
-  const button = (label: string, handler: string, title: string) =>
+  const button = (label: string, handler: string, title: string) => !phone &&
     <button type="button" className="link" disabled={busy} title={title} onClick={() => void run(handler, { line: line.id })}>{label}</button>;
   const rest = line.errors.slice(Shown), unseen = line.total - line.errors.length;
   return (

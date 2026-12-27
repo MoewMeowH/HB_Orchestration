@@ -25,14 +25,16 @@ public sealed class RemoteGate : IPageFilter
     /// <summary>폰에서 여는 처리기 (페이지 · 메서드 · 이름).</summary>
     internal static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
     [
-        .. Handlers("/Index", "Get", "SideJson", "SearchJson", "LimitsJson", "SharesJson"),
+        .. Handlers("/Index", "Get", "HomeJson", "SideJson", "SearchJson", "LimitsJson", "SharesJson"),
+        .. Handlers("/Index", "Post", "Create"),
         .. Handlers("/Room", "Get",
             "ChatJson", "MessagesJson", "FindJson", "RunsJson", "OpinionsJson", "Commands",
             "InfoJson", "SideRunsJson", "SubRoomsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
             "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
         .. Handlers("/Room", "Post",
             "Send", "Interrupt", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
-            "Answer", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml"),
+            "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
+            "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut"),
     ];
 
     /// <summary>폰에서 여는 주소 (읽기만). 첫 화면과 /Room/{방}은 <see cref="IsPage"/> — 처리기를 위 표가 다시 가른다.</summary>

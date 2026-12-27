@@ -5,6 +5,7 @@ import { errorText, post, roomUrl } from "../shared/api";
 import { tokens } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
+import { phone } from "../shared/nav";
 import { shortcuts } from "../shared/shortcuts";
 import type { ChatState } from "./store";
 
@@ -15,6 +16,8 @@ interface HeaderProps {
   waiting: number; onShowCard: () => void; others: { title: string; onOpen: () => void; count: number } | null;
   onFind: () => void; dockOpen: boolean; dockButton: RefObject<HTMLButtonElement | null>; onDock: () => void;
   onList: () => void; onPick: (id: string | null) => void; onRenamed: () => void;
+  /** 고정할 수 없는 방이면 null. */
+  pin: { on: boolean; flip: () => void } | null;
 }
 
 /** 미니 창의 한 줄 머리. 방 고르기 · 큰 창 단추는 데스크톱 창 줄에 있다. */
@@ -64,15 +67,16 @@ export function Header(p: HeaderProps) {
           </div>
         )}
         {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} title="곁칸 열기 · 닫기" aria-label="곁칸" aria-expanded={p.dockOpen} onClick={p.onDock}><Icon name="panel" /><span className="btn-text">곁칸</span></button>}
-        {chat && <button type="button" className="btn" title="캐릭터 놀이방을 새 창으로 열기" aria-label="놀이방" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}><Icon name="house" /><span className="btn-text">놀이방</span></button>}
+        {chat && !phone && <button type="button" className="btn" title="캐릭터 놀이방을 새 창으로 열기" aria-label="놀이방" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}><Icon name="house" /><span className="btn-text">놀이방</span></button>}
         {chat && (
           <Menu label={<Icon name="more" />} title="방 메뉴">
             <button type="button" onClick={p.onFind}>{shortcuts.find.name} ({shortcuts.find.keys})</button>
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
-            {!chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
-            <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>
-            {chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
-            {chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
+            {phone && p.pin && <button type="button" onClick={p.pin.flip}>{p.pin.on ? "이 방 고정 해제" : "이 방 고정"}</button>}
+            {!phone && !chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
+            {!phone && <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>}
+            {!phone && chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
+            {!phone && chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
             <span className="mono muted menu-note" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>
           </Menu>
         )}

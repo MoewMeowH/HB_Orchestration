@@ -1,4 +1,5 @@
 import type { ChatJson } from "../api-types";
+import { phone } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 
 /** 대화 맨 위 안내: 휴지통 · 갈래 · 앱 단계 · 카드 없이 도는 명령. */
@@ -9,8 +10,8 @@ export function Banners({ room, chat, onRestored }: { room: string; chat: ChatJs
     <>
       {chat.trashDays != null && (
         <div className="banner warn">
-          휴지통에 있는 방이에요. {chat.trashDays}일 뒤 완전히 지워요 (세션 기록은 남아요). 말을 보내려면 되살리세요.{" "}
-          <button type="button" className="btn" disabled={busy} onClick={() => void run("Restore").then((ok) => { if (ok) onRestored(); })}>되살리기</button>
+          휴지통에 있는 방이에요. {chat.trashDays}일 뒤 완전히 지워요 (세션 기록은 남아요). 말을 보내려면 {phone && "PC에서 "}되살리세요.{" "}
+          {!phone && <button type="button" className="btn" disabled={busy} onClick={() => void run("Restore").then((ok) => { if (ok) onRestored(); })}>되살리기</button>}
           {error && <div className="error-line" role="alert">{error}</div>}
         </div>
       )}

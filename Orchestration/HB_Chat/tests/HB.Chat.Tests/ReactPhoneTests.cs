@@ -1,0 +1,149 @@
+using System.Text.Json.Nodes;
+using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HB.Chat.Tests;
+
+/// <summary>폰 입구로 연 화면 — 폰에서 되는 일은 끝까지 되고, 막힌 기능은 보이지 않는다.</summary>
+public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteScreen>
+{
+    private const string List = ".sidebar";
+    private ChatApp App => screen.Remote.App;
+
+    /// <summary>이미 지문으로 들어온 폰.</summary>
+    private async Task<ChatPage> PhoneAsync(string path, string ready, int width = 384)
+    {
+        var phone = await screen.Browser.OpenAsync(new($"https://{RemoteApp.Host}/remote/state"), width, 800, "body");
+        await phone.EvalAsync($"document.cookie = {ReactScreenTests.Js(screen.Remote.Cookie + "; path=/; secure")}; location.href = {ReactScreenTests.Js(path)}; 0");
+        await phone.WaitForAsync($"document.readyState === 'complete' && document.querySelector({ReactScreenTests.Js(ready)})", ready);
+        return phone;
+    }
+
+    private static Task Click(ChatPage page, string selector, string? text = null) => ReactScreenTests.ClickAsync(page, selector, text);
+    private static Task<bool> Seen(ChatPage page, string selector) => page.EvalAsync<bool>($"!!document.querySelector({ReactScreenTests.Js(selector)})?.checkVisibility()");
+    private static Task<string> Texts(ChatPage page, string selector) =>
+        page.EvalAsync<string>($"[...document.querySelectorAll({ReactScreenTests.Js(selector)})].filter(e => e.checkVisibility()).map(e => e.textContent.trim()).join('|')");
+
+    /// <summary>편 메뉴가 창 밖으로 잘리지 않는다.</summary>
+    private static async Task AssertMenuFits(ChatPage page, string menu) =>
+        Assert.True(await page.EvalAsync<bool>($"(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector({ReactScreenTests.Js(menu)}).getBoundingClientRect())"), menu);
+
+    [ReactFact]
+    public async Task FirstScreen_IsRoomList_ThenMakesRoomAndChangesIt()
+    {
+        App.Room("전에 쓰던 방", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
+        await using var phone = await PhoneAsync("/", ".room");
+        Assert.Equal(384, await phone.EvalAsync<int>($"document.querySelector('{List}').getBoundingClientRect().width"));
+        Assert.Equal(("방 목록 · HB Chat", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
+        Assert.Equal("회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
+        Assert.DoesNotContain("고르기", await Texts(phone, ".list-tools"));
+
+        await Click(phone, ".new-room");
+        await phone.WaitForAsync("document.querySelector('.card-form [name=title]')", "새 방 화면");
+        Assert.False(await Seen(phone, List));
+        Assert.False(await Seen(phone, "[name=lead]")); // 하위 방 더하기는 폰에서 막혔다
+        await ReactScreenTests.TypeAsync(phone, ".card-form [name=title]", "폰에서 연 방");
+        await Click(phone, ".card-form .btn.primary");
+        await phone.WaitForAsync("document.querySelector('.hdr-title')?.textContent === '폰에서 연 방' && document.querySelector('.switch-chip')", "만든 방");
+        var id = Assert.Single(App.Store.All(), r => r.Title == "폰에서 연 방").Id;
+        await phone.WaitForAsync($"document.querySelector('[data-room=\"{id}\"]')", "방 목록에도 온다");
+
+        Assert.False(await Seen(phone, "[aria-label=놀이방]"));
+        Assert.Equal("계획 먼저", await Texts(phone, ".switch-chip"));
+        await Click(phone, ".switch-chip");
+        await phone.WaitForAsync("document.querySelector('.switch-chip[aria-checked=true]:not(:disabled)')", "계획 먼저 켬");
+        await Click(phone, ".hdr [title='방 메뉴']");
+        Assert.Matches(@"^[^|]*찾기[^|]*\|이름 바꾸기\|이 방 고정\|세션 [^|]*$", await Texts(phone, ".hdr .menu-items > *"));
+        await AssertMenuFits(phone, ".hdr .menu-items");
+        await Click(phone, ".hdr .menu-items button", "이 방 고정");
+        await phone.WaitForAsync($"document.querySelector('.pinned [data-room=\"{id}\"]')", "고정됨");
+
+        await Click(phone, ".island-bar [title=첨부]");
+        Assert.Equal("파일 첨부", await Texts(phone, ".island-bar .menu-items > *")); // 외부 에이전트 요청은 폰에서 막혔다
+        await AssertMenuFits(phone, ".island-bar .menu-items");
+        await Click(phone, ".island-bar [title=첨부]");
+
+        await Click(phone, ".dock-btn");
+        await phone.WaitForAsync("document.querySelector('[data-tab=info]')", "곁칸");
+        Assert.False(await Seen(phone, "[data-tab=term]"));
+        await Click(phone, "[data-tab=info]");
+        await phone.WaitForAsync("document.querySelector('.side-form [name=model]')", "방 정보");
+        await phone.EvalAsync("(() => { const e = document.querySelector('.side-form [name=model]'); e.value = 'sonnet'; e.dispatchEvent(new Event('change', { bubbles: true })); })()");
+        await phone.EvalAsync("window.confirm = () => true");
+        await Click(phone, ".side-form .btn", "설정 바꾸기");
+        await phone.WaitForAsync("[...document.querySelectorAll('.side-form .btn')].find(b => b.textContent === '설정 바꾸기').disabled && document.querySelector('.side-form [name=model]:enabled')?.value === 'sonnet'", "설정 바꿈");
+        var room = App.Store.Get(id)!;
+        Assert.Equal((true, true, "sonnet"), (room.Pinned, room.PlanNext, room.Model));
+        phone.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task RoomList_OpensWithoutKeyboard_AndGoesHome()
+    {
+        var room = App.Room("목록 여는 방", ChatApp.User("질문", 0), ChatApp.Conductor("```cmd\ndir\n```", 1));
+        await using var phone = await PhoneAsync($"/Room/{room.Id}", ".msg pre");
+        Assert.False(await Seen(phone, List));
+        Assert.False(await Seen(phone, ".run-cmd")); // '!' 명령은 폰에서 막혔다
+        await phone.EvalAsync("document.querySelector('.list-btn').focus()");
+        await Click(phone, ".list-btn");
+        await phone.WaitForAsync($"document.querySelector('{List}').checkVisibility() && document.querySelector('.shade.list')", "목록이 겹쳐 열림");
+        await phone.EvalAsync("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        Assert.False(await phone.EvalAsync<bool>("document.activeElement.matches('input')")); // 화면 키보드가 목록을 가리지 않게
+        await Click(phone, ".brand");
+        await phone.WaitForAsync($"document.querySelector('{List}').getBoundingClientRect().width === 384 && !document.querySelector('.shade, .hdr')", "첫 화면은 방 목록");
+        phone.AssertNoErrors();
+
+        // 폰 주소로 연 큰 화면 (회사 PC)에서는 PC처럼 목록 옆에 새 방
+        await using var wide = await PhoneAsync("/", ".card-form", 1100);
+        Assert.True(await Seen(wide, List));
+        Assert.Equal("회사", await Texts(wide, ".side-foot > *"));
+        wide.AssertNoErrors();
+    }
+
+    /// <summary>긴 명령의 뒤쪽을 못 보고 허용하지 않게 — 폰에서는 끝까지 내려야 단추가 열린다.</summary>
+    [ReactFact]
+    public async Task LongCommand_OpensAllowAtTheEnd()
+    {
+        const string Allow = "[...document.querySelectorAll('.acts .btn.primary')].find(b => b.textContent === '허용')";
+        string Box(string has) => $"[...document.querySelectorAll('.approve-cmd')].find(e => e.textContent.includes('{has}'))";
+        var lines = string.Join("\n", Enumerable.Range(1, 70).Select(n => $"echo line-{n}"));
+        var asks = Path.Combine(App.Dir, "asks-long.txt");
+        File.WriteAllLines(asks,
+        [
+            "Bash\t" + new JsonObject { ["command"] = lines }.ToJsonString(),
+            "Write\t" + new JsonObject { ["file_path"] = Path.Combine(App.Dir + "-elsewhere", "long.txt"), ["content"] = lines }.ToJsonString(),
+            "Bash\t" + new JsonObject { ["command"] = "echo short" }.ToJsonString(),
+        ]);
+        var room = App.Store.Create("ws", PermissionLevel.Command, "opus", "긴 명령");
+        await using var pc = await screen.Browser.OpenAsync(App.NewUrl($"/Room/{room.Id}"), 1100, 800, ".composer textarea");
+        await using var phone = await PhoneAsync($"/Room/{room.Id}", ".composer textarea"); // 나중에 연 탭이 앞이다 — 뒤 탭은 그리기가 멈춰 굴린 것을 모른다
+        App.Services.GetRequiredService<RoomHub>().Send(room.Id, "asks " + asks);
+
+        await phone.WaitForAsync(Box("line-70"), "긴 명령 카드", ChatPage.TurnWait);
+        await pc.WaitForAsync($"{Allow} && !{Allow}.disabled", "PC는 바로 허용할 수 있다");
+        Assert.True(await phone.EvalAsync<bool>($"{Allow}.disabled && document.querySelector('.approve-card').textContent.includes('끝까지 내려 보면')"));
+        Assert.False(await phone.EvalAsync<bool>("document.querySelector('.deny-box .btn').disabled")); // 거절은 늘 된다
+        await phone.EvalAsync($"{Box("line-70")}.scrollTop = 200");
+        await phone.EvalAsync("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        Assert.True(await phone.EvalAsync<bool>($"{Allow}.disabled"));
+        await phone.EvalAsync($"{Box("line-70")}.scrollTop = 1e6");
+        await phone.WaitForAsync($"!{Allow}.disabled && !document.querySelector('.approve-card').textContent.includes('끝까지 내려 보면')", "끝까지 보면 열림");
+        await phone.EvalAsync($"{Box("line-70")}.scrollTop = 0");
+        Assert.False(await phone.EvalAsync<bool>($"{Allow}.disabled")); // 한 번 본 것은 그대로
+        await phone.EvalAsync($"{Allow}.click()");
+
+        await phone.WaitForAsync(Box("쓸 내용"), "폴더 밖 쓰기 카드", ChatPage.TurnWait);
+        Assert.True(await phone.EvalAsync<bool>($"{Allow}.disabled")); // 경로는 짧아도 쓸 내용이 길다
+        await phone.EvalAsync($"{Box("쓸 내용")}.scrollTop = 1e6");
+        await phone.WaitForAsync($"!{Allow}.disabled", "쓸 내용까지 보면 열림");
+        await phone.EvalAsync($"{Allow}.click()");
+
+        await phone.WaitForAsync(Box("echo short"), "짧은 명령 카드", ChatPage.TurnWait);
+        await phone.WaitForAsync($"!{Allow}.disabled", "짧은 명령은 바로 열림");
+        await phone.EvalAsync($"{Allow}.click()");
+        await phone.WaitForAsync("!document.querySelector('.approve-card')", "카드가 모두 끝남", ChatPage.TurnWait);
+        Assert.All(File.ReadAllLines(asks + ".out"), a => Assert.Equal("allow", (string?)JsonNode.Parse(a)!["behavior"]));
+        phone.AssertNoErrors();
+        pc.AssertNoErrors();
+    }
+}

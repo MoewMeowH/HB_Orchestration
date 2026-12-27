@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ConnectionJson, ConnectionsJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { shortTime } from "../shared/format";
+import { phone } from "../shared/nav";
 import { More, unityRule } from "../shared/rules";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "./live";
@@ -51,16 +52,17 @@ export function Connections({ room, shown, refresh, askRest }: TabProps & { askR
     <div className="scroll">
       <p className="muted note"><b>켠 연결의 도구는 방 권한과 상관없이 묻지 않고 써요.</b> 읽기 방이어도 쓰기 도구가 돌아요.</p>
       <More>다음 말부터 적용돼요. 끄거나 권한을 내리면 실행 중인 턴에서도 바로 막혀요. 상태는 이 방 마지막 실행 · '확인' 결과예요.</More>
+      {phone && <p className="muted note">켜고 끄기는 PC에서 해요.</p>}
       {error && <p className="error-line" role="alert">연결을 받지 못했어요 — {error}</p>}
       {Object.entries(failed).map(([name, text]) => <p key={name} className="error-line" role="alert">{name}: {text}</p>)}
       {!data && !error && <p className="muted">받는 중…</p>}
       <ul className="mcp-list">
         {data?.connections.map((c) => (
-          <Connection key={c.name} c={c} statusAt={data.statusAt ?? null} busy={saving} probing={c.probing || probing.has(c.name)}
+          <Connection key={c.name} c={c} statusAt={data.statusAt ?? null} busy={saving || phone} probing={c.probing || probing.has(c.name)}
             onToggle={() => toggle(c)} onProbe={() => void probe(c.name)} />
         ))}
       </ul>
-      {data && <Unity data={data} busy={saving} onPick={pickUnity} />}
+      {data && <Unity data={data} busy={saving || phone} onPick={pickUnity} />}
     </div>
   );
 }
@@ -78,7 +80,7 @@ function Connection({ c, statusAt, busy, probing, onToggle, onProbe }: { c: Conn
       {c.needsLogin && <p className="muted note">OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두면 이 방에서도 붙어요.</p>}
       <div className="mcp-state">
         <State c={c} statusAt={statusAt} />
-        {c.kind !== "app" && <button type="button" className="btn push" disabled={busy || probing} onClick={onProbe}>{probing ? "확인 중…" : "확인"}</button>}
+        {c.kind !== "app" && !phone && <button type="button" className="btn push" disabled={busy || probing} onClick={onProbe}>{probing ? "확인 중…" : "확인"}</button>}
       </div>
       {c.probe && (
         <p className="note">

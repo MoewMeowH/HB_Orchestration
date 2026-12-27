@@ -2,7 +2,7 @@ import { memo, useState, type ReactNode } from "react";
 import type { ChipJson, MessageJson, PersonJson, ShownFileView } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fileSize, fullTime } from "../shared/format";
-import { mini, roomPage } from "../shared/nav";
+import { mini, phone, roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { DocCard, Download } from "./DocCard";
 import { hideTags, relayName } from "./live";
@@ -33,7 +33,7 @@ export function Bubble({ cls, id, who, name, note, at, line, reply, undo, raw, l
           <b title={who.source ?? undefined}>{name ?? who.name}</b>
           {note}
           {at && <span className="when">{fullTime(at)}</span>}
-          {link && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
+          {link && !phone && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
           {reply && <ReplyButton />}
           {raw && <CopyRaw raw={raw} />}
           {undo && <button type="button" className="undo" title="이 답과 그 앞의 내 말을 대화에서 걷어내요 (파일도 되돌릴 수 있어요)">되돌리기</button>}
@@ -105,7 +105,7 @@ export const Message = memo(function Message({ m, room, undo }: { m: MessageJson
         <Line m={m} cls="run-start" id={m.key}>
           <Html className="body" html={m.html ?? ""} /><span>{m.detail}</span>
           {!mini && <button type="button" className="link" data-run={m.run}>나란히 비교 보기</button>}
-          {m.link && <a href={m.link} target="_blank" rel="noopener">호출 상세</a>}
+          {m.link && !phone && <a href={m.link} target="_blank" rel="noopener">호출 상세</a>}
         </Line>
       );
     case "declined": return <Line m={m}><span title={m.detail ?? undefined}>질문에 답하지 않음 — {m.text}</span></Line>;

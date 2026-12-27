@@ -1,6 +1,7 @@
 import { use, type MouseEvent } from "react";
 import { MenuContext, type MenuItems } from "../shared/ContextMenu";
 import { copyText, launch } from "../shared/launch";
+import { phone } from "../shared/nav";
 import { InsertContext } from "./insert";
 
 export interface FileTarget {
@@ -20,8 +21,8 @@ export function useFileMenu(room: string) {
   return (e: MouseEvent, { path, line, view, gone, before = [] }: FileTarget) => open(e, [
     ...before, "-",
     view && { name: "곁칸에서 보기", run: view },
-    rider && !gone && { name: line ? `Rider에서 열기 (${line}줄)` : "Rider에서 열기", run: () => launch(room, "rider", path, line) },
-    !gone && { name: "파일 위치 열기", run: () => launch(room, "file", path) },
+    !phone && rider && !gone && { name: line ? `Rider에서 열기 (${line}줄)` : "Rider에서 열기", run: () => launch(room, "rider", path, line) },
+    !phone && !gone && { name: "파일 위치 열기", run: () => launch(room, "file", path) },
     "-",
     { name: "경로 복사", run: () => copyText(path) },
     { name: "입력칸에 넣기", run: () => insert(`\`${path}${line ? `:${line}` : ""}\``) },

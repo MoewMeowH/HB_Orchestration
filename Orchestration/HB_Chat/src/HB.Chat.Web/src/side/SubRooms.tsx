@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RoomRow, SubRoomJson, SubRoomsJson } from "../api-types";
 import { stateText, stateTone } from "../rooms/RoomList";
 import { shortTime } from "../shared/format";
-import { inApp, roomPage } from "../shared/nav";
+import { inApp, phone, roomPage } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { Subscribe } from "./live";
@@ -41,10 +41,10 @@ export function SubRooms({ room, shown, refresh, rows, inWorktree, subscribe, on
           {data.rooms.length === 0 && <p className="muted">하위 방이 없어요. 큰 일을 나눠 맡길 방을 더하면 이 방이 총괄 방이 돼요. 하위 방은 끝나거나 막히면 이 방에 보고해요.</p>}
           {data.rooms.length > 0 && <label className="dock-tools" title="끄면 보고가 와도 저절로 답하지 않아요. [지금 전하기]로 보내요">
             <span>보고가 오면 이 방이 이어서 답함</span>
-            <input type="checkbox" role="switch" className="switch" checked={data.wake} disabled={act.busy} onChange={(e) => void send("SubWake", { on: String(e.target.checked) })} />
+            <input type="checkbox" role="switch" className="switch" checked={data.wake} disabled={act.busy || phone} onChange={(e) => void send("SubWake", { on: String(e.target.checked) })} />
           </label>}
-          {waiting > 0 && <div className="dock-tools"><span className="warn-text">전하지 않은 보고 {waiting}</span><button type="button" className="btn push" disabled={act.busy} onClick={() => void send("SubReports")}>지금 전하기</button></div>}
-          <Adder room={room} shown={shown} inWorktree={inWorktree} onAdded={reload} />
+          {waiting > 0 && <div className="dock-tools"><span className="warn-text">전하지 않은 보고 {waiting}</span>{!phone && <button type="button" className="btn push" disabled={act.busy} onClick={() => void send("SubReports")}>지금 전하기</button>}</div>}
+          {!phone && <Adder room={room} shown={shown} inWorktree={inWorktree} onAdded={reload} />}
           {act.error && <p className="error-line" role="alert">{act.error}</p>}
           <ul className="sub-rooms">{data.rooms.map((r) => <Sub key={r.id} r={r} row={rows.find((x) => x.id === r.id)} busy={act.busy} onPick={onPick} onRemove={() => void send("SubUnlink", { room: r.id })} />)}</ul>
         </>
@@ -91,7 +91,7 @@ function Sub({ r, row, busy, onPick, onRemove }: { r: SubRoomJson; row: RoomRow 
   const state = row && stateText(row);
   return (
     <li data-sub={r.id}>
-      <div className="sub-top"><b className="cut" title={title}>{title}</b>{state ? <span className={`r-state ${stateTone(row)}`}>{state}</span> : <span className="muted">쉼</span>}<a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a><button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button></div>
+      <div className="sub-top"><b className="cut" title={title}>{title}</b>{state ? <span className={`r-state ${stateTone(row)}`}>{state}</span> : <span className="muted">쉼</span>}<a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a>{!phone && <button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button>}</div>
       <div className="muted">
         {r.levelName}
         {r.branch && <> · <span className="mono">{r.branch}</span> · {r.ahead == null ? "커밋 수를 읽지 못함" : r.ahead ? `커밋 ${r.ahead}개` : "커밋 없음"}</>}

@@ -58,17 +58,17 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     /// <summary>폰에서 막기로 정한 처리기 ("페이지 메서드 이름"). 여는 것은 RemoteGate.OpenHandlers에 있다. 설정 · 놀이방은 페이지째 막는다.</summary>
     private static readonly string[] Blocked =
     [
-        "/Index Get HomeJson", "/Index Get SubPickJson", "/Index Get TrashJson",
-        "/Index Post Create", "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
+        "/Index Get SubPickJson", "/Index Get TrashJson",
+        "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
         "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
-        "/Room Post Approve", "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post Continue", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
-        "/Room Post DismissCut", "/Room Post EndRest", "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
-        "/Room Post Peers", "/Room Post Pin", "/Room Post PlanNext", "/Room Post Redo", "/Room Post Rename", "/Room Post Reserve", "/Room Post Restore", "/Room Post Settings",
+        "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
+        "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
+        "/Room Post Peers", "/Room Post Redo", "/Room Post Restore",
         "/Room Post Shell", "/Room Post ShellStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
-        "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash", "/Room Post TrustOff",
+        "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
         "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
-        "/Room Post UnityRecheck", "/Room Post Unreserve",
+        "/Room Post UnityRecheck",
     ];
     private static readonly string[] BlockedPages = ["/Settings", "/House"];
 
@@ -113,6 +113,30 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         var (posted, why) = await Phone($"/Room/{room.Id}?handler=LiveHtml", HttpMethod.Post, token: await PhoneToken(), form: [("text", "**둘"), ("open", "true")]);
         Assert.True(posted == HttpStatusCode.OK, why);
         Assert.Contains("<strong>둘</strong>", (string)JsonNode.Parse(why)!["tail"]!);
+    }
+
+    [Fact]
+    public async Task Phone_MakesRoom_AndChangesIt()
+    {
+        var token = await PhoneToken();
+        async Task<string> Done(string url, params (string, string)[] form)
+        {
+            var (code, text) = await Phone(url, HttpMethod.Post, token: token, form: form);
+            Assert.True(code == HttpStatusCode.OK, $"{url}: {code} {text}");
+            return text;
+        }
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/?handler=HomeJson")).Code);
+        var made = await Done("/?handler=Create", ("workspace", "ws"), ("level", "Command"), ("model", "opus"), ("title", "폰에서 만든 방"));
+        var room = Assert.Single(App.Store.All(), r => r.Title == "폰에서 만든 방");
+        Assert.Contains(room.Id, made);
+        var at = $"/Room/{room.Id}?handler=";
+        await Done(at + "Rename", ("title", "바꾼 이름"));
+        await Done(at + "Pin", ("on", "true"));
+        await Done(at + "PlanNext", ("on", "true"));
+        await Done(at + "EndRest");
+        await Done(at + "Settings", ("model", "sonnet"), ("effort", "high"), ("level", "Read"), ("expectedLevel", "Command"));
+        room = App.Store.Get(room.Id)!;
+        Assert.Equal(("바꾼 이름", true, "sonnet", "high", PermissionLevel.Read), (room.Title, room.Pinned, room.Model, room.Effort, room.Level));
     }
 
     [Fact]
@@ -374,9 +398,9 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [InlineData("/Room/{room}/more")]
     [InlineData("/v2/room/{room}")]
     [InlineData("/Index?handler=SideJson")]
-    [InlineData("/Index?handler=HomeJson")]
-    [InlineData("/?handler=homejson")]
-    [InlineData("/?handler=HomeJson&handler=SideJson")]
+    [InlineData("/Index?handler=TrashJson")]
+    [InlineData("/?handler=trashjson")]
+    [InlineData("/?handler=TrashJson&handler=SideJson")]
     [InlineData("/room/{room}?handler=terminal")]
     [InlineData("/Room/{room}?HANDLER=Terminal")]
     [InlineData("/Room/{room}?handler=Export&handler=ChatJson")]
@@ -438,7 +462,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(40, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(53, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

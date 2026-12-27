@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { Gate, phone } from "./remote/Gate";
+import { Gate } from "./remote/Gate";
+import { phone } from "./shared/nav";
 import "./shared/theme.css";
 import "./shared/base.css";
 import "./rooms/rooms.css";

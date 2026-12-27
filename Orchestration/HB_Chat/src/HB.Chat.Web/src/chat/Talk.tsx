@@ -5,7 +5,7 @@ import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
 import { MenuContext, type MenuItems } from "../shared/ContextMenu";
 import { copyCode } from "../shared/copyCode";
-import { mini } from "../shared/nav";
+import { mini, phone } from "../shared/nav";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import { CutLine } from "./Cut";
@@ -174,7 +174,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
 
   useFileRefs(room, inner, [room, s.items, s.trailing, s.kept, s.live.filter((i) => i.kind === "run").length]);
   const shellBusy = s.live.some((i) => i.kind === "shell" && !i.state);
-  const canRun = !!chat && chat.trashDays == null;
+  const canRun = !!chat && chat.trashDays == null && !phone;
   const runs = useMemo(() => (canRun ? { room, busy: shellBusy, onRan: () => { feed.current!.scrollTop = feed.current!.scrollHeight; } } : null), [canRun, room, shellBusy, feed]);
 
   const onKeyDown = (e: KeyboardEvent) => { // 인라인 코드에 단 파일 표시 — 링크(a)는 브라우저가 누르기로 바꿔 준다
@@ -244,7 +244,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <MovedContext value={onMoved}>
-          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy ? null : s.undoLine} /></RunContext>
+          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy || phone ? null : s.undoLine} /></RunContext>
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         </MovedContext>
         {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}

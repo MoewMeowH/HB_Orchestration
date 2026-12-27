@@ -4,6 +4,7 @@ import { Html } from "../chat/Body";
 import type { Spot } from "../chat/Find";
 import { Avatar } from "../chat/Messages";
 import { shortTime } from "../shared/format";
+import { phone } from "../shared/nav";
 import { useRoomJson } from "../shared/useRoomJson";
 import { followDocLink } from "./docLinks";
 import type { TabProps } from "./Runs";
@@ -18,7 +19,7 @@ export function Opinions({ room, run, shown, refresh, onBack, onGo }: TabProps &
       <div className="dock-tools">
         <button type="button" className="btn" autoFocus onClick={onBack}>← 목록</button>
         {data && <><b className="mono cut">{data.mode}</b><span className="muted cut">{shortTime(data.at)}</span></>}
-        {data?.link && <a className="push" href={data.link} target="_blank" rel="noopener">대시보드</a>}
+        {!phone && data?.link && <a className="push" href={data.link} target="_blank" rel="noopener">대시보드</a>}
       </div>
       {error && <p className="error-line" role="alert">실행을 받지 못했어요 — {error}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
@@ -40,7 +41,7 @@ function Answer({ a, verdicts }: { a: OpinionJson; verdicts: OpinionVerdictJson[
       <header>
         <Avatar who={a.who} />
         <b className="cut" title={a.who.source ?? undefined}>{a.who.name}</b>
-        {a.link && <a className="push" href={a.link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">상세</a>}
+        {!phone && a.link && <a className="push" href={a.link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">상세</a>}
       </header>
       <p className="muted op-detail">{a.detail}</p>
       {a.findings?.map((f) => <Finding key={f.id} f={f} verdict={verdicts.find((v) => v.findingIds.includes(f.id))} />)}
