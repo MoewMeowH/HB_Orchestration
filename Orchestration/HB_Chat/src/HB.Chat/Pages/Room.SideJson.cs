@@ -10,13 +10,13 @@ public sealed record OptionJson(string Value, string Label, bool Disabled = fals
 /// <summary>권한 단계 한 줄 — Description은 고르기 전에 보이는 설명.</summary>
 public sealed record LevelJson(string Value, string Label, string Description);
 
-/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. CompactAt은 자동으로 압축되는 곳(어림, 토큰). Packs가 비면 스티커 팩 줄을 숨긴다. CanLead는 하위 방을 둘 수 있는 방인지.</summary>
+/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. CompactAt은 자동으로 압축되는 곳(어림, 토큰). Packs가 비면 스티커 팩 줄을 숨긴다. CanLead는 하위 방을 둘 수 있는 방인지. Rules는 늘 실리는 글의 크기.</summary>
 public sealed record RoomInfoJson(string? Title, string FirstWords, bool Codex, bool RunsCommands,
     string Model, IReadOnlyList<OptionJson> Models, string Effort, IReadOnlyList<OptionJson> Efforts, string Level, IReadOnlyList<LevelJson> Levels,
     string Workspace, string? Folder, string? Branch, string? BranchFrom,
     string? Session, long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, long InputTokens, long OutputTokens,
     DateTimeOffset CreatedAt, DateTimeOffset? LastRunAt, string Pack, IReadOnlyList<OptionJson> Packs,
-    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead);
+    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead, RuleSizesJson Rules);
 
 /// <summary>곁칸 "첨부" 한 줄.</summary>
 public sealed record AttachmentJson(string Name, long Bytes, DateTimeOffset At, bool Image);
@@ -79,7 +79,24 @@ public sealed partial class RoomModel
             room.IsCodexConductor ? room.CodexThread : room.SessionId, room.ContextTokens, room.ContextWindow, ContextUse.CompactAt(room, options.Value.AutoCompactWindow), (double?)room.TotalCostUsd,
             room.CodexInputTokens, room.CodexOutputTokens, room.CreatedAt, room.LastRunAt, room.StickerPack ?? "", PackOptions(),
             !room.IsCodexConductor && ClaudeArgs.AllowsAgents(room.Level), Agents, DashboardLink, memo?.Text, memo?.At,
-            [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))], RoomHub.WhyNotLead(room) is null));
+            [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))], RoomHub.WhyNotLead(room) is null, Rules()));
+    }
+
+    /// <summary>늘 실리는 글의 크기. 방 규칙은 지금 설정으로 만든 어림이다 (실행 때 붙지 못한 연결까지는 모른다).</summary>
+    private RuleSizesJson Rules()
+    {
+        var o = options.Value;
+        var s = hub.SettingsOf(Room);
+        var app = !Room.McpOff.Contains(TerminalMcp.Server);
+        var baseOn = !Room.McpOff.Contains(o.McpServer);
+        IReadOnlyList<string> extras = [.. ToolGate.RoomServers(o, Room).Where(x => x != o.McpServer && x != TerminalMcp.Server && x != McpConfigFile.UnityServer)];
+        if (Room.IsCodexConductor)
+            return RuleSizes.Codex(WorkspacePath, o.CodexHomeDir(),
+                CodexRoomRules.For(Room.Level, app, app, s.Agy && app, extras, o.MeasureUnityProjects()) + StickerRules.For(hub.Stickers?.Options));
+        var setup = new RoomHub.RunSetup(Terminal: app, Unity: s.UnityPath is null ? null : s.UnityProject, Extras: extras, McpOn: baseOn || extras.Count > 0,
+            AskWrites: s.AskWrites, Agy: s.Agy && app, Chrome: s.Chrome, Peers: s.Peers);
+        var home = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(o.ProjectsRoot)))!;
+        return RuleSizes.Claude(WorkspacePath, home, hub.RulesFor(Room, setup));
     }
 
     /// <summary>모델 · 추론 강도 목록. 목록에 없는 지금 값도 넣는다 — 바꾼 적 없는데 다른 값으로 보이지 않게.</summary>

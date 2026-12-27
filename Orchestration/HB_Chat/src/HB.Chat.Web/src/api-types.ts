@@ -836,6 +836,7 @@ export interface RoomInfoJson {
   memoAt?: string | null;
   shells: OptionJson[];
   canLead: boolean;
+  rules: RuleSizesJson;
 }
 
 export interface RoomOpenCard {
@@ -892,6 +893,18 @@ export interface RoomTitleJson {
 export interface RuleJson {
   rule: string;
   source: string;
+}
+
+export interface RuleSizeJson {
+  name: string;
+  bytes: number;
+  note?: string | null;
+}
+
+export interface RuleSizesJson {
+  bytes: number;
+  tokens?: number | null;
+  files: RuleSizeJson[];
 }
 
 export interface RunsJson {
