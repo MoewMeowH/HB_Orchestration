@@ -25,33 +25,42 @@ public static partial class RuleSizes
     private const string RoomRulesName = "방 규칙 (어림)";
 
     /// <param name="workDir">실행 폴더 (허용 목록에 없으면 null — 방 규칙과 개인 지침만).</param>
-    /// <param name="claudeHome">개인 지침 폴더 (~/.claude).</param>
-    public static RuleSizesJson Claude(string? workDir, string claudeHome, string roomRules)
+    /// <param name="claudeHome">개인 지침 폴더 (~/.claude). 자리를 모르면 null — 개인 지침만 빠진다.</param>
+    public static RuleSizesJson Claude(string? workDir, string? claudeHome, string roomRules)
     {
         workDir = Clean(workDir);
         var files = new List<RuleSizeJson>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void Add(string path, string root, string? name, int depth)
+        var skipped = new Dictionary<string, RuleSizeJson>(StringComparer.OrdinalIgnoreCase);
+        // 있는지도 보지 않는다 — 네트워크로 이어진 자리면 그것만으로 접속한다
+        void Skip(string path, string name)
         {
-            if (!seen.Add(path)) return;
+            if (skipped.TryAdd(path, new(name, 0, "작업 폴더 밖이나 링크라 세지 않음"))) files.Add(skipped[path]);
+        }
+        // root: 링크를 찾기 시작할 폴더, importRoot: 불러오기를 세는 폴더 (위쪽 폴더의 지침이 불러온 것도 작업 폴더 안만)
+        void Add(string path, string root, string importRoot, string? name, int depth)
+        {
+            if (seen.Contains(path)) return;
             name ??= NameOf(path, workDir ?? root);
-            if (depth > 0 && !WorkspaceStore.SameOrInside(path, root) || HasLink(path, root))
-            {
-                if (File.Exists(path)) files.Add(new(name, 0, "작업 폴더 밖이나 링크라 세지 않음"));
-                return;
-            }
+            if (depth > 0 && !WorkspaceStore.SameOrInside(path, root) || HasLink(path, root)) { Skip(path, name); return; }
             if (Length(path) is not { } length) return;
-            files.Add(new(name, length, length > MaxRead ? "커서 불러오는 파일은 세지 않음" : null));
-            if (length > MaxRead || depth == MaxImportDepth || Read(path) is not { } text) return;
+            seen.Add(path);
+            if (skipped.Remove(path, out var before)) files.Remove(before); // 다른 지침이 밖의 것으로 불러와 뺐던 파일
+            var text = length > MaxRead ? null : Read(path);
+            files.Add(new(name, text is null ? length : Encoding.UTF8.GetByteCount(NotRead().Replace(text, m => m.Value.StartsWith("<!--", StringComparison.Ordinal) ? "" : m.Value)),
+                length > MaxRead ? "커서 불러오는 파일은 세지 않음" : null));
+            if (text is null || depth == MaxImportDepth) return;
             foreach (Match m in Import().Matches(NotRead().Replace(text, "")))
-                if (Resolve(m.Groups[1].Value, Path.GetDirectoryName(path)!) is { } import) Add(import, root, null, depth + 1);
+                if (Resolve(m.Groups[1].Value, Path.GetDirectoryName(path)!) is { } import) Add(import, importRoot, importRoot, null, depth + 1);
         }
 
-        Add(Path.Combine(claudeHome, "CLAUDE.md"), claudeHome, "내 지침 (~/.claude/CLAUDE.md)", 0);
+        if (claudeHome is not null) Add(Path.Combine(claudeHome, "CLAUDE.md"), claudeHome, claudeHome, "내 지침 (~/.claude/CLAUDE.md)", 0);
         foreach (var dir in FromTop(workDir, stopAt: null))
         {
-            foreach (var file in new[] { "CLAUDE.md", Path.Combine(".claude", "CLAUDE.md"), "CLAUDE.local.md" }) Add(Path.Combine(dir, file), dir, null, 0);
-            foreach (var rule in RuleFiles(dir)) Add(rule, dir, null, 0);
+            foreach (var file in new[] { "CLAUDE.md", Path.Combine(".claude", "CLAUDE.md"), "CLAUDE.local.md" }) Add(Path.Combine(dir, file), dir, workDir!, null, 0);
+            var rules = Path.Combine(dir, ".claude", "rules");
+            if (HasLink(rules, dir)) Skip(rules, NameOf(rules, workDir!));
+            else foreach (var rule in RuleFiles(rules)) Add(rule, dir, workDir!, null, 0);
         }
         return Total(files, roomRules, tokens: true);
     }
@@ -107,11 +116,11 @@ public static partial class RuleSizes
         new[] { "AGENTS.override.md", "AGENTS.md" }.Select(n => Path.Combine(dir, n)).FirstOrDefault(p => Length(p) > 0);
 
     /// <summary>.claude/rules의 규칙 파일. paths가 있는 것은 맞는 파일을 열 때만 실려 뺀다.</summary>
-    private static IEnumerable<string> RuleFiles(string dir)
+    private static IEnumerable<string> RuleFiles(string rules)
     {
         try
         {
-            return [.. Directory.EnumerateFiles(Path.Combine(dir, ".claude", "rules"), "*.md", Recurse).Order(StringComparer.OrdinalIgnoreCase)
+            return [.. Directory.EnumerateFiles(rules, "*.md", Recurse).Order(StringComparer.OrdinalIgnoreCase)
                 .Where(f => Length(f) > MaxRead || Read(f) is not { } text || !ScopedRule().IsMatch(text))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
@@ -132,15 +141,18 @@ public static partial class RuleSizes
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
     }
 
-    /// <summary>root 아래로 path까지 링크(심볼릭 링크 · 정션)가 있는가.</summary>
+    /// <summary>root 아래로 path까지 링크(심볼릭 링크 · 정션)가 있는가. 위에서부터 본다 — 링크 너머를 먼저 보면 네트워크로 이어지는 링크에서는 그것만으로 접속한다.</summary>
     private static bool HasLink(string path, string root)
     {
+        var parts = new Stack<string>();
+        for (var at = path; at is not null && at.Length > root.Length; at = Path.GetDirectoryName(at)) parts.Push(at);
         try
         {
-            for (var at = path; at is not null && at.Length > root.Length; at = Path.GetDirectoryName(at))
-                if (Path.Exists(at) && File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return true;
+            foreach (var at in parts)
+                if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return true;
             return false;
         }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return false; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 

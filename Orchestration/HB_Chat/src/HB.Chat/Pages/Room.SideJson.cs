@@ -95,8 +95,7 @@ public sealed partial class RoomModel
                 CodexRoomRules.For(Room.Level, app, app, s.Agy && app, extras, o.MeasureUnityProjects()) + StickerRules.For(hub.Stickers?.Options));
         var setup = new RoomHub.RunSetup(Terminal: app, Unity: s.UnityPath is null ? null : s.UnityProject, Extras: extras, McpOn: baseOn || extras.Count > 0,
             AskWrites: s.AskWrites, Agy: s.Agy && app, Chrome: s.Chrome, Peers: s.Peers);
-        var home = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(o.ProjectsRoot)))!;
-        return RuleSizes.Claude(WorkspacePath, home, hub.RulesFor(Room, setup));
+        return RuleSizes.Claude(WorkspacePath, Path.GetDirectoryName(o.TasksRoot), hub.RulesFor(Room, setup));
     }
 
     /// <summary>모델 · 추론 강도 목록. 목록에 없는 지금 값도 넣는다 — 바꾼 적 없는데 다른 값으로 보이지 않게.</summary>

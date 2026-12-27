@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using HB.Chat;
 using HB.Chat.Pages;
@@ -71,6 +72,45 @@ public sealed class RuleSizesTests : IDisposable
         Assert.NotNull(sizes.Files.Single(f => f.Name == "HUGE.md").Note);
     }
 
+    /// <summary>위쪽 폴더의 지침이 불러온 것도 작업 폴더 밖이면 세지 않는다. 밖이라 뺀 파일이 뒤에 제 차례로 나오면 센다.</summary>
+    [Fact]
+    public void Claude_JudgesImportsByTheWorkFolder()
+    {
+        Put(Home, "CLAUDE.md", $"@{Path.Combine(Repo, "CLAUDE.md")}");
+        Put(Path.GetDirectoryName(Repo)!, "CLAUDE.md", "@shared/guide.md @repo/PROJECT.md");
+        Put(Path.GetDirectoryName(Repo)!, "shared/guide.md", "밖");
+        Put(Repo, "PROJECT.md", "안");
+        Put(Repo, "CLAUDE.md", "본문");
+
+        var sizes = Claude();
+
+        Assert.Equal(["내 지침 (~/.claude/CLAUDE.md)", "../CLAUDE.md", "../shared/guide.md", "PROJECT.md", "CLAUDE.md", "방 규칙 (어림)"], Names(sizes));
+        Assert.Equal(["../shared/guide.md"], sizes.Files.Where(f => f.Note is not null).Select(f => f.Name));
+    }
+
+    [Fact]
+    public void Claude_DoesNotCountComments()
+    {
+        Put(Repo, "CLAUDE.md", "앞<!-- 사람용\n설명 -->뒤 `<!-- 글자 -->`");
+        Assert.Equal(Encoding.UTF8.GetByteCount("앞뒤 `<!-- 글자 -->`"), Claude().Files.Single(f => f.Name == "CLAUDE.md").Bytes);
+    }
+
+    [Fact]
+    public void Claude_DoesNotLookIntoALinkedRulesFolder()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Put(_dir, "out/a.md", "밖");
+        Directory.CreateDirectory(Path.Combine(Repo, ".claude"));
+        var link = Path.Combine(Repo, ".claude", "rules");
+        using (var p = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, Path.Combine(_dir, "out")]) { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
+
+        var sizes = Claude();
+        Directory.Delete(link); // 링크만 — 남으면 시험 폴더를 지우지 못한다
+
+        Assert.Equal([".claude/rules", "방 규칙 (어림)"], Names(sizes));
+        Assert.Equal(0, sizes.Files[^2].Bytes);
+    }
+
     /// <summary>설정의 작업 폴더는 "F:/AI/…"처럼 /로 적히거나 끝에 구분자가 붙을 수 있다.</summary>
     [Fact]
     public void Folder_MayBeWrittenWithSlashes()
@@ -88,6 +128,16 @@ public sealed class RuleSizesTests : IDisposable
     [Fact]
     public void Claude_WithoutFolder_CountsOnlyMineAndRoomRules() =>
         Assert.Equal(["방 규칙 (어림)"], RuleSizes.Claude(null, Home, "규칙").Files.Select(f => f.Name));
+
+    /// <summary>세션 기록 폴더가 드라이브 루트면 개인 지침 자리를 모른다 — 그것만 빠진다.</summary>
+    [Fact]
+    public void Claude_WithoutAPersonalFolder_CountsTheRest()
+    {
+        Put(Repo, "CLAUDE.md", "본문");
+        var home = Path.GetDirectoryName(new ChatOptions { ClaudeProjectsDir = @"Q:\" }.TasksRoot);
+        Assert.Null(home);
+        Assert.Equal(["CLAUDE.md", "방 규칙 (어림)"], Names(RuleSizes.Claude(Repo, home, "규칙")));
+    }
 
     [Fact]
     public void Codex_CountsFromRepoRoot_AndStopsAt32KB()
