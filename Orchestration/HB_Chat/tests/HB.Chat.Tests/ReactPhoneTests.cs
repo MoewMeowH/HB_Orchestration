@@ -120,6 +120,27 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         wide.AssertNoErrors();
     }
 
+    /// <summary>지휘자 브라우저 화면은 보이고, 요소 고르기는 폰에서 막혔다.</summary>
+    [ReactFact]
+    public async Task BrowserTab_ShowsPage_WithoutPicking()
+    {
+        using var site = new PickSite();
+        var room = App.Store.Create("ws", PermissionLevel.Command, "opus", "브라우저 보는 방");
+        var conductor = App.Services.GetRequiredService<AgentBrowser>();
+        try
+        {
+            await conductor.OpenAsync(room.Id, site.Url.AbsoluteUri, default);
+            await using var phone = await PhoneAsync($"/Room/{room.Id}", ".hdr-title");
+            await Click(phone, ".dock-btn");
+            await phone.WaitForAsync("document.querySelector('[data-tab=browser]')", "곁칸");
+            await Click(phone, "[data-tab=browser]");
+            await phone.WaitForAsync("document.querySelector('.browser-frame')?.naturalWidth > 100", "화면", ChatPage.TurnWait);
+            Assert.DoesNotContain("고르기", await Texts(phone, "#panel-browser"));
+            phone.AssertNoErrors();
+        }
+        finally { conductor.Close(room.Id, "시험 끝"); }
+    }
+
     /// <summary>폰에서 못 하는 일을 시키지 않고, 가로로 든 폰에서 화면 키보드가 올라와도 보낼 수 있다.</summary>
     [ReactFact]
     public async Task Room_OffersOnlyWhatWorks_AndSendFitsAboveKeyboard()

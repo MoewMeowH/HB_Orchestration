@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -26,6 +27,8 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
     public const int ReadMaxChars = 8000;
     public const int TitleMaxChars = 200;
     private static readonly TimeSpan LoadWait = TimeSpan.FromSeconds(15);
+    /// <summary>고르기 답을 기다리는 시간 — 페이지가 무거운 일을 하면 모든 명령이 밀린다.</summary>
+    private static readonly TimeSpan PickWait = TimeSpan.FromSeconds(1.5);
     /// <summary>screencast 프레임 사이 최소 간격 — ack를 늦춰 Chrome이 초당 4장 안쪽으로 보내게.</summary>
     private static readonly TimeSpan FrameGap = TimeSpan.FromMilliseconds(250);
 
@@ -192,6 +195,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         {
             await SetSize(s, width, height);
             await Settle(ct);
+            FreshenOnce(s);
             return $"화면 크기: {width}×{height}" + Where(s);
         });
     }
@@ -237,6 +241,102 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
           return out.join('\n');
         })()
         """;
+
+    // ---- 화면에서 고르기 (사용자가 곁칸 그림에서 요소를 짚음) ----
+
+    /// <summary>
+    /// 곁칸 그림에서 짚은 자리(0~1 비율)의 요소. 페이지를 누르지 않고 읽기만 한다. 브라우저가 없으면 띄우지 않고, 읽기만 하므로 도구 차례(<see cref="Session.Busy"/>)도 기다리지 않는다.
+    /// 페이지 스크립트가 바꿔 둔 함수를 쓰지 않게 따로 뗀 세상에서 읽는다 — iframe · shadow DOM 안도 된다.
+    /// </summary>
+    /// <param name="press">누름 — 붙일 글과 바깥 요소까지. 아니면 가리키기만 한 것이라 이름과 자리만 읽고, 안 쓰면 닫는 시간도 다시 세지 않는다.</param>
+    public async Task<BrowserPickJson> PickAsync(string roomId, double x, double y, bool press, CancellationToken ct)
+    {
+        Session? s;
+        lock (_gate) _rooms.TryGetValue(roomId, out s);
+        if (s is not { Cdp.IsOpen: true }) return NoPick("지휘자 브라우저가 닫혔어요.");
+        if (press) s.Touch();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(PickWait);
+        try
+        {
+            return await Pick(s, x, y, press, limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return NoPick("페이지가 바빠요. 잠시 뒤 다시 해 주세요."); }
+        catch (Exception ex) when (ex is not OperationCanceledException && IsGone(ex)) { return NoPick("그 자리는 읽지 못했어요. 다시 해 주세요."); } // 그사이 페이지가 바뀜 · 닫힘
+    }
+
+    private static async Task<BrowserPickJson> Pick(Session s, double x, double y, bool press, CancellationToken ct)
+    {
+        var view = (await s.Cdp.CallAsync("Page.getLayoutMetrics", ct: ct))["cssVisualViewport"]!;
+        var (width, height, scrollX, scrollY) = (s.Width, s.Height, (double)view["pageX"]!, (double)view["pageY"]!);
+        // 사용자가 보고 누른 그림이 지금 화면과 다르면 엉뚱한 것이 잡힌다
+        if (s.Shown is not { } shown || shown.Width != width || shown.Height != height || Math.Abs(shown.ScrollX - scrollX) > 1 || Math.Abs(shown.ScrollY - scrollY) > 1)
+        {
+            FreshenOnce(s);
+            return NoPick("화면이 바뀌었어요. 다시 눌러 주세요.");
+        }
+        // 굴린 만큼 더한다 — 이 명령은 화면이 아니라 문서에서의 자리를 받는다
+        var at = await s.Cdp.CallAsync("DOM.getNodeForLocation", new JsonObject
+        {
+            ["x"] = (int)(Math.Min(x * width, width - 1) + scrollX), ["y"] = (int)(Math.Min(y * height, height - 1) + scrollY),
+        }, ct);
+        var frameId = (string)at["frameId"]!;
+        var world = await s.Cdp.CallAsync("Page.createIsolatedWorld", new JsonObject { ["frameId"] = frameId, ["worldName"] = "hbchat-pick" }, ct);
+        var node = await s.Cdp.CallAsync("DOM.resolveNode", new JsonObject { ["backendNodeId"] = (int)at["backendNodeId"]!, ["executionContextId"] = (int)world["executionContextId"]! }, ct);
+        if ((string?)node["object"]!["className"] == "CSSPseudoElement") // ::before · ::after로 그린 그림 — 그것이 달린 요소로
+            node = new JsonObject { ["object"] = (await s.Cdp.CallAsync("Runtime.callFunctionOn", new JsonObject
+            {
+                ["objectId"] = (string)node["object"]!["objectId"]!, ["functionDeclaration"] = "function () { return this.element; }",
+            }, ct))["result"]!.DeepClone() };
+        var objectId = (string)node["object"]!["objectId"]!;
+        try
+        {
+            var result = await s.Cdp.CallAsync("Runtime.callFunctionOn", new JsonObject
+            {
+                ["objectId"] = objectId, ["functionDeclaration"] = PickedElement.ReadScript, ["arguments"] = new JsonArray(new JsonObject { ["value"] = press }), ["returnByValue"] = true,
+            }, ct);
+            if ((string?)result["result"]?["value"] is not { } json) throw new CdpException("Runtime.callFunctionOn", "요소를 읽지 못했습니다.");
+            var read = JsonSerializer.Deserialize<PageRead>(json, JsonSerializerOptions.Web)!;
+            var inFrame = frameId != s.MainTarget;
+            double left = 0, top = 0; // iframe이 화면에서 있는 자리
+            if (inFrame)
+            {
+                var quads = await s.Cdp.CallAsync("DOM.getContentQuads", new JsonObject { ["objectId"] = objectId }, ct);
+                var points = quads["quads"]!.AsArray().SelectMany(q => q!.AsArray()).Select(v => (double)v!).ToList();
+                if (points.Count > 0) (left, top) = (points.Where((_, i) => i % 2 == 0).Min() - read.Base[0], points.Where((_, i) => i % 2 == 1).Min() - read.Base[1]);
+            }
+            return new(null, [.. read.Items.Select(e => new PickedJson(PickedElement.Label(e),
+                (left + e.Rect[0]) / width, (top + e.Rect[1]) / height, e.Rect[2] / width, e.Rect[3] / height,
+                press ? PickedElement.Text(e, left + e.Rect[0], top + e.Rect[1], width, height, s.Url, inFrame ? read.Url : null) : null))]);
+        }
+        finally { _ = Safe(s.Cdp.CallAsync("Runtime.releaseObject", new JsonObject { ["objectId"] = objectId })); }
+    }
+
+    private static BrowserPickJson NoPick(string why) => new(why, []);
+
+    /// <summary>곁칸 그림을 지금 화면으로 새로 오게 한다 (고르기를 켤 때). 브라우저가 없으면 아무것도 안 한다.</summary>
+    public void Freshen(string roomId)
+    {
+        lock (_gate)
+            if (_rooms.TryGetValue(roomId, out var s)) FreshenOnce(s);
+    }
+
+    /// <summary>앞에 시킨 것이 아직이면 또 시키지 않는다 — 가리키는 동안 쌓이지 않게.</summary>
+    private static void FreshenOnce(Session s)
+    {
+        if (s.Fresh is null or { IsCompleted: true }) s.Fresh = NewFrame(s);
+    }
+
+    /// <summary>
+    /// 한 번 찍으면 실시간 화면도 새 그림을 보낸다 — 크기를 바꾼 뒤에는 저절로 오지 않을 때가 많다 (실측: 32번 가운데 10번만 옴). 찍은 것은 버린다.
+    /// 도구 차례 안에서 찍는다: 둘이 겹쳐 찍으면 화면이 앞 크기로 되돌아가 굳었다 (실측).
+    /// </summary>
+    private static async Task NewFrame(Session s)
+    {
+        await s.Busy.WaitAsync();
+        try { await Safe(s.Cdp.CallAsync("Page.captureScreenshot", new JsonObject { ["format"] = "jpeg", ["quality"] = 1 })); }
+        finally { s.Busy.Release(); }
+    }
 
     private static async Task Settle(CancellationToken ct) => await Task.Delay(400, ct);
 
@@ -400,6 +500,8 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                     {
                         var jpeg = Convert.FromBase64String((string)p["data"]!);
                         s.LastFrame = jpeg;
+                        if (p["metadata"] is { } m)
+                            s.Shown = new((int)(double)m["deviceWidth"]!, (int)(double)m["deviceHeight"]!, (double)m["scrollOffsetX"]!, (double)m["scrollOffsetY"]!);
                         Raise(() => Frame?.Invoke(s.RoomId, jpeg));
                     }
                     catch (FormatException) { }
@@ -545,6 +647,8 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
     };
 
 
+    private sealed record ShownView(int Width, int Height, double ScrollX, double ScrollY);
+
     private sealed class Session(string roomId, Process process, CdpClient cdp, CdpClient root, string mainTarget)
     {
         public string RoomId { get; } = roomId;
@@ -556,13 +660,16 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         public SemaphoreSlim Busy { get; } = new(1, 1);
         public Timer? Idle { get; set; }
         public TimeSpan IdleAfter { get; set; }
-        /// <summary>지금 화면 크기 — 띄울 때와 도구 차례(<see cref="Busy"/>) 안에서만 바꾸고 읽는다.</summary>
+        /// <summary>지금 화면 크기 — 띄울 때와 도구 차례(<see cref="Busy"/>) 안에서만 바꾼다.</summary>
         public int Width { get; set; }
         public int Height { get; set; }
         public volatile string? Url;
         public volatile string? Title;
         public volatile string? Blocked;
         public volatile byte[]? LastFrame;
+        /// <summary><see cref="LastFrame"/>을 그린 때의 화면 크기와 굴린 자리.</summary>
+        public volatile ShownView? Shown;
+        public volatile Task? Fresh;
         public string? Dialog;
         private TaskCompletionSource _load = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
