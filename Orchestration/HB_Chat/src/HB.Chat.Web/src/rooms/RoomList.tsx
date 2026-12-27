@@ -7,7 +7,7 @@ import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { launch } from "../shared/launch";
 import { inApp, newRoomPage, phone, roomPage, type Go } from "../shared/nav";
-import { shortcuts } from "../shared/shortcuts";
+import { keyHint, useKeys } from "../shared/shortcuts";
 import { useStoredSet } from "../shared/stored";
 import { copyFolder, forkRoom, pinRoom, trashRoom } from "./actions";
 import { LimitAlerts, Limits } from "./Limits";
@@ -43,6 +43,7 @@ export function RoomList(p: ListProps) {
   const [renamed, setRenamed] = useState<{ id: string; title: string; before: RoomRow[] } | null>(null); // 저장한 이름 — 새 목록이 올 때까지 옛 이름이 보이지 않게
   const listed = renaming?.rooms ?? (renamed && rooms === renamed.before ? rooms.map((r) => (r.id === renamed.id ? { ...r, title: renamed.title } : r)) : rooms);
   const link = inApp(go);
+  const keys = useKeys();
   const menus = use(MenuContext);
   const tell = (e: unknown) => alert(`하지 못했어요 — ${errorText(e)}`);
   const onMenu = (e: MouseEvent, r: RoomRow, sub: boolean) => menus.open(e, [
@@ -73,7 +74,7 @@ export function RoomList(p: ListProps) {
       <div className="side-head">
         <a className="brand" href="/" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
         <a className="btn push new-room" href={newRoomPage} onClick={link}><Icon name="plus" size={14} />새 방</a>
-        <button type="button" className="btn hide-btn" title={`방 목록 접기 (${shortcuts.rooms.keys})`} aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
+        <button type="button" className="btn hide-btn" title={`방 목록 접기${keyHint(keys.rooms)}`} aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
       {side?.cliBanner && (phone ? <p className="side-banner warn">{side.cliBanner}</p> : <a className="side-banner warn" href="/Settings#cli" onClick={link}>{side.cliBanner}</a>)}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}

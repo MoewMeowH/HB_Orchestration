@@ -6,7 +6,7 @@ import { tokens } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { phone } from "../shared/nav";
-import { shortcuts } from "../shared/shortcuts";
+import { keyHint, shortcuts, useKeys } from "../shared/shortcuts";
 import type { ChatState } from "./store";
 
 interface HeaderProps {
@@ -31,6 +31,7 @@ export const MiniHeader = ({ title, alert, idle, others }: Pick<HeaderProps, "ti
 
 export function Header(p: HeaderProps) {
   const { room, chat, status } = p;
+  const keys = useKeys();
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const face = useFace(chat, p.face);
@@ -70,7 +71,7 @@ export function Header(p: HeaderProps) {
         {chat && !phone && <button type="button" className="btn" title="캐릭터 놀이방을 새 창으로 열기" aria-label="놀이방" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}><Icon name="house" /><span className="btn-text">놀이방</span></button>}
         {chat && (
           <Menu label={<Icon name="more" />} title="방 메뉴">
-            <button type="button" onClick={p.onFind}>{shortcuts.find.name} ({shortcuts.find.keys})</button>
+            <button type="button" onClick={p.onFind}>{shortcuts.find.name}{keyHint(keys.find)}</button>
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
             {phone && p.pin && <button type="button" onClick={p.pin.flip}>{p.pin.on ? "이 방 고정 해제" : "이 방 고정"}</button>}
             {!phone && !chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}

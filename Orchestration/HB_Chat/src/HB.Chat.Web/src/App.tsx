@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import type { HomeJson } from "./api-types";
+import type { HomeJson, ShortcutsJson } from "./api-types";
 import { RoomView } from "./chat/RoomView";
 import { NewRoom, StoreNotice } from "./home/NewRoom";
 import { Trash } from "./home/Trash";
 import { Palette, type Command } from "./rooms/Palette";
+import { KeySheet } from "./rooms/KeySheet";
 import { pinRoom } from "./rooms/actions";
 import { RoomList } from "./rooms/RoomList";
 import { RoomsContext, useRooms } from "./rooms/useRooms";
@@ -11,7 +12,7 @@ import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { ContextMenus } from "./shared/ContextMenu";
 import { mini, newRoomPage, phone, roomPage, type Go } from "./shared/nav";
-import { hears, isKey, shortcuts } from "./shared/shortcuts";
+import { hears, isKey, shortcuts, takeShortcuts, useKeys, type Shortcut } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 import { useJson } from "./shared/useRoomJson";
@@ -27,14 +28,14 @@ function placeInUrl(): Place {
   return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash, workspace: query.get("workspace") };
 }
 
-/** 테마. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
-function useTheme() {
+/** 테마와 바꾼 단축키. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
+function useAppearance() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
   const shown = useRef(0); // 지금 보이는 답이 몇 번째 요청의 것인가 — 늦게 온 옛 답이 덮지 않게
   const load = useCallback(() => {
     const mine = ++seq.current;
-    getJson<{ theme: string }>("/api/appearance").then((a) => { if (mine > shown.current) { shown.current = mine; document.documentElement.dataset.theme = a.theme; } }, () => { /* 기본 어두운 색 그대로 */ });
+    getJson<{ theme: string; shortcuts?: ShortcutsJson }>("/api/appearance").then((a) => { if (mine > shown.current) { shown.current = mine; document.documentElement.dataset.theme = a.theme; takeShortcuts(a.shortcuts); } }, () => { /* 기본 어두운 색 그대로 */ });
   }, []);
   const soon = useCallback(() => { timer.current ??= setTimeout(() => { timer.current = null; load(); }, 300); }, [load]);
   useEffect(() => {
@@ -48,7 +49,8 @@ export function App() {
   const [place, setPlace] = useState(placeInUrl);
   const { room } = place;
   const { rooms, error, side, limits, load } = useRooms();
-  const { load: loadTheme, soon: themeSoon } = useTheme();
+  const { load: loadTheme, soon: themeSoon } = useAppearance();
+  const keys = useKeys();
   const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김
   useEffect(() => { document.documentElement.classList.toggle("company", company); }, [company]);
 
@@ -67,12 +69,31 @@ export function App() {
   };
   const palette = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState<Command[] | null>(null); // 명령 창이 열려 있으면 그때 고를 수 있던 명령들
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [showing, setShowing] = useState(false); // 단축키 한눈에 보기
+  const [hint, setHint] = useState<{ text: string } | null>(null); // 잠깐 보이는 글
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(null), 2500);
+    return () => clearTimeout(timer);
+  }, [hint]);
   const roomCommands = useRef<() => Command[]>(null); // 열린 방의 명령 (찾기 · 곁칸)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (palette.current ? isKey("palette", e) : hears("palette", e)) {
       e.preventDefault();
       if (e.repeat) return;
-      if (palette.current) palette.current.close(); else setAsking(commands());
+      if (palette.current) palette.current.close(); else run("palette");
+      return;
+    }
+    if (sheet.current ? isKey("overview", e) : hears("overview", e)) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (sheet.current) sheet.current.close(); else run("overview");
+      return;
+    }
+    if (hears("waiting", e)) {
+      e.preventDefault();
+      if (!e.repeat) run("waiting");
       return;
     }
     if (mini || narrow || !hears("rooms", e)) return;
@@ -107,14 +128,30 @@ export function App() {
   // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
     { id: "new", name: "새 방", icon: "plus", run: () => leave(newRoomPage) },
-    ...(listFirst ? [] : [{ id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar" as const, keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) }]),
+    ...(listFirst ? [] : [{ id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar" as const, keys: narrow ? undefined : keys.rooms, run: () => showList(!hiding) }]),
     ...(canPin ? [{ id: row.pinned ? "unpin" : "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
+    { id: "waiting", name: shortcuts.waiting.name, icon: "alert", keys: keys.waiting, run: () => run("waiting") },
     ...(roomCommands.current?.() ?? []),
     ...(phone ? [] : [
       { id: "settings", name: "설정", icon: "settings" as const, run: () => leave("/Settings") },
       { id: "trash", name: "휴지통", icon: "trash" as const, run: () => leave("/?trash=1") },
+      { id: "overview", name: shortcuts.overview.name, icon: "info" as const, keys: keys.overview, run: () => run("overview") },
     ]),
   ];
+  /** 앱 전체 단축키의 일 (방 목록 · 방 안 찾기는 그 자리에서 한다). */
+  const run = (id: Shortcut) => {
+    if (id === "palette") setAsking(commands());
+    if (id === "overview") { loadTheme(); setShowing(true); } // 전역 단축키를 지금 듣는지 다시 받는다
+    if (id === "waiting") goWaiting();
+  };
+  /** 나를 기다리는 방을 오래된 것부터, 지금 방 다음으로 돈다. */
+  const goWaiting = () => {
+    const waiting = (rooms ?? []).filter((r) => r.activity === "Approval").sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
+    const next = waiting[(waiting.findIndex((r) => r.id === room) + 1) % waiting.length];
+    if (!next) setHint({ text: rooms ? "기다리는 방이 없어요" : error ? "방 목록을 받지 못했어요" : "방 목록을 받는 중이에요" });
+    else if (next.id === room) setHint({ text: "이 방만 기다리고 있어요" });
+    else { setHint(null); leave(roomPage(next.id)); }
+  };
   /** 명령 창에서 화면을 옮긴다. 초점이 있던 칸은 앞 화면과 함께 사라지니 새 화면으로 보낸다. */
   const leave = (url: string) => {
     go(url);
@@ -140,11 +177,13 @@ export function App() {
         ? <RoomView key={place.room} room={place.room} row={row} canPin={!!canPin} commands={roomCommands} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
-        : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} go={go} /></Page>
+        : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} onRun={run} go={go} /></Page>
         : listFirst ? <ListHome {...page} />
         : <Page title="새 방" {...page}><NewRoom place={place} onPick={pick} go={go} /></Page>}</RoomsContext>
       {asking && <Palette box={palette} rooms={rooms} current={room} commands={asking} onRoom={(id) => { if (id !== room) leave(roomPage(id)); }}
         onCommand={(id) => commands().find((c) => c.id === id)?.run()} onSearch={searchFor} onClosed={() => setAsking(null)} />}
+      {showing && <KeySheet box={sheet} narrow={narrow} onSettings={() => leave("/Settings#tab-keys")} onClosed={() => setShowing(false)} />}
+      <div className="flash" role="status">{hint?.text}</div>
     </div></ContextMenus>
   );
 }

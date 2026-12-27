@@ -7,7 +7,7 @@ import type { Command } from "../rooms/Palette";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
 import { mini } from "../shared/nav";
-import { hears, shortcuts } from "../shared/shortcuts";
+import { hears, shortcuts, useKeys } from "../shared/shortcuts";
 import { useLive, useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
@@ -32,6 +32,7 @@ interface RoomProps {
 
 export function RoomView({ room, row, canPin, commands, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [store] = useState(() => new ChatStore(room));
+  const keys = useKeys();
   const [ready, setReady] = useState(false);
   const [cards, dispatch] = useReducer(cardReducer, []);
   const [side, sideDispatch] = useReducer(sideLiveReducer, noSideLive);
@@ -112,7 +113,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
   const dockCommands = useRef<() => Command[]>(null);
   useImperativeHandle(commands, () => () => gone ? [] : [
-    { id: "find", name: shortcuts.find.name, icon: "search", keys: shortcuts.find.keys, run: openFind },
+    { id: "find", name: shortcuts.find.name, icon: "search", keys: keys.find, run: openFind },
     ...(dockCommands.current?.() ?? []),
     ...(dockOpen ? [{ id: "dock-close", name: "곁칸 닫기", icon: "panel" as const, run: closeDock }] : []),
   ]);
