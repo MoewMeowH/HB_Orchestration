@@ -487,6 +487,30 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         }
     }
 
+    /// <summary>주소를 알아도 폰에서는 빠른 질문을 읽거나 말을 보낼 수 없다. 방으로 만들면 열린다.</summary>
+    [Fact]
+    public async Task Phone_CannotOpenQuickAskByAddress()
+    {
+        var room = App.Room("폰에 없는 방", ChatApp.User("고래고래", 1));
+        var other = App.Room("보통 방");
+        App.Store.Update(room.Id, r => r with { Quick = true });
+        var token = await PhoneToken();
+        foreach (var (page, method, handler) in RemoteGate.OpenHandlers.Where(h => h.Page == "/Room"))
+        {
+            var got = await Phone($"/Room/{room.Id}?handler={handler}", new HttpMethod(method.ToUpperInvariant()), token: token);
+            Assert.True(got.Code == HttpStatusCode.NotFound, $"{page} {method} {handler}: {got}");
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await Phone("/events/" + room.Id)).Code);
+        // 주소는 다른 방, 폼으로 빠른 질문
+        Assert.Equal(HttpStatusCode.NotFound, (await Phone($"/Room/{other.Id}?handler=Rename", HttpMethod.Post, token: token, form: [("id", room.Id), ("title", "바뀜")])).Code);
+        Assert.Equal("폰에 없는 방", App.Store.Get(room.Id)!.Title);
+
+        using var pc = new AppClient(App);
+        Assert.Contains("\"user:1\"", await pc.Http.GetStringAsync($"/Room/{room.Id}?handler=MessagesJson"));
+        App.Store.Update(room.Id, r => r with { Quick = false });
+        Assert.Equal(HttpStatusCode.OK, (await Phone($"/Room/{room.Id}?handler=ChatJson")).Code);
+    }
+
     [Fact]
     public async Task Pc_WorksAsBefore()
     {

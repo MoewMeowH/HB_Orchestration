@@ -411,6 +411,9 @@ public sealed class RoomStore
         lock (_lock) return _rooms.FirstOrDefault(r => r.Id == id);
     }
 
+    /// <summary>그 작업 폴더의 새 방이 끈 채 시작하는 기본 연결.</summary>
+    public IReadOnlyList<string> StartOff(string workspace) => _startOff?.Invoke(workspace) ?? [];
+
     /// <summary>
     /// 새 방. forkOf가 있으면 그 세션의 대화를 이어받는 갈래 방 — 읽음 위치는 null(이어받은 말은 읽은 것으로, 켤 때 마지막 줄로 옮겨짐).
     /// </summary>
@@ -435,7 +438,7 @@ public sealed class RoomStore
             ForkSourceSize = forkOf is null ? null : forkSourceSize,
         };
         if (shape is not null) room = shape(room) with { Id = room.Id, SessionId = room.SessionId };
-        if (_startOff?.Invoke(room.Workspace) is { Count: > 0 } off) room = room with { McpOff = [.. room.McpOff.Union(off)] };
+        if (StartOff(room.Workspace) is { Count: > 0 } off) room = room with { McpOff = [.. room.McpOff.Union(off)] };
         lock (_lock)
         {
             ThrowIfBroken();

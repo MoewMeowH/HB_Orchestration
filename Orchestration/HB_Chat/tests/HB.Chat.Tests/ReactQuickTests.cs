@@ -74,6 +74,21 @@ public sealed class ReactQuickTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>세션 기록이 남으면 어디에 남았는지 알리고 방은 떠난다.</summary>
+    [ReactFact]
+    public async Task Mini_DeleteTellsLeftFiles()
+    {
+        var room = Quick("기록이 잡힌 질문", ChatApp.User("q", 0));
+        await using var page = await MiniAsync(room);
+        await page.WaitForAsync("document.querySelector('.hdr [aria-label=지우기]')", "지우기");
+        using (File.Open(app.TranscriptPath(room.SessionId), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await ClickAsync(page, ".hdr [aria-label=지우기]");
+            await page.WaitForAsync("told.length === 1 && told[0].includes('" + room.SessionId + "')", "남은 자리", ChatPage.TurnWait);
+        }
+        await page.WaitForAsync("location.pathname === '/'", "방을 떠남");
+    }
+
     /// <summary>찍은 그림은 한 번만 붙는다 — 새로고침해도 초안에 남은 것 하나뿐이고, 못 찾으면 알리고 보통 때처럼 쓴다.</summary>
     [ReactFact]
     public async Task Shot_AttachesOnce_MissingOneTells()

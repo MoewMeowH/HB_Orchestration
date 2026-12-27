@@ -55,9 +55,10 @@ public sealed class MiniForm : Form
         // 사용자가 고른 때만 (화살표 · 휠로 움직일 때마다 고정 · 다시 읽지 않게 — /self-review bde22e2224 C2)
         _rooms.SelectionChangeCommitted += (_, _) =>
         {
-            if (_rooms.SelectedItem is not RoomItem item || item.Id == QuickNow) return;
+            if (_rooms.SelectedItem is not RoomItem item || (item.Id is not null && item.Id == QuickNow)) return;
             _choice.Pin(item.Id); // null이면 자동
             if ((item.Id ?? MiniRoom.Next(_last, null, null)) is { } id && id != Current) ShowRoom(id);
+            if (IsHandleCreated) BeginInvoke(FillRooms); // 빠른 질문에서 나왔으면 위 줄도 — 펼친 칸이 닫힌 뒤에
         };
         // 쓰는 중이라 미룬 자동 전환은 미니 창에서 나갈 때 다시 본다
         Deactivate += (_, _) => Follow();
@@ -101,12 +102,17 @@ public sealed class MiniForm : Form
         }
         else if (QuickNow is not null)
         {
-            // 보던 빠른 질문을 지웠다
-            _choice.Held = null;
-            Current = null;
+            LeaveDeleted();
             Follow();
         }
         else if (Current is { } back) ShowRoom(back);
+    }
+
+    /// <summary>보던 빠른 질문을 지웠다 — 붙잡기를 풀어 다른 방을 고르게 한다.</summary>
+    private void LeaveDeleted()
+    {
+        _choice.Held = null;
+        Current = null;
     }
 
     /// <summary>지금 보는 방이 빠른 질문이면 그 방.</summary>
@@ -117,6 +123,8 @@ public sealed class MiniForm : Form
     {
         if (!ReferenceEquals(rooms, _given)) // 창을 열 때는 같은 목록을 다시 준다
         {
+            // 앞 목록에 있던 것만 — 방금 만든 것은 아직 목록에 없다. 빈 목록은 서버를 다시 켜는 중일 수 있다
+            if (QuickNow is { } quick && rooms.Count > 0 && _given.Any(r => r.Id == quick) && rooms.All(r => r.Id != quick)) LeaveDeleted();
             _given = rooms;
             _last = [.. rooms.Where(r => !r.Quick)];
             _quick.Clear();
@@ -220,6 +228,7 @@ public sealed class MiniForm : Form
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
+        View.Focus(); // 방 고르기 칸에 초점이 남아 있으면 바로 친 글이 그리로 간다
     }
 
     /// <summary>

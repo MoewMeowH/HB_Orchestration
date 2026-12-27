@@ -37,8 +37,13 @@ public sealed partial class IndexModel
         return Page();
     }
 
-    /// <summary>처음 만든 그대로인 빠른 질문 — 권한이나 모델을 바꾼 것은 새 빠른 질문으로 쓰지 않는다.</summary>
+    /// <summary>
+    /// 처음 만든 그대로인 빠른 질문. 설정을 바꾼 것 · 그림을 붙인 것(버린 캡처가 새 질문에 섞인다) · 곧 30일이 되는 것(열자마자 정리될 수 있다)은 새 빠른 질문으로 쓰지 않는다.
+    /// </summary>
     private bool IsBlankQuick(Room r, string workspace) =>
-        r is { Quick: true, DeletedAt: null, LastRunAt: null, RunStartedAt: null, LastError: null, Level: PermissionLevel.Read } && r.Workspace == workspace
-        && r.Model == options.Value.DefaultModel && !hub.IsBusy(r.Id) && transcripts.Size(r.SessionId) is null;
+        r is { Quick: true, DeletedAt: null, LastRunAt: null, RunStartedAt: null, LastError: null, Level: PermissionLevel.Read, Title: null, Effort: null, UnityProject: null,
+            McpExtra.Count: 0, Chrome: false, Peers: false, AskRunMode: false, PlanNext: false }
+        && r.Workspace == workspace && r.Model == options.Value.DefaultModel && r.McpOff.ToHashSet().SetEquals(store.StartOff(workspace))
+        && DateTimeOffset.Now - r.CreatedAt < Trash.KeepFor - TimeSpan.FromDays(2)
+        && !Directory.Exists(Attachments.Folder(options.Value.DataFolder, r.Id)) && !hub.IsBusy(r.Id) && transcripts.Size(r.SessionId) is null;
 }

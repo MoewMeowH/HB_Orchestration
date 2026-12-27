@@ -1,4 +1,4 @@
-import type { RoomRow, WorkFoldersJson } from "../api-types";
+import type { QuickDeletedJson, RoomRow, WorkFoldersJson } from "../api-types";
 import { errorText, post, roomJson } from "../shared/api";
 import { copyText } from "../shared/launch";
 
@@ -26,7 +26,11 @@ export const keepQuick = (id: string, onDone: () => void) =>
 /** 빠른 질문을 바로 지운다 (휴지통을 거치지 않는다). */
 export function deleteQuick(id: string, onDone: () => void) {
   if (!confirm("이 빠른 질문을 지울까요?\n대화와 그림, Claude 세션 기록까지 바로 지워요. 되살릴 수 없어요.")) return;
-  void post(id, "QuickDelete", {}).then(onDone, (e: unknown) => alert(errorText(e)));
+  void post(id, "QuickDelete", {}).then(async (res) => {
+    const { left } = (await res.json()) as QuickDeletedJson;
+    if (left.length > 0) alert(`빠른 질문은 지웠지만 Claude 세션 기록 일부가 남았어요. 다른 프로그램이 쓰고 있을 수 있어요. 아래 자리에서 직접 지워 주세요.\n${left.join("\n")}`);
+    onDone();
+  }).catch((e: unknown) => alert(errorText(e)));
 }
 
 /** 폴더 경로를 클립보드에 — 방이 일하는 폴더(work) 또는 등록된 원래 폴더(root). */

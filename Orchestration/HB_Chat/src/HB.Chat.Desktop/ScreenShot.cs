@@ -31,14 +31,31 @@ public static class ShotArea
     /// <summary>고른 자리만 잘라 낸다. 여러 모니터에 걸치면 이어 붙이고, 모니터가 없는 자리는 검다.</summary>
     public static Bitmap Crop(IReadOnlyList<Shot> shots, Rectangle area)
     {
-        var image = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb);
-        using var g = Graphics.FromImage(image);
-        foreach (var shot in shots)
+        return Draw(area.Size, g =>
         {
-            var part = Rectangle.Intersect(shot.Bounds, area);
-            if (!part.IsEmpty) Copy(g, shot.Image, part with { X = part.X - area.X, Y = part.Y - area.Y }, new(part.X - shot.Bounds.X, part.Y - shot.Bounds.Y));
+            foreach (var shot in shots)
+            {
+                var part = Rectangle.Intersect(shot.Bounds, area);
+                if (!part.IsEmpty) Copy(g, shot.Image, part with { X = part.X - area.X, Y = part.Y - area.Y }, new(part.X - shot.Bounds.X, part.Y - shot.Bounds.Y));
+            }
+        });
+    }
+
+    /// <summary>그림 하나를 만들어 그린다. 그리다 실패하면(화면이 잠김 등) 그림을 바로 놓는다.</summary>
+    internal static Bitmap Draw(Size size, Action<Graphics> draw)
+    {
+        var image = new Bitmap(size.Width, size.Height, PixelFormat.Format24bppRgb);
+        try
+        {
+            using var g = Graphics.FromImage(image);
+            draw(g);
+            return image;
         }
-        return image;
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
     }
 
     /// <summary>늘리지 않고 점 그대로 옮긴다.</summary>
@@ -82,13 +99,7 @@ internal static class ScreenShot
         }
     }
 
-    private static Shot Grab(Rectangle bounds)
-    {
-        var image = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
-        using var g = Graphics.FromImage(image);
-        g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-        return new(bounds, image);
-    }
+    private static Shot Grab(Rectangle bounds) => new(bounds, ShotArea.Draw(bounds.Size, g => g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size)));
 
     /// <summary>고르는 중인 것 — 모니터마다 있는 덮개가 함께 본다.</summary>
     private sealed class Pick(IReadOnlyList<Rectangle> windows, IReadOnlyList<Rectangle> monitors)

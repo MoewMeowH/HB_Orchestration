@@ -782,6 +782,10 @@ export interface QueuedMessage {
   unsure?: boolean | null;
 }
 
+export interface QuickDeletedJson {
+  left: string[];
+}
+
 export interface RemoteDeviceJson {
   id: string;
   name: string;

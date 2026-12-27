@@ -53,6 +53,49 @@ public sealed class QuickAskTests
         Assert.Equal("pin", choice.Next(listed, "quick", false));
     }
 
+    /// <summary>띄우지 않은 미니 창에서: 위 줄의 "자동"은 고정을 풀고, 보던 빠른 질문이 목록에서 사라지면 붙잡기를 푼다.</summary>
+    [Fact]
+    public void Mini_AutoUnpins_DeletedQuickLetsGo()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var mini = new MiniForm(new Uri("http://localhost:1"), Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+                var rooms = mini.Controls.OfType<Panel>().Single().Controls.OfType<ComboBox>().Single();
+                var choice = (MiniChoice)typeof(MiniForm).GetField("_choice", Private)!.GetValue(mini)!;
+                void Pick(string label)
+                {
+                    rooms.SelectedIndex = rooms.Items.Cast<object>().ToList().FindIndex(i => i.ToString()!.Contains(label));
+                    typeof(ComboBox).GetMethod("OnSelectionChangeCommitted", Private)!.Invoke(rooms, [EventArgs.Empty]);
+                }
+                RoomState[] listed = [R("a", "Idle"), R("b", "Idle")];
+                mini.UpdateRooms(listed);
+                Pick("방 b");
+                Assert.Equal("b", choice.Pinned);
+                Pick("자동");
+                Assert.Null(choice.Pinned);
+
+                mini.UpdateRooms([.. listed, R("q", "Idle", true)]);
+                typeof(MiniForm).GetProperty(nameof(MiniForm.Current))!.SetValue(mini, "q");
+                choice.Held = "q";
+                mini.UpdateRooms([]); // 서버를 다시 켜는 중
+                Assert.Equal(("q", "q"), (mini.Current, choice.Held));
+                mini.UpdateRooms([.. listed, R("q", "Idle", true)]);
+                mini.UpdateRooms([.. listed]);
+                Assert.Equal((null, null), (mini.Current, choice.Held));
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+    }
+
+    private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
     // ---- 서버 요청 ----
 
     private sealed class FakeServer(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler

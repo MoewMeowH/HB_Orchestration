@@ -422,13 +422,15 @@ public sealed class ChangesTests : IDisposable
         var otherRepo = R("333333333333", "elsewhere", "남의 저장소");
         var trashed = R("444444444444", "ws", "지운 방", deleted: DateTimeOffset.Now);
         var resting = R("555555555555", "ws", "쉬는 방");
-        var all = new[] { me, sameSub, otherRepo, trashed, resting };
+        var quick = R("666666666666", "ws", "읽기만 하는 빠른 질문") with { Quick = true, Level = PermissionLevel.Read };
+        var quickEdits = R("888888888888", "ws", "파일을 바꾸는 빠른 질문") with { Quick = true };
+        var all = new[] { me, sameSub, otherRepo, trashed, resting, quick, quickEdits };
         var roots = new Dictionary<string, string?> { ["ws"] = @"C:\Repo", ["ws-sub"] = @"c:\repo", ["elsewhere"] = @"C:\Other" };
         var activity = new Dictionary<string, RoomActivity> { [sameSub.Id] = RoomActivity.Busy, [resting.Id] = RoomActivity.Idle };
 
         var peers = RepoPeers.Find(me, all, r => roots.GetValueOrDefault(r.Workspace), id => activity.GetValueOrDefault(id));
-        Assert.Equal(["다른 방", "쉬는 방"], peers.Select(p => p.Name));
-        Assert.Equal([true, false], peers.Select(p => p.Working));
+        Assert.Equal(["다른 방", "쉬는 방", "파일을 바꾸는 빠른 질문"], peers.Select(p => p.Name));
+        Assert.Equal([true, false, false], peers.Select(p => p.Working));
 
         var line = RepoPeers.Line(@"C:\Repo", peers)!;
         Assert.StartsWith(RepoPeers.Marker, line);

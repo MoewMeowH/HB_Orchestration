@@ -13,6 +13,7 @@ public sealed partial class RoomHub
     public static string? WhyNotLead(Room? lead) =>
         lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있어요."
         : lead.IsCodexConductor ? "Codex 방에는 하위 방을 둘 수 없어요."
+        : lead.Quick ? "빠른 질문에는 하위 방을 둘 수 없어요 — 먼저 방으로 만드세요."
         : lead.IsSub ? "하위 방에는 하위 방을 둘 수 없어요."
         : null;
 

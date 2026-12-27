@@ -44,6 +44,31 @@ public sealed class QuickAskTests : IDisposable
         Assert.NotEqual(second.Id, (await NewAsync()).Id);
     }
 
+    /// <summary>버린 캡처 · 바꾼 연결 · 곧 정리될 방이 새 빠른 질문에 섞이지 않는다.</summary>
+    [Fact]
+    public async Task Create_ReusesOnlyUntouched()
+    {
+        var shot = await NewAsync();
+        Directory.CreateDirectory(Attachments.Folder(Data, shot.Id));
+        var changes = new Func<Room, Room>[]
+        {
+            r => r with { McpExtra = ["notion"] },
+            r => r with { McpOff = ["hb-orchestration", "다른 연결"] },
+            r => r with { AskRunMode = true },
+            r => r with { CreatedAt = DateTimeOffset.Now.AddDays(-29) },
+        };
+        var seen = new HashSet<string> { shot.Id };
+        foreach (var change in changes)
+        {
+            var room = await NewAsync();
+            Assert.True(seen.Add(room.Id));
+            app.Store.Update(room.Id, change);
+        }
+        var last = await NewAsync();
+        Assert.DoesNotContain(last.Id, seen);
+        Assert.Equal(last.Id, (await NewAsync()).Id);
+    }
+
     [Fact]
     public async Task Create_RefusesUnknownFolder()
     {
@@ -77,6 +102,35 @@ public sealed class QuickAskTests : IDisposable
         Assert.Empty(Remover.Purge(DateTimeOffset.Now));
     }
 
+    /// <summary>지우기가 먼저 표시했으면 방으로 만들었다고 하지 않고, 방으로 만든 것이 먼저면 지우지 않는다.</summary>
+    [Fact]
+    public async Task KeepAndDelete_OnlyOneWins()
+    {
+        var room = Asked("겹친 것");
+        app.Store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsync($"/Room/{room.Id}?handler=QuickKeep")).Code);
+        Assert.True(app.Store.Get(room.Id)!.Quick);
+        app.Store.Update(room.Id, r => r with { DeletedAt = null });
+
+        Assert.NotNull(Remover.DeleteQuick(room.Id, out _, still: _ => false)); // 30일 정리가 고른 뒤 답이 끝났다
+        Assert.Null(app.Store.Get(room.Id)!.DeletedAt);
+    }
+
+    /// <summary>지운다고 표시하기 직전에 들어온 말은 답한다.</summary>
+    [Fact]
+    public void Delete_MessageJustBefore_KeepsRoom()
+    {
+        var room = Asked("막 물은 것");
+        app.Store.Update(room.Id, r => r with { Level = PermissionLevel.Command });
+        try
+        {
+            Assert.NotNull(Remover.DeleteQuick(room.Id, out _, still: _ => Hub.Send(room.Id, "approve please") is null));
+            Assert.Null(app.Store.Get(room.Id)!.DeletedAt);
+            Assert.True(File.Exists(app.TranscriptPath(room.SessionId)));
+        }
+        finally { Hub.Stop(room.Id); }
+    }
+
     /// <summary>세션 기록 · 서브에이전트 기록 폴더.</summary>
     private string[] Session(string id)
     {
@@ -102,11 +156,38 @@ public sealed class QuickAskTests : IDisposable
         Assert.True(File.Exists(app.TranscriptPath(other.SessionId)));
     }
 
+    /// <summary>다른 프로그램이 잡은 기록은 놓을 때까지 다시 해 보고, 그래도 남으면 알린다. 나머지는 지운다.</summary>
     [Fact]
-    public async Task Delete_KeepsSession_ForkStillNeeds()
+    public async Task Delete_TellsLeftSessionFiles()
+    {
+        var (soon, stuck) = (Asked("곧 놓는 것"), Asked("안 놓는 것"));
+        var (soonFiles, stuckFiles) = (Session(soon.SessionId), Session(stuck.SessionId));
+        var held = File.Open(soonFiles[0], FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () => { await Task.Delay(300); held.Dispose(); });
+        async Task<string[]> LeftAsync(Room room)
+        {
+            var (code, text) = await http.PostAsync($"/Room/{room.Id}?handler=QuickDelete");
+            Assert.Equal(HttpStatusCode.OK, code);
+            Assert.Null(app.Store.Get(room.Id));
+            return JsonSerializer.Deserialize<QuickDeletedJson>(text, JsonSerializerOptions.Web)!.Left.ToArray();
+        }
+        Assert.Empty(await LeftAsync(soon));
+        await release;
+        Assert.All(soonFiles, f => Assert.False(Path.Exists(f), f));
+
+        using (File.Open(stuckFiles[0], FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal([stuckFiles[0]], await LeftAsync(stuck));
+        Assert.True(File.Exists(stuckFiles[0]));
+        Assert.False(Path.Exists(stuckFiles[1]));
+    }
+
+    [Fact]
+    public async Task Delete_KeepsSessionAndAttachments_ForkStillNeeds()
     {
         var room = Asked("갈래의 원래");
-        var files = Session(room.SessionId);
+        var shots = Directory.CreateDirectory(Attachments.Folder(Data, room.Id)).FullName;
+        File.WriteAllText(Path.Combine(shots, "shot.png"), "x");
+        string[] files = [.. Session(room.SessionId), Path.Combine(shots, "shot.png")];
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/Room/{room.Id}?handler=Fork")).Code);
         Assert.False(Assert.Single(app.Store.All(), r => r.ForkOf == room.SessionId).Quick); // 갈래는 보통 방
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/Room/{room.Id}?handler=QuickDelete")).Code);
@@ -151,7 +232,8 @@ public sealed class QuickAskTests : IDisposable
         Assert.NotNull(store.Untrusted);
         var remover = ActivatorUtilities.CreateInstance<RoomRemover>(app.Services, store);
         Assert.Empty(remover.Purge(DateTimeOffset.Now));
-        Assert.NotNull(store.Get(room.Id));
+        Assert.StartsWith("지금은 지우지 않아요", remover.DeleteQuick(room.Id, out _)); // 기록만 남기고 지웠다고 하지 않는다
+        Assert.Null(store.Get(room.Id)!.DeletedAt);
         Assert.True(File.Exists(app.TranscriptPath(room.SessionId)));
     }
 
@@ -167,6 +249,7 @@ public sealed class QuickAskTests : IDisposable
         Assert.Equal([normal.Id], picks.Select(p => p.Id));
         Assert.Contains("빠른 질문", Hub.WhyNotLink(lead, app.Store.Get(quick.Id)));
         Assert.Null(Hub.FindLink(lead.Id, "숨은 것", add: true));
+        Assert.Contains("빠른 질문", RoomHub.WhyNotLead(app.Store.Get(quick.Id)));
         Assert.Equal([normal.Id], (await http.GetAsync<LimitsJson>("/?handler=LimitsJson")).Contexts.Select(c => c.Room));
 
         var hits = (await http.GetAsync<SearchJson>("/?handler=SearchJson&q=" + Uri.EscapeDataString("찾을 글"))).Hits;

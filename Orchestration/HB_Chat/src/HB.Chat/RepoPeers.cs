@@ -16,7 +16,7 @@ public static class RepoPeers
     public const string Marker = "[같은 저장소] ";
 
     /// <summary>
-    /// 이 방과 같은 저장소 루트를 쓰는 다른 방들 (휴지통 제외). 루트를 모르는 방은 뺀다.
+    /// 이 방과 같은 저장소 루트를 쓰는 다른 방들 (휴지통 제외). 루트를 모르는 방 · 읽기 단계인 빠른 질문(목록에 없고 파일을 바꾸지 않는다)은 뺀다.
     /// rootOf: 방 → 저장소 루트 (모르면 null).
     /// </summary>
     public static IReadOnlyList<RepoPeer> Find(Room room, IEnumerable<Room> rooms, Func<Room, string?> rootOf, Func<string, RoomActivity> activityOf)
@@ -25,7 +25,7 @@ public static class RepoPeers
         var peers = new List<RepoPeer>();
         foreach (var other in rooms)
         {
-            if (other.Id == room.Id || other.DeletedAt is not null) continue;
+            if (other.Id == room.Id || other.DeletedAt is not null || other is { Quick: true, Level: PermissionLevel.Read }) continue;
             if (rootOf(other) is not { } otherRoot || !string.Equals(otherRoot, root, StringComparison.OrdinalIgnoreCase)) continue;
             peers.Add(new RepoPeer(other.Id, NameOf(other), activityOf(other.Id)));
         }
