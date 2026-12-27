@@ -183,6 +183,10 @@ public sealed class ChatPage : IAsyncDisposable
     /// <summary>진짜 Enter 누름 — 화면이 막지 않으면 입력칸에 줄이 바뀐다.</summary>
     public Task PressEnterAsync() => PressAsync("Enter", 13, "\r");
 
+    /// <summary>진짜 마우스 — 끌어 놓기(drag)와 pointer capture는 스크립트가 만든 이벤트로는 돌지 않는다. type은 mousePressed · mouseMoved · mouseReleased.</summary>
+    public Task MouseAsync(string type, double x, double y) =>
+        _cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = "left", ["buttons"] = type == "mouseReleased" ? 0 : 1, ["clickCount"] = 1 });
+
     private async Task PressAsync(string key, int code, string text = "")
     {
         foreach (var type in new[] { "keyDown", "keyUp" })

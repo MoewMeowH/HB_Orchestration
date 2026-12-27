@@ -31,6 +31,9 @@ public sealed record RoomSummary(
 
     /// <summary>이 하위 방의 총괄 방 — React 목록이 그 아래에 들여 쓴다.</summary>
     public string? Lead { get; init; }
+
+    /// <summary>목록 맨 위 "고정"에 둔 방.</summary>
+    public bool Pinned { get; init; }
 }
 
 /// <summary>말풍선 한 쪽: 보일 말들과 그 앞에 더 있는지 (50개씩 위로 불러오기).</summary>
@@ -71,6 +74,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             Workspace = room.Workspace,
             StickerPack = room.StickerPack,
             Lead = room.Lead,
+            Pinned = room.Pinned,
         };
     }
 

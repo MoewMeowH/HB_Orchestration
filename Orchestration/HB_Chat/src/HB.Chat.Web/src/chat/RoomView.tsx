@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useReducer, useRef, useState, type Ref } from "react";
 import type { ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
+import type { Command } from "../rooms/Palette";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
 import { mini } from "../shared/nav";
+import { hears, shortcuts } from "../shared/shortcuts";
 import { useLive, useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
@@ -23,11 +25,11 @@ import { Talk, useChat } from "./Talk";
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
 
 interface RoomProps {
-  room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
+  room: string; row: RoomRow | undefined; commands: Ref<() => Command[]>; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
   onPick: (id: string | null) => void; onList: () => void; onRooms: () => void; onTheme: () => void;
 }
 
-export function RoomView({ room, row, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
+export function RoomView({ room, row, commands, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [store] = useState(() => new ChatStore(room));
   const [ready, setReady] = useState(false);
   const [cards, dispatch] = useReducer(cardReducer, []);
@@ -107,6 +109,12 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   };
   const dockButton = useRef<HTMLButtonElement>(null);
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
+  const dockCommands = useRef<() => Command[]>(null);
+  useImperativeHandle(commands, () => () => gone ? [] : [
+    { id: "find", name: shortcuts.find.name, icon: "search", keys: shortcuts.find.keys, run: openFind },
+    ...(dockCommands.current?.() ?? []),
+    ...(dockOpen ? [{ id: "dock-close", name: "곁칸 닫기", icon: "panel" as const, run: closeDock }] : []),
+  ]);
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.isComposing || !dockOpen || document.querySelector("dialog[open]")) return;
     const at = e.target instanceof Element ? e.target : null;
@@ -114,8 +122,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (narrow || at?.closest(".dock-wrap")) closeDock();
   });
   const onFindKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.code !== "KeyF" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || gone || document.querySelector("dialog[open]")) return; // 한글 입력 중에도 되게 code로
-    if (e.target instanceof Element && e.target.closest(".term-host, .find")) return; // 터미널 속 프로그램의 입력 · 띠에서 한 번 더 누르면 브라우저 찾기
+    if (gone || !hears("find", e)) return;
     e.preventDefault();
     if (!e.repeat) openFind();
   });
@@ -198,7 +205,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && !mini && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
+          <Dock room={room} commands={dockCommands} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>

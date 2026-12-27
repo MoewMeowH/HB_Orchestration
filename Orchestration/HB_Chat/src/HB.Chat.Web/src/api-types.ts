@@ -875,6 +875,7 @@ export interface RoomRow {
   statusLine?: string | null;
   needsYou: boolean;
   lead?: string | null;
+  pinned: boolean;
 }
 
 export interface RoomStatus {

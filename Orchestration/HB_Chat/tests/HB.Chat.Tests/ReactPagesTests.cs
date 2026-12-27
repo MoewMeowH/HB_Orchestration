@@ -35,6 +35,56 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(("cut", null), (app.Store.Get(room.Id)!.Cut!.Id, app.Store.Get(room.Id)!.Cut!.ReserveAt));
     }
 
+    /// <summary>고정은 저장되고 목록에 실린다. 휴지통에 다녀와도 남고, 갈래 · /clear로 만든 방에는 따라가지 않는다.</summary>
+    [Fact]
+    public async Task Pin_IsSaved_SurvivesTrash_NotInherited()
+    {
+        var room = app.Room("고정할 방", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        async Task<bool> Listed(string id) => (await GetAsync("/api/rooms")).AsArray().Any(r => (string)r!["id"]! == id && (bool)r["pinned"]!);
+        Task<HttpResponseMessage> Pin(string id, bool on) => PostAsync($"/Room/{id}?handler=Pin", ("on", on ? "true" : "false"));
+        Assert.False(await Listed(room.Id));
+        // 같은 값을 두 번 보내도(두 창에서 함께 누름) 뒤집히지 않는다
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.OK, (await Pin(room.Id, true)).StatusCode);
+        Assert.True(await Listed(room.Id));
+        Assert.True(new RoomStore(Path.Combine(app.Dir, "data", "rooms.json")).Get(room.Id)!.Pinned);
+
+        var known = app.Store.All().Select(r => r.Id).ToHashSet();
+        foreach (var handler in new[] { "Fork", "NewSession" }) Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{room.Id}?handler={handler}")).StatusCode);
+        var made = app.Store.All().Where(r => !known.Contains(r.Id)).ToList();
+        Assert.Equal(2, made.Count);
+        Assert.All(made, r => Assert.False(r.Pinned));
+        Assert.True(await Listed(room.Id));
+
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{room.Id}?handler=Trash")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Pin(room.Id, false)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{room.Id}?handler=Restore")).StatusCode);
+        Assert.True(await Listed(room.Id));
+        Assert.Equal(HttpStatusCode.OK, (await Pin(room.Id, false)).StatusCode);
+        Assert.False(await Listed(room.Id));
+        Assert.Equal(HttpStatusCode.NotFound, (await Pin("0123456789ab", true)).StatusCode);
+    }
+
+    /// <summary>하위 방은 따로 고정하지 못한다. 고정한 뒤 하위 방이 된 것은 풀 수 있다. 고정 칸이 없는 옛 파일은 고정 안 함으로 읽는다.</summary>
+    [Fact]
+    public async Task Pin_SubRoomRefused_OldFileReads()
+    {
+        var lead = app.Store.Create("ws", PermissionLevel.Command, "opus", "총괄");
+        var sub = app.Store.Create("ws", PermissionLevel.Command, "opus", "하위", shape: r => r with { IsSub = true, Lead = lead.Id });
+        var refused = await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "true"));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("총괄 방을 고정하면", await refused.Content.ReadAsStringAsync());
+        app.Store.Update(lead.Id, r => r with { DeletedAt = DateTimeOffset.Now }); // 총괄 방이 휴지통에 있으면 목록에 혼자 서는 방이다
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "true"))).StatusCode);
+        app.Store.Update(lead.Id, r => r with { DeletedAt = null });
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "false"))).StatusCode);
+
+        var index = Path.Combine(app.Dir, "data", "rooms.json");
+        var text = File.ReadAllText(index);
+        Assert.DoesNotContain("pinned", text, StringComparison.OrdinalIgnoreCase); // 고정하지 않은 방의 파일 모양은 그대로
+        Assert.Contains(lead.Id, text);
+        Assert.False(new RoomStore(index).Get(lead.Id)!.Pinned);
+    }
+
     [Fact]
     public async Task Post_GivesResultOrWhy()
     {
@@ -417,6 +467,48 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, $"[data-trash=\"{a.Id}\"] .btn", "되살리기");
         await page.WaitForAsync($"location.pathname === '/Room/{a.Id}' && {Row(a)}", "되살린 방으로");
         Assert.Null(app.Store.Get(a.Id)!.DeletedAt);
+    }
+
+    /// <summary>고정한 방은 맨 위 묶음에만 있고, 총괄 방은 하위 방과 함께 올라간다. 다른 창도 따라가고, 핀을 누른 키보드 초점은 그 방에 남는다.</summary>
+    [ReactFact]
+    public async Task List_PinnedOnTop_WithSubRooms_InEveryWindow()
+    {
+        foreach (var r in app.Store.All()) app.Store.Update(r.Id, x => x with { DeletedAt = DateTimeOffset.Now });
+        var lead = app.Store.Create("ws", PermissionLevel.Command, "opus", "고정 총괄");
+        var sub = app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "고정 하위", shape: r => r with { IsSub = true, Lead = lead.Id });
+        var plain = app.Store.Create("ws", PermissionLevel.Command, "opus", "보통 방");
+        await using var one = await OpenAsync("/Room/" + plain.Id);
+        await using var two = await OpenAsync("/");
+        const string pins = "[...document.querySelectorAll('.ws.pins [data-room]')].map(e => e.dataset.room).join()";
+        string Pin(Room r) => $"[data-pin=\"{r.Id}\"]";
+        foreach (var p in new[] { one, two }) await p.WaitForAsync($"document.querySelector('[data-room=\"{sub.Id}\"]') && !document.querySelector('.ws')", "고정 전");
+        Assert.False(await one.EvalAsync<bool>($"!!document.querySelector('{Pin(sub)}')")); // 하위 방에는 핀이 없다
+        Assert.Equal("고정 총괄 고정|false", await one.EvalAsync<string>($"(e => e.ariaLabel + '|' + e.getAttribute('aria-pressed'))(document.querySelector('{Pin(lead)}'))"));
+
+        await one.EvalAsync($"document.querySelector('{Pin(lead)}').focus()");
+        await ClickAsync(one, Pin(lead));
+        foreach (var p in new[] { one, two }) await p.WaitForAsync($"{pins} === '{lead.Id},{sub.Id}' && document.querySelectorAll('[data-room=\"{lead.Id}\"]').length === 1", "맨 위로, 원래 자리에는 없음");
+        await one.WaitForAsync($"document.activeElement.matches('{Pin(lead)}[aria-pressed=true]')", "초점은 옮겨 간 핀에");
+        Assert.True(await one.EvalAsync<bool>("document.querySelector('.rooms > .ws').matches('.pins') && document.querySelector('.pins .ws-head .cut').textContent === '고정'"));
+        Assert.Equal("/Room/" + plain.Id, await one.EvalAsync<string>(At)); // 핀을 눌러도 방을 옮기지 않는다
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await one.ScreenshotAsync(Path.Combine(shots, "pins.png"));
+
+        await ClickAsync(two, Pin(plain));
+        await one.WaitForAsync($"{pins}.includes('{plain.Id}') && document.querySelectorAll('.ws').length === 1", "다른 창에서 고정한 것도");
+        await ClickAsync(one, ".pins .ws-head");
+        await one.WaitForAsync($"{pins} === '{plain.Id}'", "접어도 지금 방은 남음");
+        await ClickAsync(one, ".pins .ws-head");
+        await ClickAsync(one, Pin(plain));
+        await ClickAsync(one, Pin(lead));
+        foreach (var p in new[] { one, two }) await p.WaitForAsync("!document.querySelector('.ws')", "모두 풀면 묶음도 없음");
+        // 안 보이는 핀은 그 자리를 누르는 것을 가로채지 않는다 (손가락)
+        Assert.True(await one.EvalAsync<bool>($"(r => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('a')?.dataset.room === '{plain.Id}')(document.querySelector('{Pin(plain)}').getBoundingClientRect())"));
+        app.Store.Update(lead.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        await one.EvalAsync("location.reload()");
+        await one.WaitForAsync($"document.querySelector('{Pin(sub)}') && !document.querySelector('{Pin(lead)}')", "총괄 방이 휴지통에 있으면 하위 방도 고정할 수 있다");
+        app.Store.RemoveWhere(r => r.Id == lead.Id || r.Id == sub.Id || r.Id == plain.Id);
+        one.AssertNoErrors();
+        two.AssertNoErrors();
     }
 
     /// <summary>작업 폴더가 하나면 묶음 제목을 두지 않는다. 대소문자만 다른 폴더 이름은 같은 폴더다.</summary>

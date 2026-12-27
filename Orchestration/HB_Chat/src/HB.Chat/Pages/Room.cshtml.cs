@@ -195,6 +195,15 @@ public sealed partial class RoomModel(
         return Change(id, r => r with { Title = clean }, "이름을 바꾸지 못했어요");
     }
 
+    /// <summary>방 목록 맨 위에 고정 · 해제 (두 창에서 함께 눌러도 어긋나지 않게 뒤집기가 아니라 값을 받는다). 하위 방은 총괄 방을 따라가므로 고정하지 않는다.</summary>
+    public IActionResult OnPostPin(string id, bool on)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
+        if (on && room.Lead is { } lead && store.Get(lead) is { DeletedAt: null }) return BadRequest("하위 방은 따로 고정할 수 없어요 — 총괄 방을 고정하면 같이 올라가요.");
+        return Change(id, r => r with { Pinned = on }, "고정을 바꾸지 못했어요");
+    }
+
     /// <summary>
     /// 이 방 스티커 팩 (4차 D2, 곁칸 방 정보): 빈 값이면 전체 설정을 따른다. 있는 팩만. 바뀌면 열린 화면이 방을 다시 연다
     /// (말풍선 스티커 · 표정 그림 주소가 팩마다 다르다).
