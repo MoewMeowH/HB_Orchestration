@@ -9,6 +9,17 @@ public sealed class MiniTests
     private static RoomState R(string id, string activity) => new(id, "방 " + id, activity, false, 0);
 
     [Fact]
+    public void Message_TakesOnlyKnownShapes()
+    {
+        Assert.Equal(new MiniMessage(true, null), MiniMessage.Parse("""{"type":"open-main"}"""));
+        Assert.Equal(new MiniMessage(false, null), MiniMessage.Parse("""{"type":"pin-room","roomId":null}"""));
+        Assert.Equal(new MiniMessage(false, "0123456789ab"), MiniMessage.Parse("""{"type":"pin-room","roomId":"0123456789ab"}"""));
+        foreach (var bad in new[] { null, "", "x", "null", "3", "[]", "\"open-main\"", "{}", """{"type":3}""", """{"type":"other"}""", """{"type":"pin-room"}""",
+                     """{"type":"pin-room","roomId":3}""", """{"type":"pin-room","roomId":""}""", """{"type":"pin-room","roomId":"../Settings"}""", """{"type":"\ud800"}""" })
+            Assert.Null(MiniMessage.Parse(bad));
+    }
+
+    [Fact]
     public void Pick_PinnedThenApprovalThenMostRecent()
     {
         RoomState[] rooms = [R("recent", "Idle"), R("busy", "Busy"), R("ask", "Approval")]; // /api/rooms는 최근 활동 순
@@ -102,7 +113,7 @@ public sealed class MiniTests
 
         choice.Pin(null);
         choice.Move("mine", rooms);
-        choice.Pin(null); // 위 줄에서 자동을 고름
+        choice.Pin(null); // 머리줄에서 자동을 고름
         Assert.Equal("ask", choice.Next(rooms, "mine", true));
     }
 

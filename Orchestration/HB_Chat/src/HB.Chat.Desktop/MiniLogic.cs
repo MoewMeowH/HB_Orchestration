@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace HB.Chat.Desktop;
 
 /// <summary>미니 창이 보여 줄 방 (물을 것 1): 고정한 방이 있으면 그 방, 아니면 승인 기다림 방 → 없으면 가장 최근 활동 방.</summary>
@@ -32,7 +34,7 @@ public static class MiniRoom
 }
 
 /// <summary>
-/// 사용자가 고른 방의 기억. 위 줄에서 고정한 방 · 펫을 눌러 연 방 · 미니 화면 안에서 옮겨 간 방(Ctrl+K, 다른 방 배지)을 가려, 창을 떠날 때 앞서 고른 방으로 되돌아가지 않게 한다.
+/// 사용자가 고른 방의 기억. 머리줄에서 고정한 방 · 펫을 눌러 연 방 · 미니 화면 안에서 옮겨 간 방(Ctrl+K, 다른 방 배지)을 가려, 창을 떠날 때 앞서 고른 방으로 되돌아가지 않게 한다.
 /// </summary>
 public sealed class MiniChoice
 {
@@ -44,7 +46,7 @@ public sealed class MiniChoice
     /// <summary>고정한 방 (null = 자동).</summary>
     public string? Pinned { get; private set; }
 
-    /// <summary>펫을 눌러 연 방 — 숨길 때까지 자동 전환하지 않는다. 숨기거나 위 줄에서 고르면 null.</summary>
+    /// <summary>펫을 눌러 연 방 — 숨길 때까지 자동 전환하지 않는다. 숨기거나 머리줄에서 고르면 null.</summary>
     public string? Held
     {
         get => _held;
@@ -55,7 +57,7 @@ public sealed class MiniChoice
         }
     }
 
-    /// <summary>위 줄에서 고름 (null = 자동).</summary>
+    /// <summary>머리줄에서 고름 (null = 자동).</summary>
     public void Pin(string? id) => (Pinned, Held, _moved, _unlisted) = (id, null, null, 0);
 
     /// <summary>새 목록을 받음: 고정한 방이 없어졌으면 푼다. 방금 옮긴 방은 두 번째 목록에도 없을 때만 — 첫 목록은 방을 만들기 전에 받기 시작한 것일 수 있다.</summary>
@@ -96,6 +98,34 @@ public sealed class MiniChoice
             return moved == current ? null : moved;
         _moved = null;
         return (rooms.FirstOrDefault(r => r.IsApproval && !_seen.Contains(r.Id)) is { } asks ? asks.Id : MiniRoom.Next(rooms, null, current)) is { } to && to != current ? to : null;
+    }
+}
+
+/// <summary>미니 화면의 머리줄이 보낸 부탁: 큰 창에서 열기, 또는 방 고정 (RoomId가 null이면 자동).</summary>
+public readonly record struct MiniMessage(bool OpenMain, string? RoomId)
+{
+    /// <summary>{"type":"open-main"} · {"type":"pin-room","roomId":방 ID 또는 null}. 그 밖의 모양이면 null.</summary>
+    public static MiniMessage? Parse(string? json)
+    {
+        if (json is null) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return null;
+            switch (type.GetString())
+            {
+                case "open-main": return new(true, null);
+                case "pin-room" when root.TryGetProperty("roomId", out var room):
+                    if (room.ValueKind == JsonValueKind.Null) return new(false, null);
+                    return room.ValueKind == JsonValueKind.String && room.GetString() is { } id && MainForm.IsRoomId(id) ? new(false, id) : null;
+                default: return null;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) // 뒤쪽은 짝이 맞지 않는 유니코드 글
+        {
+            return null;
+        }
     }
 }
 

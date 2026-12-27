@@ -9,7 +9,7 @@ import { phone } from "../shared/nav";
 import { keyHint, shortcuts, useKeys } from "../shared/shortcuts";
 import type { ChatState } from "./store";
 
-interface HeaderProps {
+export interface HeaderProps {
   room: string; title: string; chat: ChatJson | null; gone: boolean; face: ChatState["face"]; status: RoomStatus | null;
   /** 표정보다 먼저 보일 상태 (연결 끊김 · 카드 기다림). */
   alert: { text: string; tone: "err" | "warn" } | null; idle: string;
@@ -21,17 +21,6 @@ interface HeaderProps {
   /** 빠른 질문이 아니면 null. */
   quick: { keep: () => void; remove: () => void } | null;
 }
-
-/** 미니 창의 한 줄 머리. 방 고르기 · 큰 창 단추는 데스크톱 창 줄에 있다. */
-export const MiniHeader = ({ title, alert, idle, others, quick }: Pick<HeaderProps, "title" | "alert" | "idle" | "others" | "quick">) => (
-  <header className="hdr">
-    <h1 className="hdr-title" title={title}>{title}</h1>
-    <span className={`hdr-sub ${alert?.tone ?? ""}`} role="status">{alert?.text ?? idle}</span>
-    {others && <button type="button" className="wait-badge other" title={others.title} onClick={others.onOpen}>다른 방 {others.count}</button>}
-    {quick && <button type="button" className="btn" title="방 목록에 보이는 방으로 만들기" onClick={quick.keep}>방으로 만들기</button>}
-    {quick && <button type="button" className="btn" title="이 빠른 질문 지우기" aria-label="지우기" onClick={quick.remove}><Icon name="trash" /></button>}
-  </header>
-);
 
 export function Header(p: HeaderProps) {
   const { room, chat, status } = p;
@@ -126,7 +115,7 @@ export function Rename({ room, title, onDone, onError }: { room: string; title: 
 }
 
 /** 지휘자 표정. 끝난 턴의 표정은 잠깐만 보이고 쉬는 표정으로 돌아간다 (실패는 다음 턴까지). */
-function useFace(chat: ChatJson | null, face: ChatState["face"]): { url?: string | null; label: string } {
+export function useFace(chat: ChatJson | null, face: ChatState["face"]): { url?: string | null; label: string } {
   const [over, setOver] = useState<ChatState["face"]>(null); // 시간이 다 된 표정
   const brief = !!face && (face.name === "Done" || face.name === "Stopped");
   const left = chat && face ? (face.first ? chat.faceLeftMs : chat.endFaceMs) : null;

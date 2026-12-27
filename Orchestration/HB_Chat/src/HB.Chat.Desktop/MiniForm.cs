@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace HB.Chat.Desktop;
@@ -5,7 +7,7 @@ namespace HB.Chat.Desktop;
 /// <summary>
 /// 미니 창 (시안 C): 화면 구석 항상 위 작은 창. 같은 방 화면을 `?view=mini` 작은 배치로 띄운다 —
 /// 표정 · 상태 글 · 말풍선 · 승인 카드 · 입력칸이 그대로 동작한다 (서버 로직 없음). WebView2 규칙은 큰 창과 같다(MainForm이 설정).
-/// 위 줄: 방 고르기("자동" = 승인 기다림 방 → 가장 최근 활동 방, 아니면 고정) · 큰 창에서 열기. 닫기(X)는 숨김.
+/// 방 고르기("자동" = 승인 기다림 방 → 가장 최근 활동 방, 아니면 고정) · 큰 창에서 열기는 화면의 머리줄이 메시지로 부탁하고, 지금 고정은 이 창이 화면에 알린다. 닫기(X)는 숨김.
 /// </summary>
 public sealed class MiniForm : Form
 {
@@ -13,12 +15,8 @@ public sealed class MiniForm : Form
 
     private readonly Uri _chatUrl;
     private readonly string _placementPath;
-    private readonly ComboBox _rooms = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    private readonly Button _open = new() { Text = "큰 창", AutoSize = true, Dock = DockStyle.Right };
-    private readonly Panel _top;
     private IReadOnlyList<RoomState> _given = [], _last = []; // 받은 목록 · 거기서 빠른 질문을 뺀 것
     private readonly HashSet<string> _quick = [];
-    private string _itemsKey = "";
     private bool _appClosing, _dark;
 
     private readonly MiniChoice _choice = new();
@@ -48,33 +46,18 @@ public sealed class MiniForm : Form
         Location = new Point(area.Right - Width - 16, area.Bottom - Height - 16);
         if (WindowPlacement.Load(_placementPath)?.FitTo(Screen.AllScreens.Select(s => s.WorkingArea), MinSizeMini) is { } p) Bounds = p.Bounds;
 
-        var top = _top = new Panel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(4, 3, 4, 3) };
-        top.Controls.Add(_rooms);
-        top.Controls.Add(_open);
-        _open.Click += (_, _) => OpenInMain?.Invoke(Current);
-        // 사용자가 고른 때만 (화살표 · 휠로 움직일 때마다 고정 · 다시 읽지 않게 — /self-review bde22e2224 C2)
-        _rooms.SelectionChangeCommitted += (_, _) =>
-        {
-            if (_rooms.SelectedItem is not RoomItem item || (item.Id is not null && item.Id == QuickNow)) return;
-            _choice.Pin(item.Id); // null이면 자동
-            if ((item.Id ?? MiniRoom.Next(_last, null, null)) is { } id && id != Current) ShowRoom(id);
-            if (IsHandleCreated) BeginInvoke(FillRooms); // 빠른 질문에서 나왔으면 위 줄도 — 펼친 칸이 닫힌 뒤에
-        };
         // 쓰는 중이라 미룬 자동 전환은 미니 창에서 나갈 때 다시 본다
         Deactivate += (_, _) => Follow();
         Controls.Add(View);
-        Controls.Add(top);
-    }
-
-    private sealed record RoomItem(string? Id, string Label)
-    {
-        public override string ToString() => Label;
     }
 
     /// <summary>WebView2 설정이 끝난 뒤 (큰 창이 부름): 미니 화면이 다른 주소로 가면 따라간다.</summary>
     public void Attach()
     {
         var core = View.CoreWebView2;
+        core.Settings.IsWebMessageEnabled = true; // 이 창만 — 머리줄의 부탁 둘. 큰 틀에서 온 것만 여기로 온다
+        core.WebMessageReceived += (_, e) => Receive(e.Source, e.WebMessageAsJson);
+        core.DOMContentLoaded += (_, _) => TellPin(); // 새로 읽은 화면은 고정을 모른다
         core.SourceChanged += (_, _) => OnSource(core.Source);
         core.NavigationStarting += (_, e) => _trip.Started(MainForm.RoomIdOf(e.Uri, _chatUrl), e.NavigationId);
         // 취소된 이동은 앞 화면이 그대로 있다 — 지금 방을 실제 주소로 되돌린다
@@ -96,7 +79,7 @@ public sealed class MiniForm : Form
                 Current = id;
                 if (_quick.Contains(id)) _choice.Held = id; // 목록에 없는 방이라 옮겨 간 방으로 두면 없어진 것으로 본다
                 else _choice.Move(id, _last);
-                FillRooms(); // 고정이 옮겨 갔으면 위 줄도
+                TellPin(); // 고정이 옮겨 갔을 수 있다
             }
             if (!u.Query.Contains("view=mini", StringComparison.OrdinalIgnoreCase)) ShowRoom(id);
         }
@@ -118,7 +101,7 @@ public sealed class MiniForm : Form
     /// <summary>지금 보는 방이 빠른 질문이면 그 방.</summary>
     private string? QuickNow => Current is { } id && _quick.Contains(id) ? id : null;
 
-    /// <summary>방 목록이 바뀌었을 때 (UI 스레드). 목록이 실제로 바뀌었을 때만 고르기 칸을 다시 채운다 (열어 둔 칸이 닫히지 않게 — C2).</summary>
+    /// <summary>방 목록이 바뀌었을 때 (UI 스레드).</summary>
     public void UpdateRooms(IReadOnlyList<RoomState> rooms)
     {
         if (!ReferenceEquals(rooms, _given)) // 창을 열 때는 같은 목록을 다시 준다
@@ -131,26 +114,37 @@ public sealed class MiniForm : Form
             _quick.UnionWith(rooms.Where(r => r.Quick).Select(r => r.Id));
             _choice.KeepPin(_last);
         }
-        FillRooms();
+        TellPin();
         Follow();
     }
 
-    private void FillRooms()
+    /// <summary>머리줄의 부탁. 앱 화면이 보낸 것만 받고, 모양이 틀리거나 목록에 없는 방이면 버린다. 고른 방으로 가는 것은 화면이 하고(다시 읽지 않는다), 자동이면 갈 방을 여기서 고른다.</summary>
+    internal void Receive(string? source, string? json)
     {
-        var items = new List<RoomItem> { new(null, "자동 (승인 · 답 기다림 · 최근 방)") };
-        if (QuickNow is { } quick) items.Insert(0, new(quick, "빠른 질문"));
-        items.AddRange(_last.Select(r => new RoomItem(r.Id, Label(r))));
-        var selected = QuickNow ?? _choice.Pinned;
-        var key = string.Join("\n", items.Select(i => i.Id + "\t" + i.Label)) + "\n" + selected;
-        // 펼쳐 둔 동안은 다시 채우지 않는다 — 닫힌 뒤 다음 목록 갱신에 맞춘다
-        if (key != _itemsKey && !_rooms.DroppedDown)
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var from) || !NavigationPolicy.SameOrigin(from, _chatUrl) || MiniMessage.Parse(json) is not { } ask) return;
+        if (ask.OpenMain)
         {
-            _itemsKey = key;
-            _rooms.BeginUpdate();
-            _rooms.Items.Clear();
-            _rooms.Items.AddRange([.. items]);
-            _rooms.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Id == selected));
-            _rooms.EndUpdate();
+            OpenInMain?.Invoke(Current);
+            return;
+        }
+        if (ask.RoomId is null || _last.Any(r => r.Id == ask.RoomId))
+        {
+            _choice.Pin(ask.RoomId);
+            if (ask.RoomId is null && MiniRoom.Next(_last, null, null) is { } id && id != Current) ShowRoom(id);
+        }
+        TellPin();
+    }
+
+    /// <summary>지금 고정한 방을 화면에 알린다 (null = 자동).</summary>
+    private void TellPin()
+    {
+        try
+        {
+            View.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "pinned", roomId = _choice.Pinned }));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
+        {
+            // 화면 엔진이 끝났다 — 다시 읽으면 그때 알린다
         }
     }
 
@@ -160,14 +154,6 @@ public sealed class MiniForm : Form
         if (Current is not null && ActiveForm == this) return;
         if (_choice.Next(_last, Current, Visible) is not { } next) return;
         ShowRoom(next);
-        FillRooms(); // 빠른 질문에서 나왔으면 위 줄도
-    }
-
-    private static string Label(RoomState r)
-    {
-        var mark = r.IsQuestion ? "● 질문 · " : r.IsApproval ? "● 승인 · " : r.IsBusy ? "… " : "";
-        var title = r.Title.Length > 40 ? r.Title[..40] + "…" : r.Title;
-        return mark + (title.Length > 0 ? title : r.Id);
     }
 
     /// <param name="shot">입력칸에 붙일 찍은 그림 — 그 방에 올린 첨부의 이름.</param>
@@ -181,7 +167,7 @@ public sealed class MiniForm : Form
     }
 
     /// <summary>
-    /// 화면 테마 (5차 b, 물을 것 2): 테두리는 Windows 것 그대로 두고 제목 줄만 어둡게(DWM) + 위 줄(방 고르기 · 큰 창) 색. 큰 창이 부른다.
+    /// 화면 테마 (5차 b, 물을 것 2): 테두리는 Windows 것 그대로 두고 제목 줄만 어둡게(DWM). 큰 창이 부른다.
     /// </summary>
     public void ApplyTheme(FrameColors colors, bool dark)
     {
@@ -192,12 +178,6 @@ public sealed class MiniForm : Form
             WindowFrame.Refresh(Handle); // 떠 있는 동안 바꾸면 제목 줄이 다음 활성화까지 옛 색일 수 있다 — 틀을 다시 그리게
         }
         BackColor = View.DefaultBackgroundColor = colors.Page;
-        _top.BackColor = colors.Back;
-        _rooms.FlatStyle = _open.FlatStyle = FlatStyle.Flat;
-        _rooms.BackColor = colors.Hover;
-        _rooms.ForeColor = _open.ForeColor = colors.Text;
-        _open.BackColor = colors.Selected;
-        _open.FlatAppearance.BorderColor = colors.Selected;
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -224,11 +204,10 @@ public sealed class MiniForm : Form
         _quick.Add(id); // 방금 만든 것은 아직 목록에 없다
         _choice.Held = id;
         if (id != Current || shot is not null) ShowRoom(id, shot);
-        FillRooms();
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
-        View.Focus(); // 방 고르기 칸에 초점이 남아 있으면 바로 친 글이 그리로 간다
+        View.Focus(); // 바로 친 글이 화면의 입력칸으로 가게
     }
 
     /// <summary>
