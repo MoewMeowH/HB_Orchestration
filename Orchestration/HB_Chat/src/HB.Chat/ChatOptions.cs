@@ -235,6 +235,10 @@ public sealed class ChatOptions
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_unity_projects_not_bound__")]
     public WorkspaceStore? AppUnityProjects { get; set; }
 
+    /// <summary>코드를 고친 답 뒤의 컴파일 확인 설정 (데이터 폴더 unity-check.json). 켤 때 Program이 채운다 — 없으면 확인하지 않는다.</summary>
+    [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_unity_check_not_bound__")]
+    public UnityCheckStore? UnityCheck { get; set; }
+
     /// <summary>Unity CLI 실행 파일 (`unity mcp`를 띄운다). 비우면 %LOCALAPPDATA%\Unity\bin\unity.exe, 없으면 PATH의 unity.</summary>
     public string? UnityCliPath { get; set; }
 

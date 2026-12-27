@@ -233,6 +233,7 @@ public sealed partial class SettingsModel(
         "removed" => "작업 폴더를 목록에서 뺐어요 (폴더 · 파일은 그대로).",
         "renamed" => "방 이름을 바꿨어요.",
         "measure" => "실측 전용 표시를 바꿨어요 — 연결된 방은 다음 말부터 바뀐 안내를 받아요.",
+        "unity-check" => "Unity 컴파일 확인을 바꿨어요 — 다음 답부터 그렇게 해요.",
         "profile" => "프로필을 저장했어요.",
         "faces" => "지휘자 표정을 저장했어요.",
         "pack" => "스티커 팩을 바꿨어요.",
@@ -513,6 +514,14 @@ public sealed partial class SettingsModel(
     {
         Error = options.Value.AppUnityProjects is { } added ? added.SetMeasure(name, on) : "Unity 프로젝트 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "measure" });
+        return Page();
+    }
+
+    /// <summary>코드를 고친 답 뒤의 컴파일 확인 켜기 · 끄기 — 다음 답부터.</summary>
+    public IActionResult OnPostUnityCheck(bool on)
+    {
+        Error = options.Value.UnityCheck is { } check ? check.Set(on) : "Unity 확인 설정 저장소가 준비되지 않았어요.";
+        if (Error is null) return RedirectToPage(new { done = "unity-check" });
         return Page();
     }
 

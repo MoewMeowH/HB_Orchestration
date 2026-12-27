@@ -52,16 +52,19 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
 /// <summary>
 /// 대화 한 쪽. Trailing은 마지막 말보다 늦은 것 (앞 말 받기에는 없다). Reset이면 붙이지 말고 통째로 바꾼다.
 /// Session은 기록의 세션 ID — 바뀌었으면 줄 번호가 이어지지 않는다.
-/// UndoLine은 마지막 내 말의 줄 — 그 뒤의 답을 되돌릴 수 있다 (되돌릴 수 없는 방이면 null). Undone은 되살릴 수 있는 되돌리기. Cut은 도중에 끊긴 답.
+/// UndoLine은 마지막 내 말의 줄 — 그 뒤의 답을 되돌릴 수 있다 (되돌릴 수 없는 방이면 null). Undone은 되살릴 수 있는 되돌리기. Cut은 도중에 끊긴 답. Unity는 컴파일 확인 결과.
 /// </summary>
 public sealed record MessagesJson(IReadOnlyList<MessageJson> Items, IReadOnlyList<MessageJson> Trailing, int LastLine, bool HasMore, bool Reset,
-    string Session, int? UndoLine, UndoneJson? Undone, CutJson? Cut);
+    string Session, int? UndoLine, UndoneJson? Undone, CutJson? Cut, UnityJson? Unity);
 
 /// <summary>대화 끝의 "되돌렸어요" 줄. Id는 되살리기를 부를 때 그대로 돌려준다.</summary>
 public sealed record UndoneJson(string Id, string Text);
 
 /// <summary>대화 끝의 "끊겼어요" 줄 (<see cref="RoomCut"/>). Id는 단추를 누를 때 그대로 돌려준다. ResetsAt은 한도가 풀리는 때, ReserveAt은 저절로 이을 때.</summary>
 public sealed record CutJson(string Id, string Text, DateTimeOffset? ResetsAt, DateTimeOffset? ReserveAt, string? Note);
+
+/// <summary>대화 끝의 Unity 컴파일 확인 줄 (<see cref="UnityLine"/>). Id는 단추를 누를 때 그대로 돌려준다. Errors는 앞쪽 일부, Total은 모두 센 수.</summary>
+public sealed record UnityJson(string Id, string Text, IReadOnlyList<string> Errors, int Total, bool CanFix, bool CanRecheck);
 
 /// <summary>턴 도중 도착한 외부 실행 말풍선.</summary>
 public sealed record RunsJson(IReadOnlyList<MessageJson> Items);
@@ -102,10 +105,13 @@ public sealed partial class RoomModel
             Add(Message(e, inBubble, profiles));
         }
         var trailing = before is null || page.Reset ? Placed(null, profiles).ToList() : [];
-        return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset, Room.SessionId, UndoLine, UndoneLine, CutLine));
+        return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset, Room.SessionId, UndoLine, UndoneLine, CutLine, UnityLine));
     }
 
     private CutJson? CutLine => Room is not { DeletedAt: null, Cut: { } cut } ? null : new(cut.Id, RoomHub.CutText(cut), cut.ResetsAt, cut.ReserveAt, cut.Note);
+
+    private UnityJson? UnityLine => Room.DeletedAt is not null || hub.UnityLineOf(Room) is not { Result: var r } line ? null
+        : new(line.Id, RoomHub.UnityText(line), r.Errors, r.Total, RoomHub.CanFixUnity(line), r.State is not (UnityState.Checking or UnityState.Clean));
 
     /// <summary>답하는 중인 글을 그려 준다 (저장하지 않음). open: 글이 더 이어질 때.</summary>
     public IActionResult OnPostLiveHtml(string id, string? text, bool open)

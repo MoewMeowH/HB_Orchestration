@@ -180,6 +180,7 @@ switch ($mode) {
             ('{"type":"queue-operation","operation":"dequeue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"x":1}'),
             ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
         foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
+            if ($pair -eq 'sleep') { Start-Sleep -Seconds 60; continue } # the turn is stopped after an edit
             $name, $text = $pair -split '=', 2
             if ($name -like 'todo:*') {
                 New-Item -ItemType Directory -Force (Join-Path $TasksRoot $Sid) | Out-Null

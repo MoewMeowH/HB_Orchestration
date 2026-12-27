@@ -48,6 +48,7 @@ public sealed partial class RoomHub
             live.TurnFiles.Clear();
             live.TurnCommands = 0;
         }
+        NoteUnity(room, live, files.Select(f => f.Path));
         var now = Steps.Files(options.Value.TasksRoot, room.SessionId);
         var todo = live.TurnTodo is { } was && now is not null
             && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
@@ -429,6 +430,8 @@ public sealed partial class RoomHub
         {
             live.Steps = steps;
             live.LastEnd = null;
+            ClearUnity(live);
+            live.UnityDirty = false;
             Broadcast(live, new LiveEvent("steps") { Steps = steps });
             Broadcast(live, new LiveEvent("status") { Status = status });
             Broadcast(live, new LiveEvent("reload"));

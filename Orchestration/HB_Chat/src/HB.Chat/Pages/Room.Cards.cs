@@ -112,6 +112,13 @@ public sealed partial class RoomModel
     /// <summary>끊긴 답 줄을 닫는다.</summary>
     public IActionResult OnPostDismissCut(string id, string? cut) => OnCut(id, cut, hub.DismissCut);
 
+    /// <summary>Unity 컴파일 오류를 고쳐 달라고 지휘자에게 보낸다. line은 화면이 본 줄의 ID.</summary>
+    public IActionResult OnPostUnityFix(string id, string? line) => OnCut(id, line, hub.FixUnity);
+
+    public IActionResult OnPostUnityRecheck(string id, string? line) => OnCut(id, line, hub.RecheckUnity);
+
+    public IActionResult OnPostUnityDismiss(string id, string? line) => OnCut(id, line, hub.DismissUnity);
+
     private IActionResult OnCut(string id, string? cut, Func<string, string, string?> act)
     {
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(cut)) return NotFound();
