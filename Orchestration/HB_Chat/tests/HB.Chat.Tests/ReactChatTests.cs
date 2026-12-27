@@ -333,6 +333,36 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>첫 말이 느린 망에 걸려 있어도 다음 말이 앞지르지 않는다. 첫 말이 가지 못하면 다음 말은 그대로 간다.</summary>
+    [ReactTheory]
+    [InlineData(true, "q", "say 2", "say 1")]
+    [InlineData(false, "q", "say 1")]
+    public async Task Send_KeepsOrder_WhenTheFirstIsSlow(bool arrives, params string[] want)
+    {
+        var room = app.Room("차례 " + arrives, ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await page.EvalAsync($$"""
+            (() => {
+              const real = window.fetch;
+              let held = false;
+              window.fetch = async (url, init) => {
+                if (held || !String(url).includes("handler=Send")) return real(url, init);
+                held = true;
+                await new Promise(r => setTimeout(r, 600));
+                if (!{{(arrives ? "true" : "false")}}) throw new TypeError("끊김");
+                return real(url, init);
+              };
+            })()
+            """);
+        await SendAsync(page, "say 2");
+        await SendAsync(page, "say 1");
+        await page.WaitForAsync(Count(".history .msg.user", want.Length), "보낸 말", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(want, await TextsAsync(page, ".msg.user .body"));
+        Assert.Equal(arrives ? "" : "say 2", await page.EvalAsync<string>("document.querySelector('#text').value")); // 가지 못한 말은 입력칸으로 돌아온다
+        page.AssertNoErrors();
+    }
+
     /// <summary>폰 키보드에는 Shift+Enter가 없다 — Enter는 줄을 바꾸고 보내기는 단추로.</summary>
     [ReactFact]
     public async Task Enter_OnTouchScreen_BreaksLine_ButtonSends()

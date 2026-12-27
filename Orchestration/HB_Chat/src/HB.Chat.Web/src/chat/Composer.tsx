@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ChatJson, QueuedMessage, StepItem } from "../api-types";
-import { errorText, post } from "../shared/api";
+import { errorText, post, type Fields } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { mini } from "../shared/nav";
@@ -23,6 +23,15 @@ export interface ComposerHandle {
 interface Props {
   ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
   askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void; onAttached: () => void;
+}
+
+/** 방마다 마지막으로 보낸 요청. 요청이 겹치면 나중 말이 먼저 닿기도 해서, 앞 요청이 끝난 뒤(실패했어도) 다음을 보낸다. */
+const lastSent = new Map<string, Promise<unknown>>();
+function postInOrder(room: string, handler: string, fields: Fields) {
+  const go = () => post(room, handler, fields);
+  const sent = (lastSent.get(room) ?? Promise.resolve()).then(go, go);
+  lastSent.set(room, sent);
+  return sent;
 }
 
 export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached }: Props) {
@@ -87,13 +96,13 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     // 응답을 기다리는 사이 이어 쓴 글이 앞 글에 붙거나 같은 말이 두 번 가지 않게 먼저 비우고, 실패하면 되돌린다
     change(() => ({ text: "", quote: null, attached: [], request: null }));
     try {
-      if (bang) await post(room, "Shell", { command: bang.trim() });
+      if (bang) await postInOrder(room, "Shell", { command: bang.trim() });
       else if (slash && /^(clear|reset|new)$/.test(slash[1]!)) {
-        const { id } = (await (await post(room, "NewSession", {})).json()) as { id: string };
+        const { id } = (await (await postInOrder(room, "NewSession", {})).json()) as { id: string };
         if (alive.current) onPick(id); // 그 사이 다른 방으로 옮겼으면 그 이동을 덮지 않는다
         return;
       } else if (slash) {
-        await post(room, "SlashSetting", { name: slash[1]!, value: slash[2]!.trim() });
+        await postInOrder(room, "SlashSetting", { name: slash[1]!, value: slash[2]!.trim() });
         onSettings();
         return;
       } else {
@@ -101,8 +110,8 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         const files = d.attached.map((a) => `[첨부] ${a.path}`).join("\n");
         const full = files ? (said.trim() ? `${said.trimEnd()}\n\n${files}` : files) : said;
         rememberSent(room, full, d);
-        if (d.request) await post(room, "ModeRequest", { text: full, ...d.request.fields, ...(interrupt ? { interrupt: "true" } : {}) });
-        else await post(room, interrupt ? "Interrupt" : "Send", { text: full });
+        if (d.request) await postInOrder(room, "ModeRequest", { text: full, ...d.request.fields, ...(interrupt ? { interrupt: "true" } : {}) });
+        else await postInOrder(room, interrupt ? "Interrupt" : "Send", { text: full });
       }
       onSent();
     } catch (e) {
