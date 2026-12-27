@@ -33,8 +33,8 @@
 
 ## 서브에이전트 (Claude Code)
 
-외부 에이전트를 대신하지 않는다 (교차 리뷰의 가치는 다른 회사 모델의 시선). 사용자가 `/self-review`를 고른 경우만 교차 리뷰(`review_main`) 없이 끝낸다.
-* 검토형(self · perf · security · direction)은 기본이 Codex 리뷰(`sub_main` — Codex CLI 구독, 한도 소진이면 대체 없이 실패). 서브에이전트는 `/self-review sub …`로 고르거나 `[실패] Quota` 때 대신 쓴다. `/cross-review`에서는 외부 리뷰의 sol도 Codex라 지휘자 쪽 리뷰어는 서브에이전트로 한다.
+외부 에이전트를 대신하지 않는다 (교차 리뷰의 가치는 다른 회사 모델의 시선).
+* 검토형(self · perf · security · direction)은 기본이 Codex 리뷰(`sub_main`)다. 서브에이전트는 `/self-review sub …` · `[실패] Quota` · `/cross-review`에서 쓴다.
 * **서브에이전트를 부르기 전에 `.claude/commands/subagent-rules.md`를 읽는다** — 정의 · `subagent_in/` 입력 준비 · 실수 목록 · 결과 형식 검사.
 * 서브에이전트 결과를 판정·승인으로 쓰지 않는다.
 * 단순 · 순차 · 한 파일 작업은 직접 한다. 서브에이전트는 병렬로 돌릴 수 있거나 맥락을 떼어 둬야 할 때만 부른다.

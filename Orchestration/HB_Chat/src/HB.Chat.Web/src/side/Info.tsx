@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { OptionJson, RoomInfoJson } from "../api-types";
 import { errorText, HttpError, post } from "../shared/api";
-import { longTime, shortTime, tokens } from "../shared/format";
+import { fileSize, longTime, shortTime, tokens } from "../shared/format";
 import type { useRoomJson } from "../shared/useRoomJson";
 import { LevelHelp } from "../shared/rules";
 import type { AskRest } from "./live";
@@ -127,6 +127,14 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
           <Fact name="비용" title="이 방 누적 예상 비용 (claude 추정)">{info.costUsd == null ? "—" : `≈$${info.costUsd.toFixed(3)}`}</Fact>
         </>
       )}
+      <Fact name="늘 실리는 글" title="대화를 시작할 때마다 실리는 지침 파일과 방 규칙의 크기 (어림)">
+        <details>
+          <summary>{info.rules.tokens != null && `약 ${tokens(info.rules.tokens)} 토큰 · `}{fileSize(info.rules.bytes)}</summary>
+          <ul className="rule-sizes">
+            {info.rules.files.map((f) => <li key={f.name}><span>{f.name}{f.note && <span className="muted"> — {f.note}</span>}</span><span>{fileSize(f.bytes)}</span></li>)}
+          </ul>
+        </details>
+      </Fact>
       <Fact name="만든 때">{longTime(info.createdAt)}</Fact>
       <Fact name="마지막 실행">{info.lastRunAt ? longTime(info.lastRunAt) : "—"}</Fact>
       {info.packs.length > 0 && (
