@@ -150,6 +150,9 @@ public sealed class RoomContextTests : IDisposable
     [InlineData("login password: hunter2", "hunter2")]
     [InlineData("send sk-proj-A1b2C3d4E5f6G7h8I9j0K1l2M3n4", "A1b2C3d4E5f6G7h8")]
     [InlineData("use Bearer abc123def", "abc123def")]
+    [InlineData("curl with Authorization: Bearer abc123def", "abc123def")]
+    [InlineData("set password=\"my pass1\" now", "pass1")]
+    [InlineData("password is hunter2", "hunter2")]
     public void Secrets_in_a_description_are_hidden(string description, string secret)
     {
         Write(User("hi"), Answer("m1", 100, Call("t1", "Bash", new { command = "x", description })), Answer("m2", 9000, Say("y")));
@@ -161,6 +164,12 @@ public sealed class RoomContextTests : IDisposable
     [InlineData("KEY=zzz \"C:/bin/curl.exe\" -H secretvalue", "명령: curl.exe")]
     [InlineData("# note\ncd /c/w && X=1\ngit log | head", "명령: git")]
     [InlineData("cd /c/w", "명령: 이름 없음")]
+    [InlineData("TOKEN=\"abc def\" curl x", "명령: curl")]
+    [InlineData("export PW='abc|hunter2'", "명령: 이름 없음")]
+    [InlineData("export PW='abc|hunter2' && git log", "명령: git")]
+    [InlineData("$env:PW=\"a;b\"; dotnet test", "명령: dotnet")]
+    [InlineData("export PW='abc|hunter2", "명령: 이름 없음")] // 짝이 없는 따옴표
+    [InlineData("\"C:/Program Files/x/run.exe\" a", "명령: run.exe")]
     public void A_command_without_a_description_shows_only_the_program(string command, string name)
     {
         Write(User("hi"), Answer("m1", 100, Call("t1", "Bash", new { command })), Answer("m2", 9000, Say("y")));
@@ -235,6 +244,17 @@ public sealed class RoomContextTests : IDisposable
     }
 
     [Fact]
+    public void The_system_prompt_is_found_before_the_compact_even_when_the_last_shape_is_unusable()
+    {
+        Write(Shape("system prompt", "Read"), Line(new { type = "api-request-shape", isSidechain = true, shape = new { } }), "{\"type\":\"api-request-shape\", broken\n",
+            User("old"), Compact(), User("new"));
+        Assert.Contains("내장 도구 정의", Names(Read(), ContextKind.System));
+
+        Write(Line(new { type = "attachment", attachment = new { type = "prompt_snapshot", systemPrompt = new[] { "old style prompt" } } }), User("old"), Compact(), User("new"));
+        Assert.Contains("시스템 프롬프트", Names(Read(), ContextKind.System));
+    }
+
+    [Fact]
     public void An_empty_file_has_nothing_to_show()
     {
         Write("");
@@ -304,6 +324,8 @@ public sealed class RoomContextTests : IDisposable
     {
         var service = Service();
         File.Delete(Path.Combine(_dir, "rooms.json"));
+        Assert.Empty(service.Active());
+        File.WriteAllText(Path.Combine(_dir, "rooms.json"), "[1]"); // 모양이 다른 파일
         Assert.Empty(service.Active());
     }
 }

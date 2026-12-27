@@ -73,7 +73,10 @@ public sealed partial class ContextLedger
     private long? _total;
     private string? _model;
 
+    /// <summary>시스템 프롬프트 · 도구 정의를 이미 받았나.</summary>
     public bool HasShape => _shape.Count > 0;
+
+    public bool HasSnapshot => _snapshot.Count > 0;
 
     public void Add(JsonElement line)
     {
@@ -95,7 +98,7 @@ public sealed partial class ContextLedger
         var keep = new HashSet<string>(StringComparer.Ordinal);
         if (Prop(Prop(Prop(line, "compactMetadata"), "preservedMessages"), "allUuids") is { ValueKind: JsonValueKind.Array } uuids)
             foreach (var u in uuids.EnumerateArray())
-                if (u.ValueKind == JsonValueKind.String) keep.Add(u.GetString()!);
+                if (u.ValueKind == JsonValueKind.String) keep.Add(Text(u));
         _entries.RemoveAll(e => e.Uuid is null || !keep.Contains(e.Uuid));
         _counted = _entries.Count;
         _total = null;
@@ -321,12 +324,28 @@ public sealed partial class ContextLedger
     /// <summary>설명이 없는 명령은 프로그램 이름만 보인다 — 인자에는 비밀 값이 들어 있을 수 있다.</summary>
     private static string Program(string? command)
     {
-        // 폴더 옮기기 · 변수 넣기 · 주석은 건너뛰고 처음 도는 프로그램
-        var first = (command ?? "").Split(["&&", "||", ";", "|", "\n"], StringSplitOptions.RemoveEmptyEntries)
-            .Select(part => part.Split([' ', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => !w.Contains('=')))
-            .FirstOrDefault(w => w is not (null or "cd" or "Set-Location" or "export" or "set") && w[0] != '#');
-        var name = (first ?? "").Trim('"', '\'', '(', ')', '&').Replace('\\', '/').Split('/')[^1];
-        return name.Length > 0 ? Clean(name) : "이름 없음";
+        const string none = "이름 없음";
+        var text = command ?? "";
+        if (text.Length > 4000) text = text[..4000];
+        // 변수 넣기는 따옴표로 묶은 값까지 지우고, 따옴표 안의 글은 끊는 글자로 나뉘지 않게 한 낱말로 만든다
+        text = Assignment().Replace(text, " ");
+        text = Quoted().Replace(text, m => m.Value.AsSpan(1, m.Length - 2).IndexOfAny(";|&\n") >= 0 ? "_" : m.Value[1..^1].Replace(' ', '_'));
+        foreach (var part in text.Split(["&&", "||", ";", "|", "\n"], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var word = part.Split([' ', '\t', '\r', '&', '('], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (word is null || word[0] == '#') continue;
+            if (part.Contains('"') || part.Contains('\''))
+            {
+                // 짝이 안 맞는 따옴표 — 그 뒤는 값의 조각일 수 있다. 이 조각의 첫 낱말까지만 믿는다
+                if (word.Contains('"') || word.Contains('\'') || Skipped(word)) return none;
+            }
+            if (Skipped(word)) continue;
+            var name = word.Replace('\\', '/').Split('/')[^1];
+            return ProgramName().IsMatch(name) ? Clean(name) : none;
+        }
+        return none;
+
+        static bool Skipped(string word) => word is "cd" or "Set-Location" or "export" or "set";
     }
 
     private static string ShortPath(string path, string? cwd)
@@ -338,7 +357,7 @@ public sealed partial class ContextLedger
         // 끝 세 마디면 어느 파일인지 안다. 이름이 길면 앞을 줄인다
         p = parts.Length > 3 ? "…/" + string.Join('/', parts[^3..]) : p;
         // 파일 이름은 길고 숫자가 섞여도 키가 아니다 — 긴 덩어리 가리기는 하지 않는다
-        p = Secret().Replace(Spaces().Replace(p, " "), "$1…");
+        p = Secret().Replace(Spaces().Replace(p, " "), "${k}…");
         return p.Length > NameLength ? "…" + p[^(NameLength - 1)..] : p;
     }
 
@@ -346,13 +365,18 @@ public sealed partial class ContextLedger
     private static string Clean(string text)
     {
         var one = Spaces().Replace(text.Length > 400 ? text[..400] : text, " ").Trim();
-        one = Secret().Replace(one, "$1…");
+        one = Secret().Replace(one, "${k}…");
         one = LongToken().Replace(one, "…");
         return one.Length > NameLength ? one[..(NameLength - 1)] + "…" : one;
     }
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
-    [GeneratedRegex(@"((?:key|token|secret|passw(?:or)?d|pwd|bearer|authorization|비밀번호|암호)[""']?\s*(?:[=:]\s*|\s+(?=\S*\d)))\S+", RegexOptions.IgnoreCase)] private static partial Regex Secret();
+    [GeneratedRegex(@"[$\w:]+=(?:""[^""]*""|'[^']*'|\S*)")] private static partial Regex Assignment();
+    [GeneratedRegex(@"""[^""]*""|'[^']*'")] private static partial Regex Quoted();
+    [GeneratedRegex(@"^[\w.\-]+$")] private static partial Regex ProgramName();
+    /// <summary>이름 뒤의 값 (`=` · `:` · is 뒤는 무엇이든 — 인증 방식 이름과 따옴표로 묶은 값까지, 그냥 띄어 쓴 것은 숫자가 든 낱말만).</summary>
+    [GeneratedRegex(@"(?<k>(?:key|token|secret|passw(?:or)?d|pwd|authorization|비밀번호|암호)[""']?\s*(?:[=:]|\bis\b)\s*)(?:(?:bearer|basic|token)\s+)?(?:""[^""]*""?|'[^']*'?|\S+)|(?<k>(?:key|token|secret|passw(?:or)?d|pwd|bearer|basic|비밀번호|암호)\s+)(?=\S*\d)\S+", RegexOptions.IgnoreCase)]
+    private static partial Regex Secret();
     /// <summary>글자와 숫자가 섞인 긴 덩어리 (API 키 모양). 경로의 / · . 은 끊는 자리라 보통 파일 이름은 걸리지 않는다.</summary>
     [GeneratedRegex(@"(?=[A-Za-z_\-+=]*\d)(?=[\d_\-+=]*[A-Za-z])[A-Za-z0-9_\-+=]{28,}")] private static partial Regex LongToken();
 

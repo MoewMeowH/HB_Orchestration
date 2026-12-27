@@ -156,11 +156,13 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
 
     private void TryLoad()
     {
+        List<string> invalid = []; // "[모드] 까닭" — 실행하면 거절될 모드
         try
         {
             Snapshot = service.Load();
-            if (Errors.Count == 0)
-                Warnings = ModesConfigService.Validate(Snapshot.Root.ToJsonString(), Snapshot.Agents).Warnings;
+            var check = ModesConfigService.Validate(Snapshot.Root.ToJsonString(), Snapshot.Agents);
+            invalid = check.Errors;
+            if (Errors.Count == 0) Warnings = check.Warnings;
         }
         catch (Exception ex) when (ex is ModesConfigException or IOException or UnauthorizedAccessException)
         {
@@ -193,7 +195,7 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
             .GroupBy(c => c.Mode!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Select(c => c.RunId).Distinct().Count(), StringComparer.OrdinalIgnoreCase);
         FlowCards = [.. Snapshot.Typed.Modes.Select(m => new FlowCard(m.Key, m.Value.Description, runs.GetValueOrDefault(m.Key),
-            StagesOf(m.Value), m.Value.Flow == ModeFlow.Debate, ModeGraph.Resolve(m.Value).Error))];
+            StagesOf(m.Value), m.Value.Flow == ModeFlow.Debate, invalid.FirstOrDefault(e => e.StartsWith($"[{m.Key}] ", StringComparison.Ordinal))?[(m.Key.Length + 3)..]))];
         EditorJson = ModeEditorData.Build(Snapshot, calls, now, HasModesSource, Mode, Draft);
     }
 
@@ -225,7 +227,7 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
                 var stages = new SortedDictionary<int, List<StepDefinition>>();
                 foreach (var step in steps)
                 {
-                    var at = (step.From ?? []).Select(f => level.TryGetValue(f, out var l) ? l + 1 : 0).DefaultIfEmpty(0).Max();
+                    var at = (step.From ?? []).Select(f => f is not null && level.TryGetValue(f, out var l) ? l + 1 : 0).DefaultIfEmpty(0).Max();
                     if (step.Id is { Length: > 0 } id) level[id] = at;
                     if (!stages.TryGetValue(at, out var list)) stages[at] = list = [];
                     list.Add(step);

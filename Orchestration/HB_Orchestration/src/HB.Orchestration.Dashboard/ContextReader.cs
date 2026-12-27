@@ -16,6 +16,8 @@ public sealed class ContextReader(string path)
     private static readonly byte[] Boundary = "\"subtype\":\"compact_boundary\""u8.ToArray();
     private static readonly byte[] ShapeLine = "\"type\":\"api-request-shape\""u8.ToArray();
 
+    private static readonly byte[] SnapshotLine = "\"type\":\"prompt_snapshot\""u8.ToArray();
+
     /// <summary>세는 줄에만 있는 글. 나머지(요청 사본 · 부기)는 풀지 않고 넘긴다.</summary>
     private static readonly byte[][] Wanted = ["\"type\":\"user\""u8.ToArray(), "\"type\":\"assistant\""u8.ToArray(), "\"type\":\"attachment\""u8.ToArray(), Boundary, ShapeLine];
 
@@ -35,13 +37,17 @@ public sealed class ContextReader(string path)
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
             var length = file.Length;
             if (length == _offset) return _usage;
-            if (_offset < 0 || length < _offset)
+            var from = _offset;
+            _offset = -1; // 읽다가 실패하면 장부에 일부만 들어가 있다 — 다음에 처음부터 다시 한다
+            if (from < 0 || length < from)
             {
                 _ledger = new ContextLedger();
-                _offset = Start(file, length);
+                from = Start(file, length);
             }
-            _offset = Forward(file, _offset, length);
-            return _usage = _ledger.Build();
+            from = Forward(file, from, length);
+            _usage = _ledger.Build();
+            _offset = from;
+            return _usage;
         }
     }
 
@@ -68,8 +74,9 @@ public sealed class ContextReader(string path)
             break;
         }
         // 시스템 프롬프트 · 도구 정의는 바뀔 때만 적힌다 — 시작 자리보다 앞에 있으면 마지막 것을 먼저 넣는다
-        if (start > 0 && FindLast(file, ShapeLine, start, floor) is >= 0 and var shapeAt)
-            Take(ReadLine(file, LineStart(file, shapeAt), length));
+        for (var at = start; !_ledger.HasShape && (at = FindLast(file, ShapeLine, at, floor)) >= 0;) Take(ReadLine(file, LineStart(file, at), length));
+        if (!_ledger.HasShape) // 옛 기록은 시스템 프롬프트만 따로 적었다
+            for (var at = start; !_ledger.HasSnapshot && (at = FindLast(file, SnapshotLine, at, floor)) >= 0;) Take(ReadLine(file, LineStart(file, at), length));
         return start;
     }
 

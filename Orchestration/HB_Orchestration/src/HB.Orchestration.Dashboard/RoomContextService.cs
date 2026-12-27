@@ -40,7 +40,7 @@ public sealed class RoomContextService(IOptions<DashboardOptions> options, ChatA
     public IReadOnlyList<RoomContext> Active()
     {
         var since = DateTimeOffset.Now - ActiveWindow;
-        var list = rooms.All.Where(r => !r.Deleted && (r.Running || r.LastRunAt >= since))
+        var list = Rooms().Where(r => !r.Deleted && (r.Running || r.LastRunAt >= since))
             .OrderByDescending(r => r.At).Take(MaxRooms).ToArray();
         var result = new RoomContext[list.Length];
         Parallel.For(0, list.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => result[i] = Of(list[i]));
@@ -48,7 +48,18 @@ public sealed class RoomContextService(IOptions<DashboardOptions> options, ChatA
     }
 
     /// <summary>방 목록에 있는 방만 연다. 없으면 null.</summary>
-    public RoomContext? Find(string roomId) => rooms.All.FirstOrDefault(r => !r.Deleted && r.RoomId == roomId) is { } room ? Of(room) : null;
+    public RoomContext? Find(string roomId) => Rooms().FirstOrDefault(r => !r.Deleted && r.RoomId == roomId) is { } room ? Of(room) : null;
+
+    /// <summary>방 목록은 다른 앱이 쓰는 파일이다. 모양이 깨져도 이 구성만 비고 화면은 뜬다.</summary>
+    private IReadOnlyList<ChatAppRoomState> Rooms()
+    {
+        try { return rooms.All; }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "컨텍스트 구성: 방 목록을 읽지 못함");
+            return [];
+        }
+    }
 
     private RoomContext Of(ChatAppRoomState room)
     {
@@ -60,7 +71,7 @@ public sealed class RoomContextService(IOptions<DashboardOptions> options, ChatA
             var usage = _readers.GetOrAdd(path, p => new ContextReader(p)).Read();
             return new(room, usage, limit, usage is null ? "아직 주고받은 말이 없어요." : null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) // 방 하나가 실패해도 이 카드만 못 본다 — 실행 기록 · 세션 화면이 함께 그린다
         {
             logger.LogWarning(ex, "컨텍스트 구성: 세션 기록을 읽지 못함 ({Room})", room.RoomId);
             return new(room, null, limit, "세션 기록을 읽지 못했어요.");

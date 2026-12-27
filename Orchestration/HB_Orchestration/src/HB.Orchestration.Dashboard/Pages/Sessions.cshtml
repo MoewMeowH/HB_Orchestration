@@ -5,7 +5,7 @@
     ViewData["Title"] = "HB Orchestration · 세션";
     ViewData["Live"] = true;
     var list = Model.List;
-    var contexts = Contexts.Active().Where(c => c.Usage is not null).ToDictionary(c => c.Room.SessionId, StringComparer.OrdinalIgnoreCase);
+    var contexts = Contexts.Active().Where(c => c.Usage is not null).DistinctBy(c => c.Room.SessionId, StringComparer.OrdinalIgnoreCase).ToDictionary(c => c.Room.SessionId, StringComparer.OrdinalIgnoreCase);
     var oldBuilds = Model.Servers.Count(x => x.OldBuild);
 }
 

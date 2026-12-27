@@ -43,18 +43,24 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     public string PageUrl(int page) => Url(page: page);
 
     /// <summary>필터를 유지한 채 준 것만 바꾼 주소 (쪽은 처음으로).</summary>
-    public string Url(int? days = null, int page = 1, bool? fail = null, bool? table = null)
+    public string Url(int? days = null, int page = 1, bool? fail = null, bool? table = null, string? run = null)
     {
         var query = new List<string> { $"Days={days ?? Days}", $"P={page}" };
         void Add(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) query.Add($"{key}={Uri.EscapeDataString(value)}"); }
         Add(nameof(Tool), Tool);
         Add(nameof(Provider), Provider);
-        Add(nameof(Run), Run);
+        Add(nameof(Run), run ?? Run);
         Add(nameof(Q), Q);
         if (fail ?? Fail) query.Add("Fail=true");
         if (table ?? IsTable) query.Add("View=table");
         return "?" + string.Join('&', query);
     }
+
+    /// <summary>한 실행만 보는 주소 (다른 조건은 지우고 보기만 남긴다).</summary>
+    public string RunUrl(string run) => $"?Run={Uri.EscapeDataString(run)}&Days=0{(IsTable ? "&View=table" : "")}";
+
+    /// <summary>기간과 보기만 남긴 주소.</summary>
+    public string ClearUrl => $"?Days={Days}{(IsTable ? "&View=table" : "")}";
     public List<string> ToolNames { get; private set; } = [];
     public List<string> ProviderNames { get; private set; } = [];
     public List<(DateOnly Day, long Tokens, int Count)> Daily { get; private set; } = [];

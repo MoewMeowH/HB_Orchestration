@@ -68,6 +68,9 @@ public sealed class DashboardLookTests : IDisposable
         Assert.Equal("?Days=7&P=2&Fail=true&View=table", m.PageUrl(2));
         Assert.Equal("?Days=30&P=1&View=table", m.Url(days: 30, fail: false));
         Assert.Equal("?Days=7&P=1&Fail=true", m.Url(table: false));
+        Assert.Equal(("?Run=r%261&Days=0&View=table", "?Days=7&View=table"), (m.RunUrl("r&1"), m.ClearUrl));
+        m.Run = "r1";
+        Assert.Equal("?Days=7&P=1&Fail=true&View=table", m.Url(run: ""));
     }
 
     [Fact]
@@ -110,6 +113,7 @@ public sealed class DashboardLookTests : IDisposable
         Assert.Equal("a+b", Shape(ModeFlow.Concurrent, Step("a"), Step("b")));
         Assert.Equal("a+b > c", Shape(ModeFlow.Debate, Step("a"), Step("b"), Step("c")));
         Assert.Equal("a+b > c > d", Shape(ModeFlow.Graph, Step("a"), Step("b", "input"), Step("c", "a", "b"), Step("d", "input", "C")));
+        Assert.Equal("a+b", Shape(ModeFlow.Graph, Step("a"), Step("b", [null!]))); // 손으로 고친 파일의 null
     }
 
     [Fact]

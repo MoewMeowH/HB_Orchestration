@@ -23,10 +23,12 @@
   const drawerBody = document.getElementById('drawer-body');
   const drawerTitle = document.getElementById('drawer-title');
   const drawerFull = document.getElementById('drawer-full');
-  let opened = null; // 지금 서랍에 있는 링크의 data-drawer
+  let opened = null; // 지금 서랍에 있는 링크의 열쇠
   let request = 0;
 
-  const linkOf = (url) => [...document.querySelectorAll('a[data-drawer]')].find((a) => a.dataset.drawer === url);
+  // 여러 줄이 같은 조각을 열 수 있으면 (한 실행의 판정 여럿) 줄마다 data-drawer-key를 둔다
+  const keyOf = (a) => a.dataset.drawerKey || a.dataset.drawer;
+  const linkOf = (key) => [...document.querySelectorAll('a[data-drawer]')].find((a) => keyOf(a) === key);
 
   function markSelected() {
     for (const el of document.querySelectorAll('.sel')) el.classList.remove('sel');
@@ -46,7 +48,7 @@
       return;
     }
     if (mine !== request) return; // 그 사이 다른 줄을 눌렀다
-    opened = url;
+    opened = keyOf(link);
     drawerBody.innerHTML = html;
     drawerBody.scrollTop = 0;
     drawerTitle.textContent = link.dataset.drawerTitle || '상세';
@@ -54,13 +56,14 @@
     drawer.hidden = false;
     document.body.classList.add('with-drawer');
     markSelected();
-    drawerTitle.focus({ preventScroll: true });
+    // 받는 사이 글자를 넣기 시작했으면 초점을 빼앗지 않는다
+    if (!document.activeElement?.matches('input, select, textarea')) drawerTitle.focus({ preventScroll: true });
   }
 
   function closeDrawer() {
+    request++; // 아직 받는 중인 것도 그만둔다
     if (drawer.hidden) return;
     const back = opened && linkOf(opened);
-    request++;
     opened = null;
     drawer.hidden = true;
     drawerBody.replaceChildren();
@@ -86,6 +89,9 @@
       all.textContent = open ? '모두 접기' : '모두 펼치기';
       return;
     }
+    // 줄 안의 도움말(title) 자리는 줄 링크 위에 있다 — 거기를 눌러도 줄이 열린다
+    const row = e.target.closest('.feed > li');
+    if (row && !e.target.closest('a, button, summary') && getSelection().isCollapsed) { row.querySelector('a.t')?.click(); return; }
     // 경로 정보: 바깥을 누르면 닫는다
     for (const d of document.querySelectorAll('details.paths[open]')) if (!d.contains(e.target)) d.open = false;
   });
@@ -146,31 +152,40 @@
       return (a && root.contains(a) && a.matches('input, select, textarea'))
         || [...root.querySelectorAll('input[type=search]')].some((i) => i.value !== i.defaultValue); // 넣고 아직 찾지 않은 글자
     };
-    const focusKey = (el) => el.dataset.drawer || el.getAttribute('href') || el.id || (el.matches('summary') ? 'keep:' + el.parentElement.dataset.keep : null);
+    const focusKey = (el) => el.dataset.drawerKey || el.dataset.drawer || el.getAttribute('href') || el.id
+      || (el.matches('summary') && (el.parentElement.dataset.keep || el.parentElement.dataset.key)) || null;
+    const sameKey = (root, key) => [...root.querySelectorAll('a, button, summary')].filter((el) => focusKey(el) === key);
+    const selecting = (root) => { const s = getSelection(); return !s.isCollapsed && root.contains(s.anchorNode); }; // 복사하려고 고르는 중
 
     async function refresh() {
       const live = document.getElementById('live');
-      if (!on || busy || document.hidden || !live || typing(live)) return;
+      if (!on || busy || document.hidden || !live) return;
+      if (typing(live)) { chip.textContent = '실시간 멈춤 · 입력 중'; return; }
+      show();
+      if (selecting(live)) return;
       busy = true;
       try {
         const res = await fetch(location.href, { headers: { Accept: 'text/html' } });
         if (!res.ok) return;
         const page = new DOMParser().parseFromString(await res.text(), 'text/html');
         const next = page.getElementById('live');
-        if (!on || !next || typing(live)) return; // 받는 사이 껐거나 글자를 넣기 시작했다
+        if (!on || !next || typing(live) || selecting(live)) return; // 받는 사이 껐거나 글자를 넣기 시작했다
         const active = document.activeElement;
         const key = active && live.contains(active) ? focusKey(active) : null;
+        const nth = key ? sameKey(live, key).indexOf(active) : -1; // 같은 링크가 여러 줄에 있을 수 있다
+        const scrolled = [...live.querySelectorAll('.table-scroll, .ctx-tabs')].map((el) => el.scrollLeft);
         // 저장하지 않는 접기(더 보기 등)도 펼친 채 둔다
         const open = new Map([...live.querySelectorAll('details[data-key]')].map((d) => [d.dataset.key, d.open]));
         restoreFolds(next);
         for (const d of next.querySelectorAll('details[data-key]')) if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
         live.replaceChildren(...next.childNodes);
         arrangeCards();
+        [...live.querySelectorAll('.table-scroll, .ctx-tabs')].forEach((el, i) => { if (scrolled[i]) el.scrollLeft = scrolled[i]; });
         for (const b of live.querySelectorAll('[data-fold-all]')) if (![...live.querySelectorAll(b.dataset.foldAll)].some((d) => !d.open)) b.textContent = '모두 접기';
         const nav = page.querySelector('.nav');
         if (nav && !document.querySelector('.nav').contains(document.activeElement)) document.querySelector('.nav').replaceWith(nav);
         markSelected();
-        if (key) [...live.querySelectorAll('a, button, summary')].find((el) => focusKey(el) === key)?.focus({ preventScroll: true });
+        if (key) { const same = sameKey(live, key); (same[nth] ?? same[0])?.focus({ preventScroll: true }); }
         document.dispatchEvent(new Event('hb:refreshed'));
       } catch { /* 서버가 잠깐 없으면 다음 차례에 다시 */ } finally { busy = false; }
     }

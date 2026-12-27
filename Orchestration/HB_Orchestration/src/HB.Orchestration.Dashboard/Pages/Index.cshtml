@@ -52,7 +52,7 @@
     @if (!string.IsNullOrWhiteSpace(Model.Run))
     {
         <input type="hidden" name="Run" value="@Model.Run" />
-        <span class="badge accent">실행 <span class="mono">@Model.Run</span> <a href="?Days=@Model.Days" title="실행 필터 해제" aria-label="실행 필터 해제">×</a></span>
+        <span class="badge accent">실행 <span class="mono">@Model.Run</span> <a href="@Model.Url(run: "")" title="실행 필터 해제" aria-label="실행 필터 해제">×</a></span>
     }
     <a class="btn @(Model.Fail ? "on" : null)" href="@Model.Url(fail: !Model.Fail)" aria-current="@(Model.Fail ? "true" : null)">실패만@(Model.Fail ? " ×" : "")</a>
     <div class="seg push" role="group" aria-label="보기">
@@ -146,7 +146,7 @@
     @if (total == 0)
     {
         <div class="empty">
-            @if (filtered) { <text>조건에 맞는 기록이 없어요. <a href="?Days=@Model.Days">조건 지우기</a></text> }
+            @if (filtered) { <text>조건에 맞는 기록이 없어요. <a href="@Model.ClearUrl">조건 지우기</a></text> }
             else { <text>아직 기록이 없어요. Claude Code에서 에이전트 도구를 부르면 여기에 쌓여요.</text> }
         </div>
     }
@@ -172,7 +172,7 @@
                             <span class="badge">@c.Tool</span>
                             @if (c.RunId is { } run)
                             {
-                                <a class="badge run mono" href="?Run=@run&Days=0" title="실행 @run · 눌러서 이 실행만 보기">@run[..Math.Min(6, run.Length)]</a>
+                                <a class="badge run mono" href="@Model.RunUrl(run)" title="실행 @run · 눌러서 이 실행만 보기">@run[..Math.Min(6, run.Length)]</a>
                                 @if (Model.IsRunHead(c) && Model.VerdictCount(run) is var vc and > 0)
                                 {
                                     <span class="badge" title="지휘자 판정 @(vc)건 (record_verdicts)">판정 @vc</span>
@@ -238,7 +238,7 @@
                             </div>
                             <div class="line2">
                                 @c.Tool · @(c.Step is { } st ? $"{st}. " : "")@(c.Role ?? "-") · @who · <span class="mono">@c.Model</span>@(FolderName.Of(c.ProjectDir) is { Length: > 0 } folder ? $" · {folder}" : "")
-                                @if (c.RunId is { } r) { <text> · </text><a class="mono" href="?Run=@r&Days=0" title="이 실행만 보기">@r[..Math.Min(6, r.Length)]</a> }
+                                @if (c.RunId is { } r) { <text> · </text><a class="mono" href="@Model.RunUrl(r)" title="이 실행만 보기">@r[..Math.Min(6, r.Length)]</a> }
                                 @if (c.WebSearch is { Unverified.Count: > 0 } search) { <span class="err"> · 출처 의심 @search.Unverified.Count</span> }
                             </div>
                         </div>

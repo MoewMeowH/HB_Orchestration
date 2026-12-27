@@ -22,6 +22,9 @@
     .agent .rate { margin: 8px 0 6px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
     .agent .rate small { font-size: 12.5px; font-weight: 400; letter-spacing: 0; color: var(--text-muted); }
     .agent p { margin: 7px 0 0; font-size: 12.5px; color: var(--text-secondary); }
+    .feed .why { position: relative; z-index: 1; }
+    .feed .why[open] > .line2.wrap2 { display: block; }
+    .feed .meta { white-space: normal; overflow-wrap: anywhere; }
     .feed .line2.wrap2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .feed .t.wrap2 { white-space: normal; }
     .hl > li { align-items: start; }
@@ -62,7 +65,7 @@ else
     </section>
 
     <section class="panel card-box">
-        <div class="card-head"><h2>최근 판정</h2><span class="sub">줄을 누르면 그 실행이 오른쪽에 보여요</span></div>
+        <div class="card-head"><h2>최근 판정</h2><span class="sub">줄을 누르면 그 실행이 오른쪽에, 까닭을 누르면 전문이 보여요</span></div>
         <ul class="feed plain hl">
             @foreach (var (i, v) in s.Recent.Index())
             {
@@ -76,11 +79,11 @@ else
                         <div class="line1" style="align-items:baseline">
                             <span class="badge @BadgeOf(r.Verdict)">@Verdicts.Label(r.Verdict)</span>
                             @if (r.Severity is { } sev) { <span class="badge">@sev</span> }
-                            @if (v.FirstCallId is { } id) { <a class="t wrap2" href="/Call/@id" data-drawer="/Call/@id?handler=Drawer" data-drawer-title="실행 상세">@r.Summary</a> }
+                            @if (v.FirstCallId is { } id) { <a class="t wrap2" href="/Call/@id" data-drawer="/Call/@id?handler=Drawer" data-drawer-key="@r.RunId-@r.FindingKey" data-drawer-title="실행 상세">@r.Summary</a> }
                             else { <span class="t wrap2" style="position:static">@r.Summary</span> }
                         </div>
-                        @if (!string.IsNullOrWhiteSpace(r.Reason)) { <div class="line2 wrap2" title="@r.Reason">@r.Reason</div> }
-                        <div class="line2">
+                        @if (!string.IsNullOrWhiteSpace(r.Reason)) { <details class="why" data-key="why-@r.RunId-@r.FindingKey"><summary class="line2 wrap2" title="눌러서 까닭을 펼치거나 접어요">@r.Reason</summary></details> }
+                        <div class="line2 meta">
                             <span class="mono">@v.Mode</span> · @(r.IsClaudeOnly ? "Claude만" : string.Join(", ", v.Agents))@(!r.IsClaudeOnly && r.ClaudeAlsoFound ? " (+Claude)" : "")@if (r.File is { } f) { <span class="mono"> · @f</span> }
                         </div>
                     </div>
