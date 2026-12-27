@@ -1,5 +1,6 @@
 @page
 @model IndexModel
+@inject RoomContextService Contexts
 @{
     ViewData["Title"] = "HB Orchestration · 실행 기록";
     ViewData["Live"] = true;
@@ -107,6 +108,8 @@
         </div>
     </div>
 </section>
+
+<partial name="_ContextCards" model="Contexts.Active()" />
 
 <details class="panel card-box fold" data-keep="index-more">
     <summary class="card-head"><h2>숫자 더 보기</h2><span class="sub">고른 기간의 토큰 합계@(Model.Daily.Count > 1 ? "와 일별 토큰" : "")</span></summary>

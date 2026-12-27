@@ -1,0 +1,23 @@
+@page "/RoomContext/{id}"
+@model RoomContextModel
+@{
+    ViewData["Title"] = "HB Orchestration · 컨텍스트";
+    ViewData["Live"] = true;
+    var room = Model.Context.Room;
+}
+<div class="toolbar">
+    <a class="btn sm" href="/">← 실행 기록</a>
+    <h1 class="ctx-title">@RoomContextModel.TitleOf(room)</h1>
+    <span class="muted" title="@room.Folder">@FolderName.Of(room.Folder) · @RoomContextModel.Ago(room)</span>
+</div>
+@if (Model.Others.Any(o => o.Room.RoomId != room.RoomId))
+{
+    <nav class="ctx-tabs" aria-label="다른 활성 방">
+        @foreach (var o in Model.Others)
+        {
+            var here = o.Room.RoomId == room.RoomId;
+            <a class="btn sm @(here ? "here" : null)" href="/RoomContext/@o.Room.RoomId" aria-current="@(here ? "page" : null)" title="@RoomContextModel.TitleOf(o.Room)"><span>@RoomContextModel.TitleOf(o.Room)</span>@if (o.Usage is not null) { <b class="@(o.IsHeavy ? "heavy" : null)">@RoomContextModel.Percent(o.Fill)</b> }</a>
+        }
+    </nav>
+}
+<div class="ctx-page"><partial name="_RoomContext" model="Model.Context" /></div>

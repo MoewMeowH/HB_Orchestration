@@ -1,0 +1,40 @@
+@model IReadOnlyList<RoomContext>
+@* 활성 방 카드. 처음에는 여섯 장만 보이고 나머지는 단추로 (스크립트가 없으면 모두 보인다) *@
+<section class="panel card-box" aria-labelledby="ctx-head">
+    <div class="card-head">
+        <h2 id="ctx-head">활성 방 컨텍스트</h2><span class="sub">24시간 안에 돈 방@(Model.Count >= RoomContextService.MaxRooms ? $" (최근 {RoomContextService.MaxRooms}개까지)" : $" {Model.Count}개") · 자동 압축되는 곳이 100%</span>
+        @if (Model.Count > 1)
+        {
+            <div class="seg push" role="group" aria-label="카드 차례">
+                <button type="button" id="ctx-sort-fill" data-ctx-sort="fill" class="on" aria-pressed="true">채워진 순</button>
+                <button type="button" id="ctx-sort-at" data-ctx-sort="at" aria-pressed="false">최근 활동</button>
+            </div>
+        }
+    </div>
+    @if (Model.Count == 0) { <div class="empty">최근 24시간 안에 돈 방이 없어요.</div> }
+    else
+    {
+        <div class="ctx-cards" id="ctx-cards">
+            @foreach (var c in Model)
+            {
+                var url = $"/RoomContext/{c.Room.RoomId}";
+                var top = c.Usage?.Groups.MaxBy(g => g.Tokens);
+                <article class="ctx-card" data-row data-fill="@c.Fill.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)" data-at="@c.Room.At.ToUnixTimeSeconds()">
+                    <div class="line1">
+                        <a class="t" href="@url" data-drawer="@url?handler=Drawer" data-drawer-title="컨텍스트 구성" title="@RoomContextModel.TitleOf(c.Room)">@RoomContextModel.TitleOf(c.Room)</a>
+                        @if (c.IsHeavy) { <span class="badge warn">압축 권장</span> }
+                    </div>
+                    <div class="line2">@FolderName.Of(c.Room.Folder) · @RoomContextModel.Ago(c.Room)</div>
+                    @if (c.Usage is { } u)
+                    {
+                        <partial name="_ContextMeter" model="c" />
+                        <div class="ctx-foot"><b>@RoomContextModel.Percent(c.Fill)</b> <span>@IndexModel.Short(u.Total) / @IndexModel.Short(c.Limit)</span>
+                            @if (top is not null) { <span class="push">@RoomContextModel.Look(top.Kind).Name @IndexModel.Short(top.Tokens)</span> }</div>
+                    }
+                    else { <div class="ctx-foot muted">@c.Why</div> }
+                </article>
+            }
+        </div>
+        @if (Model.Count > 6) { <div class="ctx-more"><button type="button" class="btn sm" id="ctx-more" data-rest="@(Model.Count - 6)" hidden>@(Model.Count - 6)개 더 보기</button></div> }
+    }
+</section>

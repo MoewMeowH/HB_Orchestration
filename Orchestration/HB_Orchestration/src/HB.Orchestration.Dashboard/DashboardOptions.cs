@@ -65,5 +65,8 @@ public sealed class DashboardOptions
     /// <summary>채팅 앱 주소 ("앱에서 열기" 링크). 비우면 링크 없이 앱 방의 대화도 여기서 보인다.</summary>
     public string? ChatAppUrl { get; set; } = "http://localhost:5290";
 
+    /// <summary>채팅 앱의 자동 압축 창 (앱 설정 Chat:AutoCompactWindow와 같은 값, 토큰). 활성 방 컨텍스트의 100%를 정한다. 0이면 CLI 기본값.</summary>
+    public int ChatAutoCompactWindow { get; set; } = 283_000;
+
     public string ResolvedLogPath => string.IsNullOrWhiteSpace(LogPath) ? CallLog.DefaultPath : LogPath;
 }

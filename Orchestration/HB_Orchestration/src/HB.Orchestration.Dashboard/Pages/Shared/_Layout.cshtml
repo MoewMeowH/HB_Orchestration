@@ -3,7 +3,7 @@
     // 지금 탭: 페이지 이름 → 탭 (상세 화면은 그 목록 탭에)
     var current = (ViewContext.RouteData.Values["page"] as string) switch
     {
-        "/Index" or "/Call" or "/Attachment" => "/Index",
+        "/Index" or "/RoomContext" or "/Call" or "/Attachment" => "/Index",
         "/Room" or "/RoomRun" or "/Subagents" => "/Sessions",
         var page => page,
     };

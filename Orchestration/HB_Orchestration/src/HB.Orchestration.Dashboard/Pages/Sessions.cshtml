@@ -1,9 +1,11 @@
 @page
 @model SessionsModel
+@inject RoomContextService Contexts
 @{
     ViewData["Title"] = "HB Orchestration · 세션";
     ViewData["Live"] = true;
     var list = Model.List;
+    var contexts = Contexts.Active().Where(c => c.Usage is not null).ToDictionary(c => c.Room.SessionId, StringComparer.OrdinalIgnoreCase);
     var oldBuilds = Model.Servers.Count(x => x.OldBuild);
 }
 
@@ -99,6 +101,11 @@
                             @if (r.Session.UnknownLines > 0) { <span class="badge warn" title="JSON이 아니거나 필드 모양이 다른 줄">알 수 없는 줄 @r.Session.UnknownLines</span> }
                         </div>
                         <div class="line2" title="@r.Session.Cwd">@folder · 말 @r.Entries.ToString("N0") · 실행 @r.RunCount.ToString("N0") · @r.Session.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</div>
+                        @if (contexts.TryGetValue(r.Session.FileSessionId, out var ctx))
+                        {
+                            var url = $"/RoomContext/{ctx.Room.RoomId}";
+                            <a class="ctx-line" href="@url" data-drawer="@url?handler=Drawer" data-drawer-title="컨텍스트 구성"><partial name="_ContextMeter" model="ctx" />컨텍스트 @RoomContextModel.Percent(ctx.Fill)@(ctx.IsHeavy ? " · 압축 권장" : "")</a>
+                        }
                     </div>
                     <div>@if (app?.Link is { } link) { <a class="btn sm" href="@link" target="_blank" rel="noopener" title="채팅 앱의 방 — 대화는 앱에서 봅니다">앱에서 열기</a> }</div>
                 </li>

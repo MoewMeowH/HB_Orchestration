@@ -97,6 +97,32 @@
     closeDrawer();
   });
 
+  // ── 활성 방 카드: 차례(기억한다)와 '더 보기' ──
+  let allCards = false;
+  function arrangeCards() {
+    const box = document.getElementById('ctx-cards');
+    if (!box) return;
+    const by = store.get('hb-ctx-sort') === 'at' ? 'at' : 'fill';
+    box.append(...[...box.children].sort((a, b) => b.dataset[by] - a.dataset[by]));
+    for (const b of document.querySelectorAll('[data-ctx-sort]')) {
+      b.classList.toggle('on', b.dataset.ctxSort === by);
+      b.setAttribute('aria-pressed', String(b.dataset.ctxSort === by));
+    }
+    const more = document.getElementById('ctx-more');
+    if (!more) return;
+    box.classList.toggle('short', !allCards);
+    more.hidden = false;
+    more.textContent = allCards ? '여섯 개만 보기' : `${more.dataset.rest}개 더 보기`;
+  }
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const sort = e.target.closest('[data-ctx-sort]');
+    if (sort) store.set('hb-ctx-sort', sort.dataset.ctxSort);
+    else if (e.target.closest('#ctx-more')) allCards = !allCards;
+    else return;
+    arrangeCards();
+  });
+
   // ── 실시간: 10초마다 같은 주소를 다시 받아 본문(#live)과 탭 숫자만 바꾼다 ──
   const chip = document.getElementById('live-chip');
   if (chip) {
@@ -139,6 +165,8 @@
         restoreFolds(next);
         for (const d of next.querySelectorAll('details[data-key]')) if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
         live.replaceChildren(...next.childNodes);
+        arrangeCards();
+        for (const b of live.querySelectorAll('[data-fold-all]')) if (![...live.querySelectorAll(b.dataset.foldAll)].some((d) => !d.open)) b.textContent = '모두 접기';
         const nav = page.querySelector('.nav');
         if (nav && !document.querySelector('.nav').contains(document.activeElement)) document.querySelector('.nav').replaceWith(nav);
         markSelected();
@@ -160,4 +188,5 @@
   }
 
   restoreFolds(document);
+  arrangeCards();
 })();

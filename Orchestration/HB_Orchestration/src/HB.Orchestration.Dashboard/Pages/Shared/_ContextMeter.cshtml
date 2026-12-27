@@ -1,0 +1,4 @@
+@model RoomContext
+<div class="meter" role="img" aria-label="@RoomContextModel.Describe(Model)">
+    @if (Model.Usage is { } u) { foreach (var g in u.Groups) { <span class="@RoomContextModel.Look(g.Kind).Css" style="width:@RoomContextModel.Width(g.Tokens, Model)"></span> } }
+</div>
