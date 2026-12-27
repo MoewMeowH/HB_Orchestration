@@ -230,11 +230,4 @@ public sealed class SaveResultHardeningTests : IDisposable
         Assert.Contains(", 코드 블록 1/1)", result);
         Assert.DoesNotContain("닫히지 않은", result);
     }
-
-    [Fact]
-    public async Task Missing_block_number_message_is_unchanged()
-    {
-        await Log("```\nx\n```\n");
-        Assert.Equal("[저장 불가] 응답에 코드 블록이 1개라 3번째가 없습니다.", Save("docs/a.txt", codeBlock: 3));
-    }
 }

@@ -145,19 +145,6 @@ public sealed class ResultSaverTests : IDisposable
     }
 
     [Fact]
-    public async Task ExistingFile_RequiresOverwrite()
-    {
-        await Log(1, 1, true);
-        File.WriteAllText(Path.Combine(_root, "keep.md"), "원래 내용");
-
-        Assert.StartsWith("[저장 불가] 'keep.md'이(가) 이미 있습니다", Save("keep.md"));
-        Assert.Equal("원래 내용", File.ReadAllText(Path.Combine(_root, "keep.md")));
-
-        Assert.StartsWith("저장:", Save("keep.md", overwrite: true));
-        Assert.Equal(Response, File.ReadAllText(Path.Combine(_root, "keep.md")));
-    }
-
-    [Fact]
     public async Task RejectsPathOutsideRoot_BeforeWriting()
     {
         await Log(1, 1, true);

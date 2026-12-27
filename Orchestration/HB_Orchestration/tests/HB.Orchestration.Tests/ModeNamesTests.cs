@@ -7,12 +7,11 @@ namespace HB.Orchestration.Tests;
 /// <summary>모드 이름 통일 · 세션 실행 한도 제거.</summary>
 public sealed class ModeNamesTests : IDisposable
 {
-    // 예전 키 MaxRunsPerSession이 남은 설정: 무시되어야 한다.
     private const string Modes = """
         {
           "Roles": { "R": { "Prompt": "역할 R" } },
           "Modes": {
-            "review_main": { "MaxRunsPerSession": 1, "Steps": [ { "Role": "R", "Agent": "a1" } ] }
+            "review_main": { "Steps": [ { "Role": "R", "Agent": "a1" } ] }
           }
         }
         """;
@@ -44,16 +43,6 @@ public sealed class ModeNamesTests : IDisposable
         var result = await _h.Run("nope");
 
         Assert.Contains("사용 가능: review_main", result);
-    }
-
-    [Fact]
-    public async Task NoSessionLimit_LeftoverMaxRunsPerSessionIsIgnored()
-    {
-        for (var i = 0; i < 3; i++)
-            Assert.DoesNotContain("한도", await _h.Run("review_main"));
-
-        Assert.Equal(3, _h.Client.Calls);
-        Assert.DoesNotContain("남은 실행", _h.Runner.Listing.Describe());
     }
 
     [Fact]

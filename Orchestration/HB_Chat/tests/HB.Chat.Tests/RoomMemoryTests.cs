@@ -325,6 +325,8 @@ public sealed class RoomMemoryTests : IDisposable
     [Fact]
     public void Probe_AppTools_ListEveryTool()
     {
-        Assert.Equal(AppTools.All.Select(t => t.Name).Order(StringComparer.Ordinal), McpProbe.AppTools().Select(t => t.Name));
+        var tools = McpProbe.AppTools();
+        Assert.Equal(AppTools.All.Select(t => t.Name).Order(StringComparer.Ordinal), tools.Select(t => t.Name));
+        Assert.All(tools, t => Assert.False(string.IsNullOrWhiteSpace(t.Description), t.Name));
     }
 }

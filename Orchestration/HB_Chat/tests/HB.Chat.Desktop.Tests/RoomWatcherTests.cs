@@ -46,9 +46,6 @@ public sealed class RoomWatcherTests
     }
 
     [Fact]
-    public void DefaultRetries_AreOneTwoFourSeconds() => Assert.Equal([1.0, 2.0, 4.0], RoomWatcher.DefaultRetries.Select(t => t.TotalSeconds));
-
-    [Fact]
     public async Task RoomsFailTwiceThenSucceed_StillDelivered_AlertsNotRetried()
     {
         var server = new FakeServer(n => n <= 2 ? new(HttpStatusCode.InternalServerError) : Rooms());

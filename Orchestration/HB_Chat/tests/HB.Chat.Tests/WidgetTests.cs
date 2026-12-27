@@ -22,9 +22,8 @@ public sealed class WidgetTests
 
     [Theory]
     [InlineData(PermissionLevel.Read)]
-    [InlineData(PermissionLevel.Read)]
     [InlineData(PermissionLevel.Command)]
-    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
     public void RoomRules_TellWidgetFormat(PermissionLevel level)
     {
         var rules = RoomRules.For(level);

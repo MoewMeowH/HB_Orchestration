@@ -276,14 +276,6 @@ public sealed class RoomConnectionTests : IDisposable
     }
 
     [Fact]
-    public void Probe_AppTools_ListTerminalAndBrowserTools()
-    {
-        var tools = McpProbe.AppTools();
-        Assert.Contains(tools, t => t.Name == "terminal_start" && t.Description is { Length: > 0 });
-        Assert.Contains(tools, t => t.Name == "browser_screenshot");
-    }
-
-    [Fact]
     public async Task Probe_FailingCommand_IsRecordedAsFailure()
     {
         var probe = new McpProbe();

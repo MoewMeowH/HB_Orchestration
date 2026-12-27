@@ -138,14 +138,14 @@ public sealed class AttachmentTests : IDisposable
     }
 
     [Fact]
-    public void Args_EditAndCommandDenyEditingAttachFolder()
+    public void Args_CommandAndAppDenyEditingAttachFolder()
     {
         var dir = Path.Combine(_dir, "attachments", "0123456789ab");
         var rule = $"Edit({ClaudeArgs.AbsoluteRulePath(dir)}/**)";
         RunSpec Spec(PermissionLevel level) =>
             new(level, "opus", "15eb061e-7153-4c14-83ba-083385ed6945", false, "C:/data/mcp.json", "hb-orchestration", "규칙") { AttachDir = dir };
         Assert.Contains(rule, ClaudeArgs.Build(Spec(PermissionLevel.Command), ["opus"]));
-        Assert.Contains(rule, ClaudeArgs.Build(Spec(PermissionLevel.Command), ["opus"]));
+        Assert.Contains(rule, ClaudeArgs.Build(Spec(PermissionLevel.App), ["opus"]));
         Assert.DoesNotContain(rule, ClaudeArgs.Build(Spec(PermissionLevel.Read), ["opus"])); // 읽기는 쓸 도구가 없다
     }
 
@@ -346,7 +346,7 @@ public sealed class AttachmentTests : IDisposable
     [Fact]
     public void Args_ForkReadsInheritedAttachFolders_EditDenied()
     {
-        // 갈래 방: 원래 방들의 첨부 폴더도 --add-dir, 편집 · 명령 방은 편집 금지
+        // 갈래 방: 원래 방들의 첨부 폴더도 --add-dir, 명령 · 앱 방은 편집 금지
         var own = Path.Combine(_dir, "attachments", "0123456789ab");
         var parent = Path.Combine(_dir, "attachments", "aaaaaaaaaaaa");
         var grand = Path.Combine(_dir, "attachments", "bbbbbbbbbbbb");
@@ -359,9 +359,11 @@ public sealed class AttachmentTests : IDisposable
         var i = read.IndexOf("--add-dir");
         Assert.Equal([own, grand, parent], read.Skip(i + 1).Take(3));
         Assert.Single(read, "--add-dir");
-        var edit = ClaudeArgs.Build(Spec(PermissionLevel.Command), ["opus"]);
-        foreach (var dir in new[] { own, parent, grand }) Assert.Contains($"Edit({ClaudeArgs.AbsoluteRulePath(dir)}/**)", edit);
-        Assert.Contains($"Edit({ClaudeArgs.AbsoluteRulePath(parent)}/**)", ClaudeArgs.Build(Spec(PermissionLevel.Command), ["opus"]));
+        foreach (var level in new[] { PermissionLevel.Command, PermissionLevel.App })
+        {
+            var edit = ClaudeArgs.Build(Spec(level), ["opus"]);
+            foreach (var dir in new[] { own, parent, grand }) Assert.Contains($"Edit({ClaudeArgs.AbsoluteRulePath(dir)}/**)", edit);
+        }
         Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(Spec(PermissionLevel.Read) with { InheritedAttachDirs = ["rel/dir"] }, ["opus"]));
         // 갈래 방에 자기 폴더가 아직 없어도 원래 방 폴더는 읽는다
         var noOwn = ClaudeArgs.Build(Spec(PermissionLevel.Read) with { AttachDir = null, InheritedAttachDirs = [parent] }, ["opus"]).ToList();

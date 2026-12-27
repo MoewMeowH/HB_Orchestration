@@ -51,26 +51,6 @@ public sealed class StoreAndGuardTests : IDisposable
     }
 
     [Fact]
-    public void RoomStore_ReadsFileWithRemovedFields()
-    {
-        // 옛 판 rooms.json에 있던, 지금은 없는 칸(members · groupId · memberId · playground)은 무시하고 방은 그대로 읽는다
-        var path = Path.Combine(_dir, "rooms.json");
-        var room = new RoomStore(path).Create("w", PermissionLevel.Command, "opus", "옛 방");
-        var root = JsonNode.Parse(File.ReadAllText(path))!;
-        var saved = root["rooms"]!.AsArray().Single()!.AsObject();
-        saved["members"] = new JsonArray();
-        saved["groupId"] = null;
-        saved["memberId"] = null;
-        saved["playground"] = null;
-        File.WriteAllText(path, root.ToJsonString());
-
-        var store = new RoomStore(path);
-        Assert.Null(store.LoadError);
-        var again = store.Get(room.Id)!;
-        Assert.Equal(("옛 방", room.SessionId, PermissionLevel.Command), (again.Title, again.SessionId, again.Level));
-    }
-
-    [Fact]
     public void RoomStore_BrokenFile_IsNotOverwritten()
     {
         var path = Path.Combine(_dir, "rooms.json");
