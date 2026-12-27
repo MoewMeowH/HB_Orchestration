@@ -108,10 +108,9 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         foreach (var d in Devices.All()) Assert.Null(Devices.Remove(d.Id));
     }
 
-    [Fact]
+    [ReactFact]
     public async Task Phone_RegistersWithCode_UntilPcCutsIt()
     {
-        if (!screen.Browser.Available) return;
         RemoveAll();
         await using var pc = await screen.Browser.OpenAsync(screen.Remote.App.NewUrl("/Settings#phone"), 1100, 800, "#phone .btn");
         await pc.EvalAsync("document.querySelector('#phone .btn').click()");
@@ -137,10 +136,9 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         pc.AssertNoErrors();
     }
 
-    [Fact]
+    [ReactFact]
     public async Task Phone_LoginEnds_FingerprintReturnsToTheSameRoom()
     {
-        if (!screen.Browser.Available) return;
         RemoveAll();
         var room = screen.Remote.App.Room("폰에서 보던 방", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
         Assert.Null(Devices.NewCode());
