@@ -62,11 +62,20 @@ public sealed record ConnectJson(IReadOnlyList<CliToolJson> Tools, bool ToolsBus
 /// <summary>상태 하나의 표정 — Tag는 저장한 스티커(없으면 null).</summary>
 public sealed record FaceRowJson(string Name, string Label, string? Tag, string DefaultTag, string? Url);
 
+/// <summary>스티커 팩 카드 하나 — Value가 비면 기본. Note는 그림 수나 못 쓰는 까닭, Url은 '쉼' 표정 그림(없으면 null).</summary>
+public sealed record PackJson(string Value, string Label, string? Note, string? Url);
+
 /// <summary>설정 "꾸미기" 탭. Packs가 비면 팩 폴더가 없다.</summary>
-public sealed record DecorJson(string Pack, IReadOnlyList<OptionJson> Packs, IReadOnlyList<FaceRowJson> Faces, IReadOnlyList<string> Tags);
+public sealed record DecorJson(string Pack, IReadOnlyList<PackJson> Packs, IReadOnlyList<FaceRowJson> Faces, IReadOnlyList<string> Tags);
 
 /// <summary>설정 "데이터" 탭 — 지금 백업하면 담길 것.</summary>
 public sealed record DataJson(int Files, int Sessions, long Bytes, int RunningRooms);
+
+/// <summary>
+/// 설정 왼쪽 분류에 보일 지금 상태 — 설정을 열 때마다 받으므로 가벼운 것만 (폴더 훑기 · 백업 크기 계산 · 실행 파일 찾기 없음).
+/// …Warns는 그 분류에서 봐야 할 것의 수 (claude CLI 확인은 화면이 방 목록 칸의 값으로 더한다. agy 설정 검사 · 중계 폴더는 파일을 쓰고 훑는 일이라 세지 않는다 — 연결 탭의 카드에서만). Phones는 등록한 기기 수, 폰 입구가 닫혀 있으면 null.
+/// </summary>
+public sealed record SettingsSummaryJson(string Theme, bool NotifyBody, string Pack, int Workspaces, int Unity, bool AsksOutside, int Mcp, int? Phones, int GeneralWarns, int WorkWarns, int ConnectWarns);
 
 /// <summary>React 설정 화면의 JSON — 탭마다 따로 받는다. 계산과 바꾸기는 Settings.cshtml.cs (바꾸기의 답은 <see cref="JsonPosts"/>).</summary>
 public sealed partial class SettingsModel
@@ -87,6 +96,23 @@ public sealed partial class SettingsModel
             _ => AgyFailed,
         });
     });
+
+    public IActionResult OnGetSummaryJson()
+    {
+        var (saved, o, state) = (profiles.Store, options.Value, AgyState);
+        static int Count(params ReadOnlySpan<bool> bad)
+        {
+            var n = 0;
+            foreach (var b in bad) if (b) n++;
+            return n;
+        }
+        return Json(new SettingsSummaryJson(saved.Theme(), saved.NotifyBody(), packs.Name(saved.StickerPack()), o.AllWorkspaces.Count(), o.AllUnityProjects.Count(), AppWrites?.Ask ?? true,
+            o.AppMcp?.All().Count ?? 0, PhoneAddress is null ? null : remoteDevices.All().Count,
+            Count(saved.LoadError is not null),
+            Count(WorkspaceLoadError is not null, UnityLoadError is not null, o.UnityCheck?.LoadError is not null, AppWrites?.LoadError is not null),
+            Count(entrance.Closed is not null, remoteDevices.LoadError is not null, McpLoadError is not null, o.AppPaths?.LoadError is not null, codexSettings.LoadError is not null,
+                AgyLoadError is not null || state.Enabled && agy.LastVersion is { } v && !AgyRelay.Verified(state, v))));
+    }
 
     public IActionResult OnGetGeneralJson()
     {
@@ -161,11 +187,12 @@ public sealed partial class SettingsModel
         var pack = saved.StickerPack();
         var list = packs.List();
         var total = packs.Total();
-        List<OptionJson> options = list.Count == 0 && pack is null ? []
-            : [new("", packs.DefaultName()), .. list.Select(p => new OptionJson(p.Id, $"{p.Name} (그림 {p.Files}/{total})"))];
-        if (pack is not null && list.All(p => p.Id != pack)) options.Add(new(pack, $"{pack} (폴더 없음 — 기본으로 보임)"));
+        string? Picture(string? id) => faces.Url(Face.Idle, packs.For(id));
+        List<PackJson> options = list.Count == 0 && pack is null ? []
+            : [new("", packs.DefaultName(), null, Picture(null)), .. list.Select(p => new PackJson(p.Id, p.Name, $"그림 {p.Files}/{total}", Picture(p.Id)))];
+        if (pack is not null && list.All(p => p.Id != pack)) options.Add(new(pack, pack, "폴더 없음 — 기본으로 보임", null));
         return Json(new DecorJson(pack ?? "", options,
-            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), FaceCatalog.DefaultTag(f), faces.Url(f, GlobalStickers)))],
+            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), faces.DefaultTag(f), faces.Url(f, GlobalStickers)))],
             faces.KnownTags));
     }
 

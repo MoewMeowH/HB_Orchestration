@@ -281,6 +281,7 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         info.Environment["NO_COLOR"] = "1";
         foreach (var (key, value) in command.Env ?? new Dictionary<string, string>()) info.Environment[key] = value;
         Process? p = null;
+        Task<string>? stdout = null, stderr = null;
         try
         {
             p = Process.Start(info);
@@ -288,19 +289,22 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
             p.StandardInput.Close(); // 입력을 기다리는 물음에 멈추지 않게
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeout);
-            var stdout = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-            var stderr = p.StandardError.ReadToEndAsync(CancellationToken.None);
+            stdout = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            stderr = p.StandardError.ReadToEndAsync(CancellationToken.None);
             var both = Task.WhenAll(stdout, stderr);
             _ = both.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // 프로세스를 닫아 끊긴 읽기
             await p.WaitForExitAsync(cts.Token);
             // 끝난 뒤 출력은 잠깐만 기다린다 — 갱신 명령이 남긴 자식이 파이프를 물고 있으면 읽기가 끝나지 않는다
             await Task.WhenAny(both, Task.Delay(OutputGrace, CancellationToken.None));
-            return (p.ExitCode, (stdout.IsCompletedSuccessfully ? stdout.Result : "") + (stderr.IsCompletedSuccessfully ? stderr.Result : ""));
+            return (p.ExitCode, Read(stdout) + Read(stderr));
         }
         catch (OperationCanceledException)
         {
             Kill(p);
-            return (null, ct.IsCancellationRequested ? "취소했어요." : $"시간 제한({timeout.TotalSeconds:0}초) 안에 끝나지 않아 끝냈어요.");
+            if (ct.IsCancellationRequested) return (null, "취소했어요.");
+            // 멈추기 전까지 찍은 글 — 무엇을 기다렸는지가 여기에 있다
+            await Task.WhenAny(Task.WhenAll(stdout!, stderr!), Task.Delay(OutputGrace, CancellationToken.None));
+            return (null, $"시간 제한({timeout.TotalSeconds:0}초) 안에 끝나지 않아 끝냈어요.\n{Read(stdout!)}{Read(stderr!)}".TrimEnd());
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
@@ -308,6 +312,8 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
             return (null, $"실행하지 못했어요: {ex.Message}");
         }
         finally { p?.Dispose(); }
+
+        static string Read(Task<string> from) => from.IsCompletedSuccessfully ? from.Result : "";
     }
 
     private static void Kill(Process? p)

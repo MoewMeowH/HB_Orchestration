@@ -39,7 +39,7 @@ public sealed class RemoteApp : IDisposable
         new(("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login));
 
     /// <summary>비어 있는 포트. Windows가 연결마다 나눠 주는 범위(49152~) 밖에서 고른다 — 안이면 앱이 열기 전에 다른 시험의 연결이 가져갈 수 있다.</summary>
-    private static int FreePort()
+    internal static int FreePort()
     {
         while (true)
         {
@@ -360,7 +360,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms", cookie: cookie)).Code); // 로그인은 그대로
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRemove", ("id", id))).Code);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
-        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff" })
+        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff", "RemotePlanJson", "RemoteLink", "RemoteUnlink" })
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
                 Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone("/Settings?handler=" + handler, method));
         using var pc = await http.Http.GetAsync("/remote/state");
@@ -592,6 +592,31 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal("폰", Assert.Single(devices.All()).Name);
         // 입구를 못 열었어도 폰 주소는 지휘자에게 막는다 — 같은 설정으로 먼저 켠 앱이 받고 있을 수 있다
         Assert.True(app.Services.GetRequiredService<AgentBrowser>().IsForbidden(new Uri($"https://{RemoteApp.Host}/")));
+    }
+
+    /// <summary>설정 화면에서 연동을 끄면 앱을 다시 켜기 전이라도 폰이 바로 막히고, 열려 있던 연결도 끊긴다.</summary>
+    [Fact]
+    public async Task Unlink_ClosesTheEntranceAtOnce()
+    {
+        using var other = new RemoteApp();
+        using var gate = new RemoteGateTests(other);
+        var link = other.App.Services.GetRequiredService<RemoteLink>();
+        link.ByHand = false; // 시험 앱은 입구를 설정으로 연다
+        new FakeTailscale().On(link);
+        Assert.Null(await link.TurnOnAsync("https://" + RemoteApp.Host, RemoteApp.Login));
+        Assert.Equal(HttpStatusCode.OK, (await gate.Phone("/api/rooms")).Code);
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{other.Port}/events");
+        req.Headers.Host = RemoteApp.Host;
+        req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        req.Headers.Add("Cookie", other.Cookie);
+        using var open = await gate._http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, open.StatusCode);
+
+        Assert.Equal((null, null), await link.TurnOffAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await gate.Phone("/api/rooms")).Code);
+        Assert.Equal(HttpStatusCode.Forbidden, (await gate.Phone("/remote/state")).Code);
+        var reading = open.Content.ReadAsStringAsync();
+        Assert.Same(reading, await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(10)))); // 끊겨서 끝났다
     }
 
     [Fact]

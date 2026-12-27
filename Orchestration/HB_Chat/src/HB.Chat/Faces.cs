@@ -49,12 +49,12 @@ public sealed class FaceCatalog(StickerCatalog stickers, IOptions<ChatOptions> o
 
     /// <summary>표정 → 태그: 설정 화면 프로필(3차 e) → 설정 파일 Chat:Expressions → 기본값.</summary>
     public string Tag(Face face) =>
-        profiles?.FaceTag(face) is { } chosen ? chosen
-        : options.Value.Expressions.TryGetValue(face.ToString(), out var tag) && !string.IsNullOrWhiteSpace(tag) ? tag.Trim()
-        : DefaultTags[face];
+        profiles?.FaceTag(face) is { } chosen ? chosen : DefaultTag(face);
 
-    /// <summary>기본 태그 (설정 화면이 "기본: …"으로 보인다).</summary>
-    public static string DefaultTag(Face face) => DefaultTags[face];
+    /// <summary>설정 화면에서 고르지 않았을 때의 태그 (설정 화면이 "기본 (…)"으로 보인다).</summary>
+    public string DefaultTag(Face face) =>
+        options.Value.Expressions.TryGetValue(face.ToString(), out var tag) && !string.IsNullOrWhiteSpace(tag) ? tag.Trim()
+        : DefaultTags[face];
 
     /// <summary>
     /// 그림 주소 (그 그림 찾기의 주소 앞부분 + 태그 — 기본 /sticker/, 팩이면 /sticker-pack/{팩}/, 4차 D2). 스티커 그림이 없으면 지휘자 프로필 그림(3차 e),

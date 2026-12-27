@@ -196,6 +196,16 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", ("use", "딴것"))).StatusCode);
     }
 
+    /// <summary>읽지 못한 파일은 그 파일을 쓰는 분류의 주의로 센다.</summary>
+    [Fact]
+    public async Task Summary_CountsUnreadFiles_WhereTheyAreUsed()
+    {
+        using var broken = new ChatApp(data => { foreach (var name in new[] { "profiles.json", "workspaces.json", "unity-projects.json", "mcp-servers.json", "paths.json" }) File.WriteAllText(Path.Combine(data, name), "{"); });
+        using var http = new AppClient(broken);
+        var summary = (await http.GetAsync<JsonNode>("/Settings?handler=SummaryJson"))!;
+        Assert.Equal((1, 2, 2), ((int)summary["generalWarns"]!, (int)summary["workWarns"]!, (int)summary["connectWarns"]!));
+    }
+
     /// <summary>탭마다 화면에 그릴 값이 빠짐없이 실린다.</summary>
     [Fact]
     public async Task SettingsJson_EveryTabHasItsValues()
@@ -206,6 +216,11 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         var connect = await GetAsync("/Settings?handler=ConnectJson");
         var decor = await GetAsync("/Settings?handler=DecorJson");
         var data = await GetAsync("/Settings?handler=DataJson");
+        var summary = await GetAsync("/Settings?handler=SummaryJson");
+        Assert.Equal((string)general["theme"]!, (string)summary["theme"]!);
+        Assert.Equal((work["workspaces"]!.AsArray().Count, work["unity"]!.AsArray().Count, connect["mcp"]!.AsArray().Count), ((int)summary["workspaces"]!, (int)summary["unity"]!, (int)summary["mcp"]!));
+        Assert.Null(summary["phones"]); // 폰 입구를 켜지 않은 앱
+        Assert.Equal((0, 0, 0), ((int)summary["generalWarns"]!, (int)summary["workWarns"]!, (int)summary["connectWarns"]!));
         static IEnumerable<string> Values(JsonNode list, string key) => list.AsArray().Select(x => (string)x![key]!);
         Assert.Equal(ProfileStore.Themes, Values(general["themes"]!, "value"));
         Assert.Contains(ProfileStore.Conductor, Values(general["profiles"]!, "key"));
@@ -663,10 +678,10 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             """);
         await using var other = await OpenAsync("/Settings#tab-general");
         await other.WaitForAsync("document.querySelector('[name=theme]')", "다른 창의 설정");
-        await PickAsync(other, "[name=theme]", ProfileStore.ThemeSystem);
+        await ClickAsync(other, "[name=theme][value=system]");
         await page.WaitForAsync("reads >= 1", "신호를 받고 다시 읽음"); // 연결될 때의 다시 읽기가 늦게 와 둘이 될 수 있다
         await other.WaitForAsync("document.querySelector('.ok.note')", "첫 저장이 끝남"); // 저장하는 동안 또 고른 것은 화면이 듣지 않는다
-        await PickAsync(other, "[name=theme]", ProfileStore.ThemeLight);
+        await ClickAsync(other, "[name=theme][value=light]");
         await page.WaitForAsync(theme + " === 'light'", "다른 창의 테마");
         await page.WaitForAsync("window.lateCame", "늦은 옛 답");
         await page.EvalAsync("new Promise((r) => setTimeout(r, 100))");
@@ -713,7 +728,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     }
 
     /// <summary>주소에 part가 든 요청을 화면에서 늦추거나(ms) 끊는다(null).</summary>
-    private static Task StubAsync(ChatPage page, string part, int? ms) => page.EvalAsync($$"""
+    internal static Task StubAsync(ChatPage page, string part, int? ms) => page.EvalAsync($$"""
         (() => {
           const real = window.fetch;
           window.fetch = (url, init) => !String(url).includes({{Js(part)}}) ? real(url, init)
@@ -798,12 +813,12 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     {
         await using var page = await OpenAsync("/Settings#tab-general");
         await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
-        var theme = await page.EvalAsync<string>("document.querySelector('[name=theme]').value");
+        var theme = await page.EvalAsync<string>("document.querySelector('[name=theme]:checked').value");
         await page.EvalAsync("(() => { window.realFetch = window.fetch; })()");
         await StubAsync(page, "/Settings", null); // 저장도 다시 받기도 안 되게
-        await page.EvalAsync("document.querySelector('[name=theme]').focus()");
-        await PickAsync(page, "[name=theme]", theme == "light" ? ProfileStore.ThemeDiscord : "light");
-        await page.WaitForAsync($"document.querySelector('.set-box .error-line') && document.querySelector('[name=theme]').value === {Js(theme)}", "실패하면 앞 값으로");
+        await page.EvalAsync("document.querySelector('[name=theme]:checked').focus()");
+        await ClickAsync(page, $"[name=theme][value={(theme == "light" ? ProfileStore.ThemeDiscord : "light")}]");
+        await page.WaitForAsync($"document.querySelector('.s-card .error-line') && document.querySelector('[name=theme]:checked')?.value === {Js(theme)}", "실패하면 앞 값으로");
         Assert.Equal("theme", await page.EvalAsync<string>("document.activeElement.name")); // 초점은 그대로
         await page.WaitForAsync("[...document.querySelectorAll('#tab-general > .error-line')].some(e => e.textContent.includes('새로 받지 못했어요'))", "옛 값이라는 알림");
         await page.EvalAsync("(() => { window.fetch = window.realFetch; window.confirm = (t) => { asked.push(t); return false; }; })()");
@@ -831,11 +846,12 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     [ReactFact]
     public async Task Settings_SavesInPlace_KeepsDrafts_OpensLinkedSection()
     {
+        app.Services.GetRequiredService<ProfileStore>().SetTheme(ProfileStore.ThemeDiscord); // 앞 시험이 바꿔 두었을 수 있다
         var room = app.Room("이름 바꿀 방");
         await using var page = await OpenAsync("/Settings#tab-general");
         await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
-        await PickAsync(page, "[name=theme]", "light");
-        await page.WaitForAsync("document.documentElement.dataset.theme === 'light' && document.querySelector('.set-box .ok')", "테마가 바로 바뀜");
+        await ClickAsync(page, "[name=theme][value=light]");
+        await page.WaitForAsync("document.documentElement.dataset.theme === 'light' && document.querySelector('.s-card .ok.note')", "테마가 바로 바뀜");
         Assert.Equal("light", app.Services.GetRequiredService<ProfileStore>().Theme());
 
         await TypeAsync(page, "form.add-form [name=name]", "리뷰");
@@ -959,7 +975,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             Assert.Equal($"내 게임|{Path.Combine(up, "게임 (1)")}", await page.EvalAsync<string>(fields));
 
             // 주소 칸의 Enter는 더하기 양식까지 올라가지 않는다 · 확인 칸 없이는 더하지 않는다
-            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.set-box .ok, .set-box .error-line')"));
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.s-card .ok.note, .s-card .error-line')"));
             await ClickAsync(page, form + " .primary");
             Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-workspace=\"내 게임\"]')"));
             await ClickAsync(page, form + " [name=confirm]");
@@ -1170,7 +1186,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await TypeAsync(page, "#tab-work .add-form [name=path]", "C:/Windows");
         await page.EvalAsync("document.querySelector('#tab-work .add-form [name=confirm]').click()");
         await ClickAsync(page, "#tab-work .add-form .primary");
-        await page.WaitForAsync("document.querySelector('#tab-work .set-box .error-line')?.textContent", "거절한 까닭");
+        await page.WaitForAsync("document.querySelector('#tab-work .s-card .error-line')?.textContent", "거절한 까닭");
         Assert.Equal("C:/Windows", await page.EvalAsync<string>("document.querySelector('#tab-work .add-form [name=path]').value")); // 쓴 것은 그대로
     }
 
@@ -1196,7 +1212,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             await page.ResizeAsync(width, 900);
             await page.WaitForAsync($"innerWidth === {width}", $"{width} 배치");
             var outside = await page.EvalAsync<string>("(() => { const right = document.querySelector('.page').getBoundingClientRect().right; return [...document.querySelectorAll('.page *')]" +
-                ".filter(e => e.offsetParent && !e.closest('.sr-only, .out, .set-tabs') && e.getBoundingClientRect().right > right + 1).slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).join(' | '); })()");
+                ".filter(e => e.offsetParent && !e.closest('.sr-only, .out, .cat-nav') && e.getBoundingClientRect().right > right + 1).slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).join(' | '); })()");
             Assert.True(outside == "", $"{path} {width}: 넘침 {outside}");
             if (shots is null) continue;
             await page.EvalAsync($"document.documentElement.dataset.theme = '{(width is 1000 or 380 ? "light" : "dark")}'");

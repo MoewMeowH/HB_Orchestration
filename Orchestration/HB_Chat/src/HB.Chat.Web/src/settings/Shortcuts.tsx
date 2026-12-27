@@ -1,10 +1,13 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { postPage } from "../shared/api";
 import { dropHeldKey, fixedKeys, heldHotkey, hotkeyBase, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
-import { Section, useSave, Warn } from "./parts";
+import { Badge, Section, useSave, Warn } from "./parts";
 import { browserUse, everywhereNote, pick, whyNotEverywhere } from "./shortcutKeys";
 
 const giveUpMs = 20_000; // 누르지 않고 두면 그만둔다
+
+/** 키캡 하나씩. 글로 이으면 "Ctrl+Shift+B" 그대로다. */
+const Combo = ({ keys }: { keys: string }) => <span className="combo">{keys.split("+").map((k, i) => <Fragment key={k}>{i > 0 && "+"}<kbd>{keyText(k)}</kbd></Fragment>)}</span>;
 
 /** held는 데스크톱 앱이 지금 듣는 키 — now를 등록하지 못하면 앞의 키로 듣는다. */
 interface Line { id: Shortcut | HotkeyId; name: string; base: string; now: string; held?: string; note?: string }
@@ -61,11 +64,11 @@ export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id:
     const note = taking ? asking.why : (told?.id === l.id ? told.text : undefined) ?? l.note;
     return (
       <li key={l.id} data-shortcut={l.id}>
-        <div className="grow">{l.name}{note && <p className="warn-text note" role="status">{note}</p>}</div>
+        <div className="grow">{l.name}{l.id in saved.keys && <> <Badge kind="on">바꿈</Badge></>}{isHotkey(l) && saved.hotkeys && l.now && <> {l.held === l.now ? <Badge kind="ok">듣는 중</Badge> : l.note && <Badge kind="warn">등록 못 함</Badge>}</>}{note && <p className="warn-text note" role="status">{note}</p>}</div>
         {taking
           ? <KeyField name={l.name} hotkeys={!!saved.hotkeys} onKeys={(combo) => take(l, combo)} onWhy={(why) => setAsking({ id: l.id, why })} onStop={() => close(l)} onLeave={() => setAsking(null)} />
           : <div className="key-set">
-            {l.now ? <kbd>{keyText(l.now)}</kbd> : <span className="muted">꺼짐</span>}
+            {l.now ? <Combo keys={l.now} /> : <span className="muted">꺼짐</span>}
             <button type="button" className="btn" data-change aria-label={`${l.name} 바꾸기`} onClick={() => { setTold(null); setAsking({ id: l.id }); }}>바꾸기</button>
             <button type="button" className="btn" aria-label={`${l.name} 기본값으로`} onClick={() => reset(l)}>기본값</button>
             <button type="button" className="btn" aria-label={`${l.name} 끄기`} onClick={() => send(l, "ShortcutOff")}>끄기</button>
@@ -77,17 +80,17 @@ export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id:
   return (
     <div ref={box}>
       {saved.error && <Section title="저장된 단축키를 읽지 못했어요" warn><Warn>기본 키로 듣고 있어요. 고치기 전에는 바꿀 수 없어요 — {saved.error}</Warn></Section>}
-      <Section title="이 앱 안에서" save={save}>
+      <Section title="이 앱 안에서" desc="바꾸기를 누르고 새 키를 누르면 바로 저장돼요." save={save} also="핫키 키보드">
         <ul className="set-rows keys">{screen.map(row)}</ul>
         <p className="keys-open"><span className="muted">바로 열기</span>{opens.map((id) => <button key={id} type="button" className="btn" data-run={id} onClick={() => onRun(id)}>{shortcuts[id].name}</button>)}</p>
       </Section>
-      <Section title="다른 앱을 쓰는 중에도 (데스크톱 앱)" save={saveHotkey}>
+      <Section title="다른 앱을 쓰는 중에도 (데스크톱 앱)" desc="데스크톱 앱이 켜져 있으면 어디서든 들어요." save={saveHotkey} also="전역 핫키">
         {!saved.hotkeys && <p className="muted note">데스크톱 앱에서 받은 상태가 없어요. 여기서 바꾼 키는 데스크톱 앱을 켜면 들어요.</p>}
         <ul className="set-rows keys">{desktop.map(row)}</ul>
       </Section>
       <Section title="바꿀 수 없는 키">
         <ul className="set-rows keys">
-          {fixedKeys.map((f) => <li key={f.name}><span className="grow">{f.name}</span>{f.keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">고정</span></li>)}
+          {fixedKeys.map((f) => <li key={f.name}><span className="grow">{f.name}</span>{f.keys.map((k) => <Combo key={k} keys={k} />)}<span className="muted">고정</span></li>)}
         </ul>
       </Section>
     </div>
