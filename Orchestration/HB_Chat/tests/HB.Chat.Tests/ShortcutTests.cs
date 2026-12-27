@@ -239,6 +239,118 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         page.AssertNoErrors();
     }
 
+    private static string At(Room room, string more = "") => $"location.pathname + location.search === '/Room/{room.Id}{more}'";
+    private const string Flash = "document.querySelector('.flash').textContent";
+
+    /// <summary>오래 기다린 방부터 지금 방 다음으로 돈다. 갈 곳이 없으면 까닭을 잠깐 보인다. 쓰던 글은 방에 남는다.</summary>
+    [ReactFact]
+    public async Task Waiting_GoesRoundOldestFirst()
+    {
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        Room New(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
+        var (here, first, second) = (New("쓰는 방"), New("먼저 기다린 방"), New("나중에 기다린 방"));
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + here.Id), 1440, 900, "#text");
+        await page.WaitForAsync("document.querySelector('.sidebar [data-room]')", "방 목록을 받음");
+        await TypeAsync(page, "#text", "쓰던 글");
+        await PressAsync(page, "Ctrl+KeyJ");
+        await page.WaitForAsync(Flash + " === '기다리는 방이 없어요'", "없음");
+        await ShotAsync(page, "waiting-none");
+        await page.WaitForAsync(Flash + " === ''", "잠깐만 보임");
+        try
+        {
+            async Task WaitAsync(Room room)
+            {
+                hub.Send(room.Id, "approve please");
+                await page.WaitForAsync($"document.querySelector('.wait-badge.other')?.title.includes('{room.Title}')", "화면도 앎", ChatPage.TurnWait);
+            }
+            await WaitAsync(first);
+            await Task.Delay(50); // 마지막 활동 시각이 갈리게
+            await WaitAsync(second);
+
+            await PressAsync(page, "Ctrl+KeyJ");
+            await page.WaitForAsync(At(first) + " && document.activeElement.matches('#text')", "오래된 것부터, 초점은 입력칸");
+            await PressAsync(page, "Ctrl+KeyJ");
+            await page.WaitForAsync(At(second), "다음");
+            await PressAsync(page, "Ctrl+KeyJ");
+            await page.WaitForAsync(At(first), "처음으로 돌아옴");
+
+            hub.Stop(second.Id);
+            await page.WaitForAsync("!document.querySelector('.wait-badge.other')", "하나만 남음", ChatPage.TurnWait);
+            await PressAsync(page, "Ctrl+KeyJ");
+            await page.WaitForAsync(Flash + " === '이 방만 기다리고 있어요'", "지금 방뿐");
+            Assert.True(await page.EvalAsync<bool>(At(first)));
+            await page.EvalAsync("history.go(-3)");
+            await page.WaitForAsync(At(here) + " && document.querySelector('#text')?.value === '쓰던 글'", "쓰던 글이 남음");
+            await PressAsync(page, "Ctrl+KeyK");
+            await page.WaitForAsync("document.querySelector('.palette [data-key=waiting] kbd')?.textContent === 'Ctrl+J'", "명령 창에도");
+            await ClickAsync(page, ".palette [data-key=waiting]");
+            await page.WaitForAsync(At(first), "명령으로 감");
+            page.AssertNoErrors();
+
+            await using var mini = await browser.OpenAsync(app.NewUrl($"/Room/{here.Id}?view=mini"), 364, 491, ".wait-badge.other"); // 뒤에 연다 — 가려진 탭은 초점을 옮기지 못한다
+            await PressAsync(mini, "Ctrl+KeyJ");
+            await mini.WaitForAsync(At(first, "?view=mini") + " && document.activeElement.matches('#text')", "미니 창 그대로");
+            await PressAsync(mini, "Ctrl+KeyJ");
+            await mini.WaitForAsync(Flash + " === '이 방만 기다리고 있어요'", "미니 창에서도 알림");
+            await ShotAsync(mini, "waiting-only-mini");
+            mini.AssertNoErrors();
+        }
+        finally { hub.Stop(first.Id); hub.Stop(second.Id); }
+    }
+
+    /// <summary>한눈에 보기: 바꾼 키 · 끈 키 · 전역 단축키가 지금 듣는 대로 보인다. 키를 꺼도 설정에서 열 수 있다.</summary>
+    [ReactFact]
+    public async Task Overview_ShowsWhatIsHeard()
+    {
+        const string rows = "[...document.querySelectorAll('.key-sheet li')].map(l => l.querySelector('.grow').textContent + '=' + [...l.querySelectorAll('kbd, .muted')].map(k => k.textContent).join('/'))";
+        var keys = app.Services.GetRequiredService<ShortcutStore>();
+        Assert.Null(keys.Set("rooms", "Ctrl+Alt+KeyB"));
+        Assert.Null(keys.Set("find", ""));
+        Assert.Null(keys.Set("mini", "Ctrl+Alt+KeyM"));
+        app.Services.GetRequiredService<HotkeyStatus>().Take([new("mini", "Ctrl+Alt+KeyM", "", "다른 프로그램이 쓰고 있어요.")]);
+        var room = app.Store.Create("ws", PermissionLevel.Command, "opus", "보는 방");
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, "#text");
+        await page.WaitForAsync("document.querySelector('.hide-btn').title.includes('Ctrl+Alt+B')", "바꾼 키를 받음");
+        await PressAsync(page, "Ctrl+Slash");
+        await page.WaitForAsync("document.querySelector('.key-sheet[open]')", "열림");
+        Assert.Equal("방 · 명령 찾기=Ctrl+K|방 목록 접기 · 펴기=Ctrl+Alt+B|이 방에서 찾기=꺼짐|나를 기다리는 방으로 가기=Ctrl+J|단축키 한눈에 보기=Ctrl+/|미니 창 열기 · 닫기=등록 못 함|" +
+            "보내기=Enter|줄 바꾸기=Shift+Enter|닫기 · 그만두기=Esc|목록에서 고르기=↑/↓|터미널 복사 · 붙여넣기=Ctrl+C/Ctrl+V", await page.EvalAsync<string>(rows + ".join('|')"));
+        await ShotAsync(page, "sheet");
+        await PressAsync(page, "Ctrl+KeyK"); // 다른 창이 떠 있으면 듣지 않는다
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.palette')"));
+        await PressAsync(page, "Ctrl+Slash");
+        await page.WaitForAsync("!document.querySelector('.key-sheet')", "다시 누르면 닫힘");
+        await PressAsync(page, "Ctrl+Slash");
+        await page.WaitForAsync("document.querySelector('.key-sheet[open]')", "열림");
+        await ClickAsync(page, ".key-sheet > div:last-child .btn");
+        await page.WaitForAsync("location.pathname + location.hash === '/Settings#tab-keys' && document.querySelector('[data-shortcut=overview]') && !document.querySelector('.key-sheet')", "설정으로");
+
+        await ClickAsync(page, "[data-shortcut=overview] button:last-child");
+        await page.WaitForAsync("document.querySelector('[data-shortcut=overview]').textContent.includes('꺼짐')", "끔");
+        await PressAsync(page, "Ctrl+Slash");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.key-sheet')"));
+        foreach (var (id, opened) in new[] { ("overview", ".key-sheet[open]"), ("palette", ".palette[open]") })
+        {
+            await ClickAsync(page, $"[data-run={id}]");
+            await page.WaitForAsync($"document.querySelector('{opened}')", id);
+            await page.PressEscapeAsync();
+            await page.WaitForAsync($"!document.querySelector('{opened}')", id + " 닫힘");
+        }
+        await ClickAsync(page, "[data-run=waiting]");
+        await page.WaitForAsync(Flash + " === '기다리는 방이 없어요'", "기다리는 방");
+        await ShotAsync(page, "keys-all");
+        page.AssertNoErrors();
+
+        Assert.Null(keys.Set("overview", null));
+        await using var mini = await browser.OpenAsync(app.NewUrl($"/Room/{room.Id}?view=mini"), 284, 251, "#text");
+        await PressAsync(mini, "Ctrl+Slash");
+        await mini.WaitForAsync("document.querySelector('.key-sheet[open]')", "미니 창");
+        Assert.False(await mini.EvalAsync<bool>("document.querySelector('.key-sheet').textContent.includes('설정에서') || document.querySelector('.key-sheet').textContent.includes('방 목록')"));
+        Assert.True(await mini.EvalAsync<bool>("(r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('.key-sheet').getBoundingClientRect()) && document.querySelector('.key-cols').scrollWidth <= document.querySelector('.key-cols').clientWidth"));
+        await ShotAsync(mini, "sheet-mini");
+        mini.AssertNoErrors();
+    }
+
     private async Task<HttpStatusCode> TellAsync(params HotkeyState[] states) => await SendStatesAsync(app.BaseAddress.GetLeftPart(UriPartial.Authority), states);
     private async Task<HttpStatusCode> SendStatesAsync(string? origin, HotkeyState[] states)
     {

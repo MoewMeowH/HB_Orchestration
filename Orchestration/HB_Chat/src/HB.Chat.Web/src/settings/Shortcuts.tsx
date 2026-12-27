@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { postPage } from "../shared/api";
-import { fixedKeys, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
+import { fixedKeys, heldHotkey, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
 import { Section, useSave, Warn } from "./parts";
 import { browserUse, everywhereNote, pick, whyNotEverywhere } from "./shortcutKeys";
 
@@ -8,8 +8,10 @@ const giveUpMs = 20_000; // 누르지 않고 두면 그만둔다
 
 interface Line { id: Shortcut | HotkeyId; name: string; base: string; now: string; note?: string }
 
-/** 단축키 보기 · 바꾸기. onSaved는 저장된 것을 다시 받는다. */
-export function Shortcuts({ onSaved }: { onSaved: () => void }) {
+const opens = ["palette", "waiting", "overview"] as const; // 단추가 따로 없는 것 — 키를 꺼도 여기서 연다
+
+/** 단축키 보기 · 바꾸기. onSaved는 저장된 것을 다시 받고, onRun은 그 단축키의 일을 한다. */
+export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id: Shortcut) => void }) {
   const keys = useKeys();
   const saved = useSavedShortcuts();
   const save = useSave(onSaved);
@@ -21,8 +23,8 @@ export function Shortcuts({ onSaved }: { onSaved: () => void }) {
   const screen: Line[] = shortcutIds.map((id) => ({ id, name: shortcuts[id].name, base: shortcuts[id].keys, now: keys[id] }));
   const desktop: Line[] = hotkeyIds.map((id) => {
     const now = hotkeyOf(id, saved);
-    const state = saved.hotkeys?.find((h) => h.name === id && h.keys === now);
-    return { id, name: hotkeys[id].name, base: hotkeys[id].keys, now, note: state?.error ? `${state.error} ${state.held ? `지금은 앞의 키 ${keyText(state.held)}로 들어요.` : "지금은 듣지 않아요."}` : undefined };
+    const { held, error } = heldHotkey(id, saved);
+    return { id, name: hotkeys[id].name, base: hotkeys[id].keys, now, note: error ? `${error} ${held ? `지금은 앞의 키 ${keyText(held)}로 들어요.` : "지금은 듣지 않아요."}` : undefined };
   });
   const user = (combo: string, but: Line) => [...screen, ...desktop].find((l) => l.id !== but.id && l.now === combo);
   const isHotkey = (l: Line) => l.id in hotkeys;
@@ -73,7 +75,10 @@ export function Shortcuts({ onSaved }: { onSaved: () => void }) {
   return (
     <div ref={box}>
       {saved.error && <Section title="저장된 단축키를 읽지 못했어요" warn><Warn>기본 키로 듣고 있어요. 고치기 전에는 바꿀 수 없어요 — {saved.error}</Warn></Section>}
-      <Section title="이 앱 안에서" save={save}><ul className="set-rows keys">{screen.map(row)}</ul></Section>
+      <Section title="이 앱 안에서" save={save}>
+        <ul className="set-rows keys">{screen.map(row)}</ul>
+        <p className="keys-open"><span className="muted">바로 열기</span>{opens.map((id) => <button key={id} type="button" className="btn" data-run={id} onClick={() => onRun(id)}>{shortcuts[id].name}</button>)}</p>
+      </Section>
       <Section title="다른 앱을 쓰는 중에도 (데스크톱 앱)" save={saveHotkey}>
         {!saved.hotkeys && <p className="muted note">데스크톱 앱에서 받은 상태가 없어요. 여기서 바꾼 키는 데스크톱 앱을 켜면 들어요.</p>}
         <ul className="set-rows keys">{desktop.map(row)}</ul>

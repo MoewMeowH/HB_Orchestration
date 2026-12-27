@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Go } from "../shared/nav";
+import type { Shortcut } from "../shared/shortcuts";
 import { Connect } from "./Connect";
 import { DataTab } from "./DataTab";
 import { Decor } from "./Decor";
@@ -17,7 +18,7 @@ const asTab = (id: string | null) => tabs.find(([t]) => t === id)?.[0];
 const tabOf = (hash: string) => sections[hash.slice(1)] ?? (hash.startsWith("#tab-") ? asTab(hash.slice(5)) : undefined);
 
 /** 설정. place는 옮겨 올 때마다 새 객체 — 그때 주소 #이 가리키는 탭 · 섹션을 연다. */
-export function Settings({ place, warn, onTheme, go }: { place: { hash: string }; warn: boolean; onTheme: () => void; go: Go }) {
+export function Settings({ place, warn, onTheme, onRun, go }: { place: { hash: string }; warn: boolean; onTheme: () => void; onRun: (id: Shortcut) => void; go: Go }) {
   const [tab, setTab] = useState<TabId>(() => tabOf(place.hash) ?? asTab(localStorage.getItem(tabKey)) ?? "general");
   const [seen, setSeen] = useState(place);
   const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([tab])); // 한 번 연 탭은 숨기기만 한다 — 쓰던 글이 남게
@@ -47,7 +48,7 @@ export function Settings({ place, warn, onTheme, go }: { place: { hash: string }
       case "general": return <General active={active} onTheme={onTheme} />;
       case "work": return <Work active={active} go={go} />;
       case "connect": return <Connect active={active} />;
-      case "keys": return <Shortcuts onSaved={onTheme} />;
+      case "keys": return <Shortcuts onSaved={onTheme} onRun={onRun} />;
       case "decor": return <Decor active={active} />;
       case "data": return <DataTab active={active} />;
     }

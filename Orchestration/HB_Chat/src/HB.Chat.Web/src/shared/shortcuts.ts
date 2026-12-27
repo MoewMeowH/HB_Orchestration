@@ -10,6 +10,8 @@ export const shortcuts = {
   palette: { keys: "Ctrl+KeyK", name: "방 · 명령 찾기", notIn: ".term-host", overDialog: false },
   rooms: { keys: "Ctrl+KeyB", name: "방 목록 접기 · 펴기", notIn: ".term-host", overDialog: true },
   find: { keys: "Ctrl+KeyF", name: "이 방에서 찾기", notIn: ".term-host, .find", overDialog: false }, // 띠에서 한 번 더 누르면 브라우저 찾기
+  waiting: { keys: "Ctrl+KeyJ", name: "나를 기다리는 방으로 가기", notIn: ".term-host", overDialog: false },
+  overview: { keys: "Ctrl+Slash", name: "단축키 한눈에 보기", notIn: ".term-host", overDialog: false },
 } as const;
 export type Shortcut = keyof typeof shortcuts;
 export const shortcutIds = Object.keys(shortcuts) as Shortcut[];
@@ -55,6 +57,12 @@ export function takeShortcuts(next: ShortcutsJson | undefined) {
 export const useKeys = () => useSyncExternalStore(subscribe, () => keys);
 /** 전역 단축키에 정해진 키: 사용자가 바꾼 것 → 데스크톱이 알린 것(desktop.json에 적은 것일 수 있다) → 기본 키. */
 export const hotkeyOf = (id: HotkeyId, { keys: mine, hotkeys: told }: ShortcutsJson): string => mine[id] ?? told?.find((h) => h.name === id)?.keys ?? hotkeys[id].keys;
+/** 지금 정말 듣는 전역 단축키 (없으면 빈 글)와, 정해진 키를 못 듣는 까닭. */
+export function heldHotkey(id: HotkeyId, json: ShortcutsJson): { held: string; error?: string } {
+  const now = hotkeyOf(id, json);
+  const told = json.hotkeys?.find((h) => h.name === id && h.keys === now);
+  return told?.error ? { held: told.held, error: told.error } : { held: now };
+}
 
 export const useSavedShortcuts = () => useSyncExternalStore(subscribe, () => saved);
 
