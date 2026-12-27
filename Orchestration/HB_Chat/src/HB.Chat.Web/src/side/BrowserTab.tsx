@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { BrowserView } from "../api-types";
 import { roomUrl } from "../shared/api";
+import { phone } from "../shared/nav";
+import { BrowserPick } from "./BrowserPick";
 import type { Subscribe } from "./live";
 import type { TabProps } from "./Runs";
 
-/** 지휘자 브라우저 — 보기만 (누르기 · 입력은 받지 않는다). 화면은 바뀔 때만 알림으로 오므로 탭이 보일 때 마지막 화면을 한 번 받는다. */
+/** 지휘자 브라우저 — 보기만 (누르기 · 입력은 받지 않고, 지휘자에게 말할 요소를 고를 수만 있다). 화면은 바뀔 때만 알림으로 오므로 탭이 보일 때 마지막 화면을 한 번 받는다. */
 export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps & { view: BrowserView | null; subscribe: Subscribe }) {
   const [src, setSrc] = useState<string | null>(null);
   const open = !!view?.open;
@@ -29,13 +31,14 @@ export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps &
       abort.abort();
     };
   }, [room, shown, open, refresh, subscribe]);
+  const frame = open && src && <img className="browser-frame" src={src} alt="지휘자 브라우저 화면" onLoad={() => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); }} />;
   return (
     <div className="scroll">
       <p className={open ? "browser-state" : "browser-state muted"} title={view?.url ?? undefined}>
-        {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있어요. 지휘자가 웹 페이지를 열면 여기에 실시간으로 보여요 (보기만)."}
+        {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있어요. 지휘자에게 페이지를 열어 달라고 하면 여기에 실시간으로 보여요." + (phone ? "" : " 그 화면의 단추나 칸을 짚어 말할 수도 있어요.")}
       </p>
       {open && view.blocked && <p className="warn-line">막은 이동: {view.blocked} (허용되지 않은 사이트)</p>}
-      {open && src && <img className="browser-frame" src={src} alt="지휘자 브라우저 화면" onLoad={() => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); }} />}
+      {open && !phone ? <BrowserPick key={room} room={room} shown={shown} src={src}>{frame}</BrowserPick> : frame}
     </div>
   );
 }

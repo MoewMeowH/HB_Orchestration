@@ -133,6 +133,12 @@ button.f-row:hover { border-color: var(--accent); }
 .term-host { flex: 1; min-height: 0; border-radius: var(--radius-sm); background: #1e1e1e; overflow: hidden; }
 .browser-state { overflow-wrap: anywhere; font-size: 12.5px; }
 .browser-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.browser-view { position: relative; }
+.pick-layer { position: absolute; inset: 1px; overflow: hidden; pointer-events: none; } .pick-layer.on { pointer-events: auto; cursor: crosshair; } /* 그림 테두리 안쪽 — 자리를 이 상자로 잰다 */
+.pick-box { position: absolute; border: 2px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
+.pick-name { position: absolute; max-width: 100%; margin: 2px 0; padding: 1px 6px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.picked { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12.5px; }
+.picked .dock-tools { flex-wrap: wrap; } .picked pre { margin: 0; color: var(--text-secondary); font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .file > .dock-tools { position: sticky; top: -10px; z-index: 1; margin: -10px -14px 6px; padding: 10px 14px 8px; background: var(--bg-surface); } /* 줄로 바로 가도 "← 목록"이 보이게 */
 .file-text { display: flex; font: 12px/18px var(--mono); }
 .file-text pre { margin: 0; font: inherit; tab-size: 4; } .file-lines { flex: none; padding-right: 10px; color: var(--text-muted); text-align: right; user-select: none; }

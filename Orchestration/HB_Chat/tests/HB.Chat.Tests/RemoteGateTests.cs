@@ -60,7 +60,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [
         "/Index Get SubPickJson", "/Index Get TrashJson",
         "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
-        "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
+        "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get BrowserPick", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
         "/Room Post Peers", "/Room Post Redo", "/Room Post Restore",

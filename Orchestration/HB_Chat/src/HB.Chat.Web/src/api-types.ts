@@ -101,6 +101,11 @@ export interface BgTaskView {
   until: string;
 }
 
+export interface BrowserPickJson {
+  why?: string | null;
+  picks: PickedJson[];
+}
+
 export interface BrowserView {
   open: boolean;
   url?: string | null;
@@ -723,6 +728,15 @@ export interface PersonJson {
   color?: string | null;
   image?: string | null;
   source?: string | null;
+}
+
+export interface PickedJson {
+  label: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  text?: string | null;
 }
 
 export interface PostedJson {
