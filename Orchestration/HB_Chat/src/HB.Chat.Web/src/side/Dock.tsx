@@ -186,7 +186,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
       case "runs": return <Runs {...props} open={run} onOpen={onRun} onGo={onGo} />;
       case "files": return <Attachments {...props} />;
       case "docs": return <Docs {...props} open={doc} onOpen={setDoc} file={file} onFile={onFile} />;
-      case "changes": return <Changes {...props} open={diff} onOpen={setDiff} />;
+      case "changes": return <Changes {...props} open={diff} onOpen={setDiff} onFile={(path) => onFile({ path, line: null })} />;
       case "mcp": return <Connections {...props} askRest={askRest} />;
       case "term": return <Terminals room={room} list={live.terminals} shown={shown} shells={info.data?.shells ?? []} agents={!!info.data?.runsCommands} infoError={info.data ? null : info.error} onRetry={info.reload} subscribe={subscribe} />;
       case "browser": return <BrowserTab {...props} view={live.browser} subscribe={subscribe} />;

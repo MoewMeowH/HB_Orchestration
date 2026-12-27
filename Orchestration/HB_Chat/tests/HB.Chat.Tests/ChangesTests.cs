@@ -460,6 +460,7 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
         async Task<ChangesJson> Changes() => await client.GetAsync<ChangesJson>($"/Room/{me.Id}?handler=ChangesJson");
         var changes = await Changes();
         Assert.Equal((1, 1, 1, 1), (changes.Mine, changes.Other, changes.Unknown, changes.StagedNotMineCount));
+        Assert.Equal("", changes.Under);
         var theirs = Assert.Single(changes.StagedNotMine);
         Assert.Equal(("theirs.txt", "옆 방"), (theirs.Path, theirs.OtherName));
 

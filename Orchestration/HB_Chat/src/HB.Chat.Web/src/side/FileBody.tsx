@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { FileJson } from "../api-types";
 import { Html } from "../chat/Body";
+import { useFileMenu } from "../chat/fileMenu";
 import type { FileAt } from "../chat/fileRefs";
 import { errorText, roomJson } from "../shared/api";
 import { followDocLink } from "./docLinks";
 
 /** 대화에서 누른 파일을 읽기 전용 글로 보인다. 줄이 없는 .md는 그려서, 나머지는 줄 번호와 함께. */
 export function FileBody({ room, at, onOpen }: { room: string; at: FileAt; onOpen: (at: FileAt | null) => void }) {
+  const menu = useFileMenu(room);
   const [file, setFile] = useState<FileJson | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -21,7 +23,7 @@ export function FileBody({ room, at, onOpen }: { room: string; at: FileAt; onOpe
     <div className="scroll file">
       <div className="dock-tools">
         <button type="button" className="btn" autoFocus onClick={() => onOpen(null)}>← 목록</button>
-        <span className="path mono" title={at.path}><bdi>{at.path}</bdi></span>
+        <span className="path mono" title={at.path} onContextMenu={(e) => menu(e, at)}><bdi>{at.path}</bdi></span>
         <button type="button" className="btn" onClick={copy}>{copied ? "복사됨" : "경로 복사"}</button>
       </div>
       {why && <p className="error-line" role="alert">{why}</p>}

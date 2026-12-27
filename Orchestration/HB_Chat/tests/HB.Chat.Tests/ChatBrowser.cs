@@ -184,8 +184,11 @@ public sealed class ChatPage : IAsyncDisposable
     public Task PressEnterAsync() => PressAsync("Enter", 13, "\r");
 
     /// <summary>진짜 마우스 — 끌어 놓기(drag)와 pointer capture는 스크립트가 만든 이벤트로는 돌지 않는다. type은 mousePressed · mouseMoved · mouseReleased.</summary>
-    public Task MouseAsync(string type, double x, double y) =>
-        _cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = "left", ["buttons"] = type == "mouseReleased" ? 0 : 1, ["clickCount"] = 1 });
+    public Task MouseAsync(string type, double x, double y, bool right = false, bool shift = false) =>
+        _cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = right ? "right" : "left", ["buttons"] = type == "mouseReleased" ? 0 : right ? 2 : 1, ["clickCount"] = 1, ["modifiers"] = shift ? 8 : 0 });
+
+    /// <summary>키보드의 메뉴 키 — 초점 자리에서 우클릭 메뉴를 연다.</summary>
+    public Task PressMenuKeyAsync() => PressAsync("ContextMenu", 93);
 
     private async Task PressAsync(string key, int code, string text = "")
     {

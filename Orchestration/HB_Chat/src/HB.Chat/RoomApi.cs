@@ -11,7 +11,7 @@ namespace HB.Chat;
 /// Steps("2/5") · Workspace · StatusLine(지휘자 상태 한 줄, NeedsYou면 사용자가 할 일) · Lead(하위 방의 총괄 방) · Pinned(목록 맨 위에 고정)는 React 방 목록이 쓴다.
 /// </summary>
 public sealed record RoomRow(string Id, string Title, string Activity, bool Failed, int Unread, string Face, DateTimeOffset LastAt, string? Preview = null,
-    string? FaceUrl = null, int Background = 0, string? Steps = null, string Workspace = "", string? StatusLine = null, bool NeedsYou = false, string? Lead = null, bool Pinned = false);
+    string? FaceUrl = null, int Background = 0, string? Steps = null, string Workspace = "", string? StatusLine = null, bool NeedsYou = false, string? Lead = null, bool Pinned = false, bool Codex = false);
 
 /// <summary>
 /// `GET /api/rooms`: 휴지통 밖 방 요약, 최근 활동 순. 데스크톱 앱이 서버가 HB Chat인지 확인하고
@@ -30,5 +30,5 @@ public static class RoomApi
     public static IReadOnlyList<RoomRow> Rows(IEnumerable<RoomSummary> rooms, bool withPreview = false, Func<RoomSummary, string?>? faceUrl = null) =>
         [.. rooms.Select(r => new RoomRow(r.Id, r.Title, r.Activity.ToString(), r.Failed, r.Unread, r.Face.ToString(), r.LastAt,
             withPreview ? r.Preview : null, faceUrl?.Invoke(r), r.Background, r.Steps, r.Workspace,
-            r.Status?.NeedsAction ?? r.Status?.Detail, r.Status?.NeedsAction is not null, r.Lead, r.Pinned))];
+            r.Status?.NeedsAction ?? r.Status?.Detail, r.Status?.NeedsAction is not null, r.Lead, r.Pinned, r.Codex))];
 }

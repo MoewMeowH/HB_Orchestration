@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import type { ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
+import { useFileMenu } from "../chat/fileMenu";
 import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
 import { shortTime } from "../shared/format";
@@ -8,7 +9,7 @@ import { CommentCard, DiffView } from "./Diff";
 import type { TabProps } from "./Runs";
 
 /** 변경 탭: 파일 목록 → 누르면 diff. diff를 보는 동안 목록은 다시 받지 않고, 보고 있는 diff도 그대로 둔다. */
-export function Changes({ room, shown, refresh, open, onOpen }: TabProps & { open: string | null; onOpen: (path: string | null) => void }) {
+export function Changes({ room, shown, refresh, open, onOpen, onFile }: TabProps & { open: string | null; onOpen: (path: string | null) => void; onFile: (path: string) => void }) {
   const { data, error, setData, reload } = useRoomJson<ChangesJson>(room, "ChangesJson", shown && open === null, refresh);
   return (
     <>
@@ -24,14 +25,14 @@ export function Changes({ room, shown, refresh, open, onOpen }: TabProps & { ope
         </div>
         {error && <p className="error-line" role="alert">변경 목록을 받지 못했어요 — {error}</p>}
         {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
-        {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
+        {data && <List data={data} room={room} onOpen={onOpen} onFile={onFile} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
       </div>
       {open !== null && <div className="scroll"><DiffView key={open} room={room} path={open} onBack={() => onOpen(null)} /></div>}
     </>
   );
 }
 
-function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: string; onOpen: (path: string) => void; onDeleted: (id: string) => void }) {
+function List({ data, room, onOpen, onFile, onDeleted }: { data: ChangesJson; room: string; onOpen: (path: string) => void; onFile: (path: string) => void; onDeleted: (id: string) => void }) {
   const insert = useContext(InsertContext);
   return (
     <>
@@ -63,7 +64,7 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
             </div>
           )}
           {data.files.length === 0 && <p className="muted">바뀐 파일이 없어요.</p>}
-          {data.files.map((f) => <FileRow key={f.path} f={f} onOpen={onOpen} />)}
+          {data.files.map((f) => <FileRow key={f.path} f={f} here={inFolder(f, data.under)} room={room} onOpen={onOpen} onFile={onFile} />)}
           {data.orphans.length > 0 && <Orphans room={room} list={data.orphans} onDeleted={onDeleted} />}
         </>
       )}
@@ -73,9 +74,18 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
 
 const statusNames: Record<string, string> = { A: "추가", M: "수정", D: "삭제", R: "이름", C: "복사", U: "충돌", "?": "새 파일" };
 
-function FileRow({ f, onOpen }: { f: ChangeFileJson; onOpen: (path: string) => void }) {
+/** 목록의 경로(저장소 루트 기준)를 작업 폴더 기준으로. 지웠거나 작업 폴더 밖의 파일이면 null. */
+function inFolder(f: ChangeFileJson, under: string | null | undefined): string | null {
+  if (under == null || f.status === "D") return null;
+  if (under === "") return f.path;
+  return f.path.toLowerCase().startsWith(`${under.toLowerCase()}/`) ? f.path.slice(under.length + 1) : null;
+}
+
+function FileRow({ f, here, room, onOpen, onFile }: { f: ChangeFileJson; here: string | null; room: string; onOpen: (path: string) => void; onFile: (path: string) => void }) {
+  const menu = useFileMenu(room);
   return (
-    <button type="button" className="f-row" data-change={f.path} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path} onClick={() => onOpen(f.path)}>
+    <button type="button" className="f-row" data-change={f.path} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path} onClick={() => onOpen(f.path)}
+      onContextMenu={(e) => menu(e, here === null ? { path: f.path, gone: true } : { path: here, view: () => onFile(here) })}>
       <span className={`st ${f.status === "?" || f.status === "A" ? "add" : f.status === "D" || f.status === "U" ? "del" : "mod"}`}>{statusNames[f.status] ?? f.status}</span>
       <span className="path"><bdi>{f.path}</bdi></span>
       {f.staged && <span className="badge">staged</span>}

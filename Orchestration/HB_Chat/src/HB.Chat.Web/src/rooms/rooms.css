@@ -18,6 +18,7 @@
 .room.waits { background-image: linear-gradient(var(--ochre-soft), var(--ochre-soft)); }
 .room.rests { background-image: linear-gradient(var(--sky-soft), var(--sky-soft)); }
 .room.sub { margin-left: 22px; }
+.room > .rename { flex: 1; min-width: 0; }
 .sub-head { display: flex; align-items: center; gap: 6px; margin-left: 22px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
 .sub-head:hover { background: var(--bg-hover); }
 .av { position: relative; width: 32px; height: 32px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--bg-elevated); color: var(--text-secondary); font-weight: 700; }

@@ -60,6 +60,17 @@ public sealed class DesktopLogicTests : IDisposable
     public void HouseRoom_OnlyChatOriginHousePage(string? url, string? room) => Assert.Equal(room, Policy.HouseRoom(url));
 
     [Theory]
+    [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=Launch", true)]
+    [InlineData("GET", "http://localhost:5290/Room/0123456789ab?handler=Launch", false)]
+    [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=LaunchAll", false)]
+    [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=Send&x=handler=Launch", false)]
+    [InlineData("POST", "http://localhost:5290/Room/x?handler=Launch", false)]
+    [InlineData("POST", "http://localhost:5280/Room/0123456789ab?handler=Launch", false)] // 대시보드 출처
+    [InlineData("POST", "https://example.com/Room/0123456789ab?handler=Launch", false)]
+    [InlineData(null, null, false)]
+    public void OpensWindow_OnlyLaunchPostFromChat(string? method, string? url, bool opens) => Assert.Equal(opens, Policy.OpensWindow(method, url));
+
+    [Theory]
     [InlineData("about:srcdoc", true)]
     [InlineData("about:blank", true)]
     [InlineData("https://example.com/?leak=1", false)]  // 위젯이 스스로 밖으로 (0번 실측)

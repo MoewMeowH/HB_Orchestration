@@ -390,6 +390,12 @@ public sealed class MainForm : Form
         // 그 방을 열면(방 전환은 pushState라 SourceChanged로 온다) 안 본 실패 표시를 지운다
         // 설정 화면에 들어가고 나오면 탭 줄의 눌린 단추도 바꾼다 (4차 B1)
         if (tab == AppTab.Chat) core.SourceChanged += (_, _) => { UpdateTray(); UpdateTabs(); };
+        // Windows는 앞에 있는 프로그램이 허락해야 다른 프로그램의 새 창을 앞에 띄운다 — 서버는 앞에 있지 않아 이 창이 요청을 보내기 직전에 허락한다 (실측)
+        if (tab == AppTab.Chat)
+        {
+            core.AddWebResourceRequestedFilter(new Uri(_chatUrl, "/Room/*handler=Launch").AbsoluteUri, CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, e) => { if (_policy.OpensWindow(e.Request.Method, e.Request.Uri)) AllowSetForegroundWindow(AnyProcess); };
+        }
         var reloads = new ReloadLimit();
         core.ProcessFailed += (_, e) =>
         {
@@ -907,6 +913,11 @@ public sealed class MainForm : Form
         if (InvokeRequired) BeginInvoke(() => ApplyTheme(_theme));
         else ApplyTheme(_theme);
     }
+
+    private const int AnyProcess = -1; // ASFW_ANY — 창을 여는 것은 탐색기 · Rider라 어느 프로세스인지 미리 알 수 없다
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int process);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);

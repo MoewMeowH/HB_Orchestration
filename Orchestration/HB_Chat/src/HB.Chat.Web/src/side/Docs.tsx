@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DocGroupJson, DocLinkJson, DocRowJson, DocsJson } from "../api-types";
 import { Html } from "../chat/Body";
+import { useFileMenu } from "../chat/fileMenu";
 import type { FileAt } from "../chat/fileRefs";
 import { errorText, getText, roomUrl } from "../shared/api";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -28,10 +29,10 @@ export function Docs({ room, shown, refresh, open, onOpen, file, onFile }: TabPr
             {(handled || data.roomFailed) && <h3 className="side-h">이 방에서 다룬 문서</h3>}
             {data.roomFailed && <p className="muted">세션 기록을 읽지 못했어요.</p>}
             {handled?.length === 0 && <p className="muted">이 방에서 다룬 계획서 · 로그가 없어요.</p>}
-            {handled?.map((g) => <Group key={g.folder} g={g} named={handled.length > 1} onOpen={onOpen} />)}
+            {handled?.map((g) => <Group key={g.folder} room={room} g={g} named={handled.length > 1} onOpen={onOpen} />)}
             <details className="docs-folder" open={folderOpen}>
               <summary className="side-h" onClick={(e) => { e.preventDefault(); setFolder(!folderOpen); }}>작업 폴더 최근</summary>
-              {data.recent.map((g) => <Group key={g.folder} g={g} named onOpen={onOpen} />)}
+              {data.recent.map((g) => <Group key={g.folder} room={room} g={g} named onOpen={onOpen} />)}
             </details>
           </>
         )}
@@ -42,25 +43,25 @@ export function Docs({ room, shown, refresh, open, onOpen, file, onFile }: TabPr
   );
 }
 
-function Group({ g, named, onOpen }: { g: DocGroupJson; named: boolean; onOpen: Open }) {
+function Group({ room, g, named, onOpen }: { room: string; g: DocGroupJson; named: boolean; onOpen: Open }) {
   return (
     <div className="docs-group">
       {named && <p><b>{g.name}</b> <span className="muted mono">{g.folder}</span></p>}
-      {g.index && <p><DocLink doc={{ ...g.index, title: "작업 로그 색인" }} onOpen={onOpen} /> <span className="muted">{g.indexAt}</span></p>}
-      <DocRows rows={g.rows} onOpen={onOpen} />
+      {g.index && <p><DocLink room={room} doc={{ ...g.index, title: "작업 로그 색인" }} onOpen={onOpen} /> <span className="muted">{g.indexAt}</span></p>}
+      <DocRows room={room} rows={g.rows} onOpen={onOpen} />
       {g.looseLogs.length > 0 && <p className="muted">짝 계획서가 없는 로그</p>}
-      <DocRows rows={g.looseLogs} onOpen={onOpen} />
+      <DocRows room={room} rows={g.looseLogs} onOpen={onOpen} />
     </div>
   );
 }
 
-function DocRows({ rows, onOpen }: { rows: DocRowJson[]; onOpen: Open }) {
+function DocRows({ room, rows, onOpen }: { room: string; rows: DocRowJson[]; onOpen: Open }) {
   return (
     <ul className="rows">
       {rows.map((r) => (
         <li key={r.doc.path}>
-          <DocLink doc={r.doc} onOpen={onOpen} />
-          {r.log && <DocLink doc={{ ...r.log, title: "로그" }} onOpen={onOpen} />}
+          <DocLink room={room} doc={r.doc} onOpen={onOpen} />
+          {r.log && <DocLink room={room} doc={{ ...r.log, title: "로그" }} onOpen={onOpen} />}
           <span className="muted">{r.isLog && "로그 · "}{r.note}</span>
           {r.status && <div className="muted doc-status" title={r.status}>{r.status}</div>}
         </li>
@@ -69,11 +70,13 @@ function DocRows({ rows, onOpen }: { rows: DocRowJson[]; onOpen: Open }) {
   );
 }
 
-const DocLink = ({ doc, onOpen }: { doc: DocLinkJson; onOpen: Open }) => (
-  <button type="button" className="link" data-doc={doc.path} onClick={() => onOpen(doc.path)}>{doc.title}</button>
-);
+function DocLink({ room, doc, onOpen }: { room: string; doc: DocLinkJson; onOpen: Open }) {
+  const menu = useFileMenu(room);
+  return <button type="button" className="link" data-doc={doc.path} onClick={() => onOpen(doc.path)} onContextMenu={(e) => menu(e, { path: doc.path, view: () => onOpen(doc.path) })}>{doc.title}</button>;
+}
 
 function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (path: string | null) => void }) {
+  const menu = useFileMenu(room);
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -86,7 +89,7 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
     <div className="scroll">
       <div className="dock-tools">
         <button type="button" className="btn" autoFocus onClick={() => onOpen(null)}>← 목록</button>
-        <span className="path mono" title={path}><bdi>{path}</bdi></span>
+        <span className="path mono" title={path} onContextMenu={(e) => menu(e, { path })}><bdi>{path}</bdi></span>
       </div>
       {error && <p className="error-line" role="alert">문서를 열지 못했어요 — {error}. 작업 폴더 docs의 계획서 · 작업 로그만 열려요.</p>}
       {html === null && !error && <p className="muted">받는 중…</p>}

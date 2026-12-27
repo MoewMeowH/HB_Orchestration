@@ -57,6 +57,7 @@ builder.Services.AddSingleton<RunTokens>(); // 앱 MCP 실행 토큰
 builder.Services.AddSingleton(sp => new Terminals(sp.GetRequiredService<RunTokens>()));
 builder.Services.AddSingleton<McpProbe>(); // 곁칸 연결 탭 "확인"
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Launcher>(); // 우클릭 메뉴: 탐색기 · 터미널 · Rider로 열기
 // 지휘자 브라우저: 방마다 화면 없는 Chrome(없으면 Edge) · 별도 프로필 — 같은 앱 MCP
 builder.Services.AddSingleton(sp => new AgentBrowser(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder,
     blockedPorts: () => TerminalMcp.BlockedPorts(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>(), sp.GetRequiredService<IOptions<ChatOptions>>().Value),

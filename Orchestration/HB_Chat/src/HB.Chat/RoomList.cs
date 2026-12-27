@@ -34,6 +34,9 @@ public sealed record RoomSummary(
 
     /// <summary>목록 맨 위 "고정"에 둔 방.</summary>
     public bool Pinned { get; init; }
+
+    /// <summary>Codex 방 (복제할 수 없다).</summary>
+    public bool Codex { get; init; }
 }
 
 /// <summary>말풍선 한 쪽: 보일 말들과 그 앞에 더 있는지 (50개씩 위로 불러오기).</summary>
@@ -75,6 +78,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             StickerPack = room.StickerPack,
             Lead = room.Lead,
             Pinned = room.Pinned,
+            Codex = room.IsCodexConductor,
         };
     }
 

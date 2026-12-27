@@ -6,8 +6,8 @@ import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { emptyDraft, subRequest, SubPicker, usePicks, type SubChoice } from "../side/SubPicker";
 
-/** 첫 화면: 방 색인 알림과 새 방 만들기. */
-export function NewRoom({ onPick, go }: { onPick: (id: string) => void; go: Go }) {
+/** 첫 화면: 방 색인 알림과 새 방 만들기. place는 옮겨 올 때마다 새 객체 — 그때 주소가 가리키는 작업 폴더를 고른다. */
+export function NewRoom({ place, onPick, go }: { place: { workspace: string | null }; onPick: (id: string) => void; go: Go }) {
   const { data, error, reload } = useJson<HomeJson>("/?handler=HomeJson", true, 0);
   return (
     <>
@@ -17,7 +17,7 @@ export function NewRoom({ onPick, go }: { onPick: (id: string) => void; go: Go }
         <>
           <StoreNotice data={data} />
           <Notices notices={data.notices} onChanged={reload} />
-          <Form data={data} onPick={onPick} go={go} />
+          <Form data={data} place={place} onPick={onPick} go={go} />
         </>
       )}
     </>
@@ -62,9 +62,12 @@ export function Notices({ notices, onChanged }: { notices: WorktreeNoticeJson[];
 
 const Options = ({ list }: { list: OptionJson[] }) => list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
 
-function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => void; go: Go }) {
+function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace: string | null }; onPick: (id: string) => void; go: Go }) {
   const [title, setTitle] = useState("");
-  const [workspace, setWorkspace] = useState(data.workspaces[0]?.name ?? "");
+  const asked = data.workspaces.find((w) => w.name.toLowerCase() === place.workspace?.toLowerCase())?.name;
+  const [workspace, setWorkspace] = useState(asked ?? data.workspaces[0]?.name ?? "");
+  const [seen, setSeen] = useState(place);
+  if (seen !== place) { setSeen(place); if (asked) setWorkspace(asked); }
   const [level, setLevel] = useState("Command");
   const [wantCodex, setWantCodex] = useState(false);
   // 엔진마다 고른 것을 따로 둔다 — 엔진을 오가도 남게
