@@ -63,7 +63,7 @@ export function Header(p: HeaderProps) {
           <div className="hdr-facts">
             <span className="badge" title={chat.levelText}>{chat.levelName}</span>
             <span className="mono muted cut" title="모델 · 추론 강도 (방 정보 탭에서 바꿔요)">{chat.model}{chat.effort && ` · ${chat.effort}`}</span>
-            {chat.contextTokens != null && <Context used={chat.contextTokens} size={chat.contextWindow} />}
+            {chat.contextTokens != null && <Context used={chat.contextTokens} size={chat.compactAt} max={chat.contextWindow} />}
             {chat.costUsd != null && <span className="muted note" title="이 방 누적 예상 비용 (claude 추정)">≈${chat.costUsd.toFixed(3)}</span>}
           </div>
         )}
@@ -86,10 +86,11 @@ export function Header(p: HeaderProps) {
   );
 }
 
-function Context({ used, size }: { used: number; size?: number | null }) {
+/** 막대는 자동으로 압축되는 곳까지 찬 정도 — 모델 최대는 그 전에 닿지 않는다. */
+function Context({ used, size, max }: { used: number; size?: number | null; max?: number | null }) {
   const share = size ? Math.min(100, (used * 100) / size) : 0;
   return (
-    <span className="ctx muted note" title="마지막 턴까지 쓴 컨텍스트 / 모델 최대 (토큰)">
+    <span className="ctx muted note" title={`마지막 턴까지 쓴 컨텍스트 / 자동으로 압축되는 곳 (토큰, 어림)${max ? `\n모델 최대 ${tokens(max)}` : ""}`}>
       <span className="ctx-bar"><span style={{ width: `${share}%` }} /></span>컨텍스트 {tokens(used)}{size ? ` / ${tokens(size)}` : ""}
     </span>
   );

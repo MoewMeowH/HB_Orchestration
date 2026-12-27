@@ -66,6 +66,43 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.DoesNotContain("hidden-2", text);
     }
 
+    /// <summary>컨텍스트 목록은 압축에 가까운 방부터. 휴지통 방 · Codex 방 · 아직 모르는 방은 없다.</summary>
+    [Fact]
+    public async Task LimitsJson_ListsContexts_NearestCompactFirst()
+    {
+        Room With(string title, long tokens, Func<Room, Room>? change = null)
+        {
+            var room = app.Room(title);
+            app.Store.Update(room.Id, r => (change?.Invoke(r) ?? r) with { ContextTokens = tokens, ContextWindow = 1_000_000 });
+            return room;
+        }
+        var ids = new[]
+        {
+            With("반쯤", 125_000).Id, With("넘침", 300_000).Id, With("작은 모델", 125_250, r => r).Id,
+            With("휴지통", 200_000, r => r with { DeletedAt = DateTimeOffset.Now }).Id, With("Codex", 200_000, r => r with { Engine = RoomEngines.Codex }).Id, app.Room("안 돈 방").Id,
+        };
+        app.Store.Update(ids[2], r => r with { ContextWindow = 200_000 });
+        var got = (await GetAsync("/?handler=LimitsJson"))["contexts"]!.AsArray().Where(c => ids.Contains((string)c!["room"]!));
+        Assert.Equal([("넘침", 100, 250_000), ("작은 모델", 75, 167_000), ("반쯤", 50, 250_000)],
+            got.Select(c => ((string)c!["title"]!, (double)c["percent"]!, (int)c["compactAt"]!)));
+    }
+
+    /// <summary>Codex 방이 쓴 것은 그 스레드의 방 몫으로, 방이 아닌 Codex 세션은 따로.</summary>
+    [Fact]
+    public async Task SharesJson_CodexRoomGetsItsThread()
+    {
+        var room = app.Room("Codex 방");
+        var (mine, other) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        app.Store.Update(room.Id, r => r with { Engine = RoomEngines.Codex, CodexThread = mine });
+        var now = DateTimeOffset.Now;
+        var folder = Directory.CreateDirectory(Path.Combine(app.Dir, "codex", "sessions", $"{now:yyyy}", $"{now:MM}", $"{now:dd}")).FullName;
+        File.WriteAllText(Path.Combine(folder, $"rollout-{now:yyyy-MM-ddTHH-mm-ss}-{mine}.jsonl"), UsageSharesTests.Codex(now, 300, 300, 0, 0));
+        File.WriteAllText(Path.Combine(folder, $"rollout-{now:yyyy-MM-ddTHH-mm-ss}-{other}.jsonl"), UsageSharesTests.Codex(now, 100, 100, 0, 0));
+        var table = (await GetAsync("/?handler=SharesJson"))["tables"]!.AsArray().First(t => (string)t!["source"]! == "Codex");
+        Assert.Equal([(room.Id, "Codex 방", 75), (null, "방이 아닌 세션", 25)],
+            table!["rows"]!.AsArray().Select(r => ((string?)r!["room"], (string)r["title"]!, (double)r["percent"]!)));
+    }
+
     /// <summary>폴더 목록은 저장과 같은 토큰을 거치고, 고를 수 없는 까닭은 쓸 곳마다 다르다.</summary>
     [Fact]
     public async Task Folders_NeedToken_WhyDependsOnUse()
@@ -168,6 +205,44 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, ".shares-head [aria-pressed=false]");
         Assert.Equal("몫 1 18% 그중 서브에이전트 50%", (await page.EvalAsync<string>(Lines)).Split('|')[0]); // 2000 / 11000
         await ClickAsync(page, ".share-row .link");
+        await page.WaitForAsync($"location.pathname === '/Room/{rooms[0].Id}'", "그 방");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>한도 칸을 펴면 언제 바닥날지와 방마다 컨텍스트를 보인다. 접힌 줄에는 넣지 않는다.</summary>
+    [ReactFact]
+    public async Task Limits_ShowPaceAndContexts()
+    {
+        var now = DateTimeOffset.Now;
+        // 5시간 창: 세 시간에 90% → 20분 뒤. 7일 창: 닷새에 10% → 안 바닥남
+        app.Services.GetRequiredService<UsageLimits>().SaveClaude(new RateLimitEvent([new LimitWindow("five_hour", 90, now.AddHours(2), null), new LimitWindow("seven_day", 10, now.AddDays(2), null)], null, null), now);
+        var rooms = Enumerable.Range(1, 7).Select(i => app.Room($"찬 방 {i}")).ToList();
+        foreach (var (room, i) in rooms.Select((r, i) => (r, i))) app.Store.Update(room.Id, r => r with { ContextTokens = 240_000 - i * 25_000, ContextWindow = 1_000_000, LastRunAt = now });
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.limits')", "한도 칸");
+        Assert.DoesNotContain("빠르기", await page.EvalAsync<string>("document.querySelector('.limits > summary').textContent"));
+        await ClickAsync(page, ".limits > summary");
+        await page.WaitForAsync("document.querySelectorAll('.context-row').length === 7", "방 일곱");
+        var body = await page.EvalAsync<string>("document.querySelector('.limit-body').textContent");
+        Assert.Contains("지금 빠르기면 초기화 전에 안 바닥나요", body);
+        Assert.Matches("지금 빠르기면 [^.]+쯤 바닥나요", body);
+        Assert.Contains("바닥나요", await page.EvalAsync<string>("document.querySelector('.limit-row .warn-text.limit-reset').textContent"));
+        Assert.StartsWith("찬 방 1 96% 240K / 250K", await page.EvalAsync<string>("document.querySelector('.context-row').innerText.replace(/\\s+/g, ' ')"));
+        const string Shown = "[...document.querySelectorAll('.context-row')].filter(e => e.checkVisibility()).length";
+        Assert.Equal(5, await page.EvalAsync<int>(Shown));
+        await ClickAsync(page, ".contexts summary");
+        await page.WaitForAsync(Shown + " === 7", "접힌 둘도");
+        Assert.True(await page.EvalAsync<bool>("!!document.querySelector('.limits').open && !!document.querySelector('.shares')")); // 안쪽을 펴도 바깥은 그대로
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots)
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+                await page.EvalAsync("document.querySelector('.limit-body').scrollTo(0, 0)");
+                await page.ScreenshotAsync(Path.Combine(shots, $"limits-{theme}.png"));
+                await page.EvalAsync("document.querySelector('.contexts').scrollIntoView()");
+                await page.ScreenshotAsync(Path.Combine(shots, $"contexts-{theme}.png"));
+            }
+        await ClickAsync(page, ".context-row .link");
         await page.WaitForAsync($"location.pathname === '/Room/{rooms[0].Id}'", "그 방");
         page.AssertNoErrors();
     }

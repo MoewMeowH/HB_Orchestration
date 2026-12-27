@@ -142,6 +142,7 @@ export interface ChatJson {
   effort?: string | null;
   contextTokens?: number | null;
   contextWindow?: number | null;
+  compactAt?: number | null;
   costUsd?: number | null;
   dashboard?: string | null;
   trashDays?: number | null;
@@ -461,11 +462,14 @@ export interface LimitWindowJson {
   level?: string | null;
   percent: number;
   reset: string;
+  pace?: string | null;
+  runsOut: boolean;
 }
 
 export interface LimitsJson {
   sources: LimitSourceJson[];
   alerts: LimitAlertJson[];
+  contexts: RoomContextJson[];
 }
 
 export interface LiveEvent {
@@ -775,6 +779,15 @@ export interface ReposJson {
   noRules?: string | null;
 }
 
+export interface RoomContextJson {
+  room: string;
+  title: string;
+  tokens: number;
+  compactAt: number;
+  percent: number;
+  at?: string | null;
+}
+
 export interface RoomEdit {
   path: string;
   at: string;
@@ -799,6 +812,7 @@ export interface RoomInfoJson {
   session?: string | null;
   contextTokens?: number | null;
   contextWindow?: number | null;
+  compactAt?: number | null;
   costUsd?: number | null;
   inputTokens: number;
   outputTokens: number;

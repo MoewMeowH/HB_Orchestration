@@ -10,11 +10,11 @@ public sealed record OptionJson(string Value, string Label, bool Disabled = fals
 /// <summary>권한 단계 한 줄 — Description은 고르기 전에 보이는 설명.</summary>
 public sealed record LevelJson(string Value, string Label, string Description);
 
-/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. Packs가 비면 스티커 팩 줄을 숨긴다. CanLead는 하위 방을 둘 수 있는 방인지.</summary>
+/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. CompactAt은 자동으로 압축되는 곳(어림, 토큰). Packs가 비면 스티커 팩 줄을 숨긴다. CanLead는 하위 방을 둘 수 있는 방인지.</summary>
 public sealed record RoomInfoJson(string? Title, string FirstWords, bool Codex, bool RunsCommands,
     string Model, IReadOnlyList<OptionJson> Models, string Effort, IReadOnlyList<OptionJson> Efforts, string Level, IReadOnlyList<LevelJson> Levels,
     string Workspace, string? Folder, string? Branch, string? BranchFrom,
-    string? Session, long? ContextTokens, long? ContextWindow, double? CostUsd, long InputTokens, long OutputTokens,
+    string? Session, long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, long InputTokens, long OutputTokens,
     DateTimeOffset CreatedAt, DateTimeOffset? LastRunAt, string Pack, IReadOnlyList<OptionJson> Packs,
     bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead);
 
@@ -76,7 +76,7 @@ public sealed partial class RoomModel
             room.Model, models, room.Effort ?? "", efforts,
             room.Level.ToString(), [.. Enum.GetValues<PermissionLevel>().Select(l => new LevelJson(l.ToString(), RoomRules.LevelName(l), RoomRules.Describe(l, options.Value.AskAppWrites)))],
             room.Workspace, WorkspacePath, room.Worktree?.Branch, room.Worktree is { } wt ? $"{wt.RepoRoot} · {wt.BaseCommit[..Math.Min(8, wt.BaseCommit.Length)]}" : null,
-            room.IsCodexConductor ? room.CodexThread : room.SessionId, room.ContextTokens, room.ContextWindow, (double?)room.TotalCostUsd,
+            room.IsCodexConductor ? room.CodexThread : room.SessionId, room.ContextTokens, room.ContextWindow, ContextUse.CompactAt(room, options.Value.AutoCompactWindow), (double?)room.TotalCostUsd,
             room.CodexInputTokens, room.CodexOutputTokens, room.CreatedAt, room.LastRunAt, room.StickerPack ?? "", PackOptions(),
             !room.IsCodexConductor && ClaudeArgs.AllowsAgents(room.Level), Agents, DashboardLink, memo?.Text, memo?.At,
             [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))], RoomHub.WhyNotLead(room) is null));

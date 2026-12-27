@@ -69,9 +69,9 @@ public sealed record RuleJson(string Rule, string Source);
 /// <summary>입력칸 스위치 하나. 이 방에서 쓸 수 없으면 null로 둔다.</summary>
 public sealed record SwitchJson(bool On);
 
-/// <summary>방 머리 · 배너 · 입력칸에 쓰는 값 (React 화면). TrashDays는 휴지통 방만.</summary>
+/// <summary>방 머리 · 배너 · 입력칸에 쓰는 값 (React 화면). CompactAt은 자동으로 압축되는 곳(어림, 토큰), TrashDays는 휴지통 방만.</summary>
 public sealed record ChatJson(string Title, string Session, string Level, string LevelName, string LevelText, bool Codex, string Model, string? Effort,
-    long? ContextTokens, long? ContextWindow, double? CostUsd, string? Dashboard, int? TrashDays, string? ForkOf, bool ForkSourceGrew, string? LastError,
+    long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, string? Dashboard, int? TrashDays, string? ForkOf, bool ForkSourceGrew, string? LastError,
     IReadOnlyList<RuleJson> InheritedRules, IReadOnlyDictionary<string, FaceJson> Faces, long FaceLeftMs, long EndFaceMs,
     PersonJson User, PersonJson Conductor, IReadOnlyDictionary<string, PersonJson> Subagents,
     bool CanModeRequest, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers,
@@ -125,7 +125,7 @@ public sealed partial class RoomModel
         var app = room.Level == PermissionLevel.App && live && room.Engine is null;
         SwitchJson? Switch(bool shown, bool on) => shown ? new(on) : null;
         return Json(new ChatJson(Title, room.SessionId, room.Level.ToString(), RoomRules.LevelName(room.Level), RoomRules.Describe(room.Level, options.Value.AskAppWrites),
-            room.IsCodexConductor, ModelLabel, room.Effort, room.ContextTokens, room.ContextWindow, (double?)room.TotalCostUsd, DashboardLink,
+            room.IsCodexConductor, ModelLabel, room.Effort, room.ContextTokens, room.ContextWindow, ContextUse.CompactAt(room, options.Value.AutoCompactWindow), (double?)room.TotalCostUsd, DashboardLink,
             room.DeletedAt is null ? null : Trash.DaysLeft(room, DateTimeOffset.Now), room.ForkOf, ForkSourceGrew, room.LastError,
             room.IsCodexConductor ? [] : [.. InheritedRules.Select(r => new RuleJson(r.Rule, r.Source))],
             Enum.GetValues<Face>().ToDictionary(f => f.ToString(), f => new FaceJson(Faces.Url(f, Stickers), FaceCatalog.Label(f))), EndFaceLeftMs, EndFaceMs,

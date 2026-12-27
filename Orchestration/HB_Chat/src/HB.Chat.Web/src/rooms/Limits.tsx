@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { LimitsJson, LimitWindowJson, SharesJson } from "../api-types";
+import type { LimitsJson, LimitWindowJson, RoomContextJson, SharesJson } from "../api-types";
 import { errorText, getJson } from "../shared/api";
-import { shortTime } from "../shared/format";
+import { shortTime, tokens } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { useStoredSet } from "../shared/stored";
 
@@ -43,6 +43,7 @@ export function Limits({ limits, onPick }: { limits: LimitsJson | null; onPick: 
           </section>
         ))}
         <p className="muted">Claude는 HB_Chat에서 돌릴 때마다, Codex는 5분마다, AGY는 agy를 띄워 둔 동안 새로 받아요. 7일 창이 80 · 95%를 넘으면 한 번씩 알려요.</p>
+        {open && limits.contexts.length > 0 && <Contexts rooms={limits.contexts} onPick={onPick} />}
         {open && <Shares limits={limits} onPick={onPick} />}
       </div>
     </details>
@@ -55,8 +56,33 @@ const Window = ({ w }: { w: LimitWindowJson }) => (
     <span className="limit-bar"><span className={w.level ?? ""} style={{ width: `${w.percent}%` }} /></span>
     <span className={tone(w.level)}>{w.text}</span>
     <span className="muted limit-reset">{w.reset}</span>
+    {w.pace && <span className={w.runsOut ? "warn-text limit-reset" : "muted limit-reset"} title={PaceHelp}>{w.pace}</span>}
   </div>
 );
+
+const PaceHelp = "5시간 창은 최근 1시간, 7일 창은 최근 하루 동안 쓴 빠르기로 어림한 때예요.\n쉬거나 더 많이 쓰면 달라져요. 자료가 모자라면 보이지 않아요.";
+const ContextHelp = "마지막 답까지 쓴 컨텍스트가 자동으로 압축되는 곳까지 얼마나 찼는지예요 (어림).\n시각은 방이 마지막으로 돈 때예요 — 실패하거나 멈춘 때면 그 전 값이 보여요.\nCodex 방은 압축 기준을 몰라 넣지 않았어요.";
+/** 접지 않고 보일 방 수. */
+const ContextRooms = 5;
+
+/** 방마다 컨텍스트, 압축에 가까운 방부터. */
+function Contexts({ rooms, onPick }: { rooms: RoomContextJson[]; onPick: (id: string) => void }) {
+  const row = (r: RoomContextJson) => (
+    <div key={r.room} className="context-row">
+      <button type="button" className="link cut" title={r.title} onClick={() => onPick(r.room)}>{r.title}</button>
+      <span>{Math.round(r.percent)}%</span>
+      <span className="limit-bar"><span style={{ width: `${r.percent}%` }} /></span>
+      <span className="muted share-sub">{tokens(r.tokens)} / {tokens(r.compactAt)}{r.at && ` · ${shortTime(r.at)}`}</span>
+    </div>
+  );
+  return (
+    <section className="contexts">
+      <div className="shares-head"><b title={ContextHelp}>방마다 컨텍스트</b><span className="muted">압축되는 곳까지</span></div>
+      {rooms.slice(0, ContextRooms).map(row)}
+      {rooms.length > ContextRooms && <details><summary>그 밖의 방 {rooms.length - ContextRooms}개</summary>{rooms.slice(ContextRooms).map(row)}</details>}
+    </section>
+  );
+}
 
 const ShareHelp = "이 PC의 세션 기록에서 센 토큰의 몫이에요. 구독 한도의 %가 아니에요.\n어림식: 입력 1 · 캐시 쓰기 5분 1.25 · 1시간 2 · 캐시 읽기 0.1 · 출력 5\n모델마다 다르게 셀 수 있는 것은 넣지 않았어요.\n'방이 아닌 세션'은 터미널 등 이 앱 밖에서 쓴 것과 지운 방의 것이에요.\n외부 의견(run_mode)으로 부른 Codex는 세션 기록을 남기지 않아 세지 못해요.";
 const share = (percent: number) => (percent < 1 ? "1% 미만" : `${Math.round(percent)}%`);

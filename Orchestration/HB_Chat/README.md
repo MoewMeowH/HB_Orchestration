@@ -22,7 +22,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 - **저장소 추가** (새 화면, 설정 → 작업): 폴더를 고르면 그 저장소에 HB_Orchestration 규칙 파일(`project-files`)을 복사하고 `.mcp.json` · 훅 등록 · 작업 폴더 등록까지 차례로 한다. 상위 폴더를 고르면 그 아래 git 저장소를 찾아 여러 개를 한 번에 더하고, 규칙 파일 없이 작업 폴더로만 더할 수도 있다. 바뀔 파일을 먼저 보여 주고 확인을 받으며, 이미 있는 파일이 원본과 다르면 덮지 않고 그 저장소만 멈춘다.
 - **경로 고르기** (새 화면): 경로를 적는 칸마다 폴더 고르기 창이 있고, 실행 파일 · 워크트리 폴더 등 앱이 쓰는 경로는 설정 → 연결 → 경로에서 보고 바꾼다.
 - **Chrome · 다른 세션** (앱 단계 방 스위치, 기본 끔): **Chrome 쓰기**는 `claude --chrome`으로 사용자의 실제 Chrome(Claude in Chrome 확장, 로그인된 상태)을 지휘자가 쓴다 — 설정의 '기본 Chrome 브라우저'(deviceId)가 있으면 그 브라우저를 바로 고른다. **다른 세션과 대화**는 `ListAgents` · `SendMessage`로 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)에 말을 보낸다 — 보낼 때마다 카드. 켠 방만 다른 세션의 말을 받고(답하는 중 · 백그라운드 작업이 남은 동안), 그 밖의 방은 `crossSessionInbound: refuse`로 받지 않는다. 받은 말은 '다른 세션(이름)에서 온 말' 줄로 보인다 (사용자 말풍선이 아님). Chrome 쓰기 방도 이 앱 · 대시보드 주소로는 이동하지 않는다(navigate를 앱이 거절).
-- **사용량 한도**: Claude · Codex 구독 한도를 사이드바 아래에. 누르면 방마다 쓴 몫(어림)도 보인다.
+- **사용량 한도**: Claude · Codex 구독 한도를 사이드바 아래에. 누르면 지금 빠르기로 언제 바닥날지(어림), 방마다 컨텍스트가 자동 압축까지 얼마나 찼는지, 방마다 쓴 몫(어림)도 보인다.
 - **데스크톱 앱** (`HB.Chat.Desktop`, WebView2): 채팅 · 대시보드 · 앱(Claude · ChatGPT · Gemini 웹, 따로 된 로그인)을 한 창에, 트레이 · Windows 알림 · 미니 창 · 전역 단축키 · 바탕화면 펫.
 
 ## 실행
@@ -94,7 +94,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `codex-chat/` | Codex 방의 대화 기록 |
 | `approvals.jsonl` · `work-approvals/` | 승인 기록 · 작업 모드(`work_main`) 승인 |
 | `app-writes.json` · `codex.json` · `unity-projects.json` · `mcp-servers.json` · `snippets.json` · `paths.json` | 설정 화면에서 정한 것 — 폴더 밖 쓰기 · Codex 방 작업 폴더 · Unity 프로젝트 · 앱에서 더한 MCP 서버 · 지시 상용구 · 실행 파일과 폴더 경로 |
-| `cli.json` · `limits.json` · `limit-alerts.json` | 확인한 claude 판 · 구독 한도 · 이미 보낸 한도 알림 |
+| `cli.json` · `limits.json` · `limit-history.json` · `limit-alerts.json` | 확인한 claude 판 · 구독 한도 · 이번 주기에 한도가 오른 기록(바닥날 때 어림용) · 이미 보낸 한도 알림 |
 | `agy.json` · `agy-*` | agy 켜기 · 격리 확인 · 샌드박스 설정 · 끝난 실행 보관(`agy-runs/`) |
 | `mcp-room-*.json` 등 `mcp-*.json` | 실행 때 만드는 MCP 설정 (실행 토큰이 들어 있음, 다시 만들어짐) |
 | `browser/` · `browser-shots/` | 지휘자 브라우저 프로필 · 스크린샷 |

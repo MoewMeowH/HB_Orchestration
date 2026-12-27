@@ -7,8 +7,8 @@ namespace HB.Chat.Pages;
 /// <summary>방 목록 칸에 방 줄 말고 보일 것 (JSON). CliBanner는 claude CLI 판을 확인하라는 띠 (없으면 null).</summary>
 public sealed record SideJson(int Trash, string? CliBanner);
 
-/// <summary>한도 창 하나 — Text는 "42%" 같은 보일 글, Level은 warn · err (낮으면 null).</summary>
-public sealed record LimitWindowJson(string Label, string Text, string? Level, double Percent, string Reset);
+/// <summary>한도 창 하나 — Text는 "42%" 같은 보일 글, Level은 warn · err (낮으면 null). Pace는 언제 바닥날지 어림한 글 (모르면 null), RunsOut은 초기화 전에 바닥날 것 같은지.</summary>
+public sealed record LimitWindowJson(string Label, string Text, string? Level, double Percent, string Reset, string? Pace, bool RunsOut);
 
 /// <summary>한도 출처 하나 (Claude · Codex · AGY). Missing은 받은 값이 없을 때의 안내, Summary는 접힌 줄에 보일 창.</summary>
 public sealed record LimitSourceJson(string Name, string? Plan, bool UsingOverage, bool Stale, string? Missing, IReadOnlyList<LimitWindowJson> Summary,
@@ -16,8 +16,11 @@ public sealed record LimitSourceJson(string Name, string? Plan, bool UsingOverag
 
 public sealed record LimitAlertJson(string Id, string Title, string Text, string? Level);
 
-/// <summary>구독 한도 (JSON).</summary>
-public sealed record LimitsJson(IReadOnlyList<LimitSourceJson> Sources, IReadOnlyList<LimitAlertJson> Alerts);
+/// <summary>방 하나의 컨텍스트 — CompactAt은 자동으로 압축되는 곳(어림), Percent는 거기까지 찬 정도.</summary>
+public sealed record RoomContextJson(string Room, string Title, long Tokens, long CompactAt, double Percent, DateTimeOffset? At);
+
+/// <summary>구독 한도 (JSON). Contexts는 방마다 컨텍스트, 압축에 가까운 차례로.</summary>
+public sealed record LimitsJson(IReadOnlyList<LimitSourceJson> Sources, IReadOnlyList<LimitAlertJson> Alerts, IReadOnlyList<RoomContextJson> Contexts);
 
 /// <summary>새 방을 만들 수 있는 작업 폴더 — Codex는 Codex 방도 되는지.</summary>
 public sealed record HomeWorkspaceJson(string Name, string Path, bool Codex);
@@ -58,18 +61,32 @@ public sealed partial class IndexModel
         var sources = new (string Name, LimitSnapshot? Value)[] { ("Claude", limits.Claude()), ("Codex", limits.Codex(now)), ("AGY", limits.Agy()) };
         limits.CheckAlerts([.. sources.Select(s => s.Value)]);
         return Json(new LimitsJson([.. sources.Select(s => Source(s.Name, s.Value, now))],
-            [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))]));
+            [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))], Contexts()));
     }
 
-    private static LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
+    /// <summary>방마다 컨텍스트. 휴지통 방과 값을 모르는 방(Codex · 아직 안 돈 방)은 뺀다.</summary>
+    private IReadOnlyList<RoomContextJson> Contexts() =>
+        [.. from r in store.All()
+            where r.DeletedAt is null && r.ContextTokens is > 0
+            let at = ContextUse.CompactAt(r, options.Value.AutoCompactWindow)
+            where at is > 0
+            let percent = r.ContextTokens!.Value * 100.0 / at.Value
+            orderby percent descending
+            select new RoomContextJson(r.Id, r.Title ?? TitleOf(r), r.ContextTokens!.Value, at.Value, Math.Min(100, percent), r.LastRunAt)];
+
+    private LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
     {
         if (s is null || s.Windows.Count == 0) return new(name, s?.Plan, s?.UsingOverage == true, s?.IsStale(now) == true, LimitText.Missing(name), [], [], null, null, null);
         LimitWindowJson Window(LimitWindow w)
         {
             var shown = LimitText.Shown(w, now);
-            return new(w.Label, LimitText.Percent(shown, w, now, name == "AGY"), LimitText.Level(shown), Math.Clamp(shown ?? 0, 0, 100), LimitText.Reset(w.ResetsAt, now));
+            var pace = limits.Pace.Forecast(s.Source, w, s.At, now);
+            return new(w.Label, LimitText.Percent(shown, w, now, name == "AGY"), LimitText.Level(shown), Math.Clamp(shown ?? 0, 0, 100), LimitText.Reset(w.ResetsAt, now),
+                LimitText.Pace(pace, w, now), pace?.RunsOutAt is not null);
         }
-        return new(name, s.Plan, s.UsingOverage == true, s.IsStale(now), null, [.. LimitText.InSummary(name, s, now).Select(Window)], [.. s.Windows.Select(Window)],
+        var summary = LimitText.InSummary(name, s, now).ToList();
+        var windows = s.Windows.Select(w => (InSummary: summary.Contains(w), Json: Window(w))).ToList(); // 어림은 창마다 한 번만
+        return new(name, s.Plan, s.UsingOverage == true, s.IsStale(now), null, [.. windows.Where(w => w.InSummary).Select(w => w.Json)], [.. windows.Select(w => w.Json)],
             s.ResetCredits, s.At, s.From switch { LimitSnapshot.FromAccount => "계정 조회", LimitSnapshot.FromRollout => "세션 기록", _ => null });
     }
 

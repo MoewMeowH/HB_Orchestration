@@ -5,7 +5,9 @@ public static class LimitText
 {
     /// <summary>보일 사용률: 반올림한 정수(표시 · 색이 같은 값을 쓰게). 그 창의 초기화 시각이 지났으면 null(예전 값을 보이지 않음).</summary>
     public static double? Shown(LimitWindow w, DateTimeOffset now) =>
-        w.ResetsAt is { } r && r <= now ? null : w.Percent is { } p ? Math.Round(p, MidpointRounding.AwayFromZero) : null;
+        w.ResetsAt is { } r && r <= now ? null : w.Percent is { } p ? Rounded(p) : null;
+
+    public static double Rounded(double percent) => Math.Round(percent, MidpointRounding.AwayFromZero);
 
     /// <summary>색: 80% 이상 warn · 95% 이상 err.</summary>
     public static string? Level(double? shown) => shown >= 95 ? "err" : shown >= 80 ? "warn" : null;
@@ -22,6 +24,33 @@ public static class LimitText
         var left = r - now;
         var span = left.TotalDays >= 1 ? $"{(int)left.TotalDays}일 {left.Hours}시간" : left.TotalHours >= 1 ? $"{(int)left.TotalHours}시간 {left.Minutes}분" : $"{Math.Max(1, left.Minutes)}분";
         return $"초기화 {r.ToLocalTime():MM-dd HH:mm} ({span} 뒤)";
+    }
+
+    /// <summary>
+    /// "지금 빠르기면 오후 3시 반쯤 바닥나요". 5시간 창은 30분 단위, 7일 창은 하루를 넷으로 — 되돌려 재 보면 각각 20분 · 반나절쯤 빗나간다. 어림이 없으면 null.
+    /// </summary>
+    public static string? Pace(LimitForecast? forecast, LimitWindow w, DateTimeOffset now) => forecast is null ? null
+        : forecast.RunsOutAt is { } end ? $"지금 빠르기면 {(w.IsWeekly ? DayPart(end, now) : HalfHour(end, w.ResetsAt ?? end, now))} 바닥나요"
+        : "지금 빠르기면 초기화 전에 안 바닥나요";
+
+    private static string HalfHour(DateTimeOffset end, DateTimeOffset reset, DateTimeOffset now)
+    {
+        var half = TimeSpan.FromMinutes(30).Ticks;
+        var at = end.ToLocalTime().DateTime;
+        at = new DateTime((at.Ticks + half / 2) / half * half);
+        if (at > reset.ToLocalTime().DateTime) at = at.AddTicks(-half); // 초기화된 뒤에 바닥난다고 하지 않게
+        if (end - now < TimeSpan.FromMinutes(15) || at <= now.ToLocalTime().DateTime) return "곧";
+        var day = at.Hour > 0 && at.Date > now.ToLocalTime().Date ? "내일 " : ""; // 밤 12시는 날짜를 붙이면 헷갈린다
+        var hour = at.Hour switch { 0 => "밤 12", < 6 and var h => $"새벽 {h}", < 12 and var h => $"오전 {h}", 12 => "낮 12", var h => $"오후 {h - 12}" };
+        return $"{day}{hour}시{(at.Minute == 30 ? " 반" : "")}쯤";
+    }
+
+    private static string DayPart(DateTimeOffset end, DateTimeOffset now)
+    {
+        var at = end.ToLocalTime().DateTime;
+        var days = (at.Date - now.ToLocalTime().Date).Days;
+        var day = days switch { 0 => "오늘", 1 => "내일", _ => (days >= 7 ? "다음 주 " : "") + "일월화수목금토"[(int)at.DayOfWeek] + "요일" };
+        return $"{day} {at.Hour switch { < 6 => "새벽", < 12 => "오전", < 18 => "오후", _ => "밤" }}쯤";
     }
 
     /// <summary>받은 값이 없을 때의 안내.</summary>
