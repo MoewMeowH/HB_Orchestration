@@ -25,9 +25,9 @@ export function Remote({ active, data, error, reload }: TabProps & { data: Remot
       action={data.address && <button type="button" className="btn" disabled={save.busy || !!data.loadError} onClick={() => void save.run("RemoteCode")}>{code ? "번호 새로 만들기" : "등록 번호 만들기"}</button>}>
       <Loading has error={error} onRetry={reload} />
       {data.address ? <p className="muted note">폰(다른 PC)의 Chrome에서 <span className="mono">{data.address}</span>을 열고, 여기서 만든 번호를 넣으면 등록돼요. 그 뒤로는 지문으로 들어와요.</p>
-        : data.closed ? <Warn>폰 입구를 열지 못했어요 — {data.closed}</Warn>
+        : data.closed ? <Warn>폰 입구를 열지 못했어요 — {data.closed}{data.linked && " · Tailscale은 아직 이 PC의 그 포트로 이어져 있어요. 쓰지 않을 거면 연동을 끄세요."}</Warn>
           : !data.needsRestart && <p className="muted note">이 PC와 폰에 Tailscale을 깔고 같은 계정으로 로그인했으면, 여기서 바로 켤 수 있어요.</p>}
-      {data.needsRestart && <p className="callout" role="status">{data.linked ? "연동해 뒀어요. 앱을 껐다 켜면 폰 입구가 열려요." : "연동을 껐어요. 앱을 껐다 켜면 입구도 닫혀요."}</p>}
+      {data.needsRestart && <p className="callout" role="status">{data.linked ? "연동해 뒀어요. 앱을 껐다 켜면 폰 입구가 열려요." : "폰 입구를 닫았어요. 다시 연동하려면 앱을 껐다 켜 주세요."}</p>}
       {!data.byHand && !data.linked && !data.needsRestart && !data.closed && <LinkUp save={link} />}
       {data.loadError && <Warn>remote-devices.json을 읽지 못해 아무 기기도 들어올 수 없어요 (덮어쓰지 않음): {data.loadError}</Warn>}
       {data.address && (
@@ -43,15 +43,15 @@ export function Remote({ active, data, error, reload }: TabProps & { data: Remot
         </>
       )}
       {data.linked && <p><button type="button" className="btn danger" disabled={link.busy} onClick={() => {
-        if (confirm("폰 연동을 끌까요?\nTailscale에 이어 둔 것을 풀어 폰에서 바로 못 들어와요. 등록한 기기 목록은 남아요.")) void link.run("RemoteUnlink");
+        if (confirm("폰 연동을 끌까요?\n폰에서 바로 못 들어오게 되고, 열려 있던 화면도 끊겨요. 등록한 기기 목록은 남아요.")) void link.run("RemoteUnlink");
       }}>연동 끄기</button></p>}
-      {data.byHand && <More>설정 파일(appsettings.local.json)의 Chat:Remote에 적은 값을 쓰고 있어요. 끄려면 그 값을 지우고 <code>tailscale serve --https=443 --set-path=/ off</code>를 돌린 뒤 앱을 다시 켜요.</More>}
-      <Said save={link} />
+      {data.byHand && <More>설정(appsettings.local.json이나 실행 인자)의 Chat:Remote를 쓰고 있어 여기서는 연동하거나 끌 수 없어요. 끄려면 그것을 지우고 <code>tailscale serve --https=443 --set-path=/ off</code>를 돌린 뒤 앱을 다시 켜요.</More>}
+      <Said save={link} off={data.linked} />
     </Section>
   );
 }
 
-const Said = ({ save }: { save: Save }) => save.busy ? <p className="muted note" role="status">Tailscale에 거는 중… (최대 1분)</p>
+const Said = ({ save, off }: { save: Save; off: boolean }) => save.busy ? <p className="muted note" role="status">{off ? "연동을 끄는 중…" : "Tailscale에 거는 중… (길면 1~2분)"}</p>
   : save.note && <p className={save.note.ok ? "ok note" : "error-line"} role={save.note.ok ? "status" : "alert"}>{save.note.text}</p>;
 
 /** 누른 단추가 사라지므로 초점을 새로 나온 것으로 옮긴다. */
@@ -62,6 +62,7 @@ function LinkUp({ save }: { save: Save }) {
   const [plan, setPlan] = useState<RemotePlanJson | null>(null);
   const [looking, setLooking] = useState(false);
   const look = async () => {
+    save.clear(); // 앞서 한 결과가 새로 보일 것과 섞이지 않게
     setLooking(true);
     try { setPlan(await getJson<RemotePlanJson>("/Settings?handler=RemotePlanJson")); }
     catch (e) { setPlan({ why: errorText(e), port: 0, serve: false, devices: 0 }); }

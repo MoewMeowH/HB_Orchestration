@@ -39,8 +39,13 @@ internal sealed class FakeTailscale
         return (0, "");
     }
 
+    private RemoteLink? _last;
+
+    /// <summary>끼워 넣는다. 앞의 것은 앱이 꺼진 셈 — 쥐고 있던 포트를 놓는다.</summary>
     public RemoteLink On(RemoteLink link)
     {
+        _last?.Dispose();
+        _last = link;
         link.Port = Port;
         link.Exe = () => @"C:\fake\tailscale.exe";
         link.Run = (command, _, _) => Task.FromResult(Answer(command));
@@ -79,9 +84,12 @@ public sealed class ReactRemoteLinkTests(ChatBrowser browser) : IClassFixture<Ch
     private static FakeTailscale Fake(ChatApp app)
     {
         var tail = new FakeTailscale();
-        tail.On(app.Services.GetRequiredService<RemoteLink>());
+        Blank(tail.On(app.Services.GetRequiredService<RemoteLink>()));
         return tail;
     }
+
+    /// <summary>시험 앱은 사용자 포트를 열지 않게 Chat:Remote를 빈 값으로 적어 둔다 — 적지 않은 앱처럼.</summary>
+    private static void Blank(RemoteLink link) => link.ByHand = false;
 
     private async Task<ChatPage> OpenAsync(ChatApp app, int width = 1280)
     {
@@ -126,6 +134,7 @@ public sealed class ReactRemoteLinkTests(ChatBrowser browser) : IClassFixture<Ch
     public async Task Link_SaysWhyNot()
     {
         using var app = new ChatApp();
+        Blank(app.Services.GetRequiredService<RemoteLink>());
         await using var page = await OpenAsync(app, 390);
         await ClickAsync(page, "#phone .btn.primary");
         await page.WaitForAsync($"{Card}.querySelector('[role=alert]')?.textContent.includes('깔려 있지 않아요')", "안 깔림");
@@ -146,6 +155,7 @@ public sealed class ReactRemoteLinkTests(ChatBrowser browser) : IClassFixture<Ch
         (tail.OnServe, _) = (null, tail.Set());
         await ClickAsync(page, "#phone .btn.primary");
         await page.WaitForAsync("document.querySelector('.link-plan')?.textContent.includes('그대로 써요')", "그대로 씀");
+        Assert.False(await page.EvalAsync<bool>($"{Card}.textContent.includes('Serve is not enabled')")); // 앞서 실패한 글은 남지 않는다
         await ClickAsync(page, ".link-plan .btn.primary");
         await page.WaitForAsync($"{Card}.querySelector('.btn.danger')", "연동함");
         await ClickAsync(page, "#phone .btn.danger");
@@ -168,7 +178,11 @@ public sealed class RemoteLinkTests : IDisposable
     private RemoteLink New(bool byHand = false) => _tail.On(new(File_, byHand, "http://localhost:5290"));
     private static Task<string?> On(RemoteLink link) => link.TurnOnAsync(Address, RemoteApp.Login);
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose()
+    {
+        New().Dispose();
+        Directory.Delete(_dir, true);
+    }
 
     [Fact]
     public async Task On_SavesAndServes_ThenOffUndoesBoth()
@@ -183,8 +197,11 @@ public sealed class RemoteLinkTests : IDisposable
         Assert.True(link.NeedsRestart);
 
         var restarted = New();
-        Assert.Equal((new RemoteLink.Link(_tail.Port, Address, RemoteApp.Login, true), false), (restarted.Saved, restarted.NeedsRestart));
+        Assert.Equal((new RemoteLink.Link(_tail.Port, Address, RemoteApp.Login, true, true), false), (restarted.Saved, restarted.NeedsRestart));
+        var closed = 0;
+        restarted.CloseEntrance = () => closed++;
         Assert.Equal((null, null), await restarted.TurnOffAsync());
+        Assert.Equal(1, closed);
         Assert.Empty(_tail.Handlers);
         Assert.True(restarted.NeedsRestart);
         Assert.Contains("다시 켠 뒤", await On(restarted)); // 옛 입구가 아직 열려 있다
@@ -273,8 +290,51 @@ public sealed class RemoteLinkTests : IDisposable
     public async Task On_CannotTellAfterwards_SaysSo()
     {
         _tail.OnServe = () => { _tail.OnRead = (1, "x"); return (0, ""); };
-        Assert.Contains("걸렸는지도 확인하지 못했어요", await On(New()));
+        Assert.Contains("걸렸을 수도 있는 것을 풀지 못했어요", await On(New()));
         Assert.Null(New().Saved);
+    }
+
+    /// <summary>걸렸는데 읽지 못했거나 되돌리지 못했으면 연동한 것은 아니지만, 다시 연동하면 이 앱이 건 것으로 알아보고 끌 때 푼다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task On_LeftBehind_IsStillOurs(bool unread)
+    {
+        _tail.OnServe = () =>
+        {
+            _tail.Set();
+            if (unread) _tail.OnRead = (1, "x");
+            else _tail.Handlers["/other"] = "http://127.0.0.1:3000";
+            return (0, "");
+        };
+        _tail.OnOff = () => (1, "access denied");
+        var why = await On(New());
+        Assert.Contains("--set-path=/ off", why);
+        if (!unread) Assert.Contains("access denied", why);
+        Assert.NotEmpty(_tail.Handlers);
+
+        (_tail.OnRead, _tail.OnOff, _tail.OnServe) = (null, null, null);
+        _tail.Handlers.Remove("/other");
+        var again = New();
+        Assert.Equal((null, false), (again.Saved, again.NeedsRestart)); // 입구는 열지 않는다
+        Assert.Null(await On(again));
+        Assert.Equal((null, null), await again.TurnOffAsync());
+        Assert.Empty(_tail.Handlers);
+    }
+
+    /// <summary>거는 동안에는 아직 연동한 것이 아니다 — 그때 앱이 꺼져도 입구만 열리지 않게. 포트는 쥐고 있어 다른 프로그램이 못 잡는다.</summary>
+    [Fact]
+    public async Task On_WhileServing_IsNotLinkedYet_AndHoldsThePort()
+    {
+        var link = New();
+        _tail.OnServe = () =>
+        {
+            Assert.Null(link.Saved);
+            Assert.Contains("\"on\": false", File.ReadAllText(File_));
+            return _tail.Set();
+        };
+        Assert.Null(await On(link));
+        Assert.NotNull(RemoteGate.Hold(_tail.Port, out _));
     }
 
     [Fact]
@@ -337,7 +397,7 @@ public sealed class RemoteLinkTests : IDisposable
     public async Task Look_OtherReasons()
     {
         async Task<string?> Why(RemoteLink link) => (await link.LookAsync(default)).Why;
-        Assert.Contains("설정 파일", await Why(New(byHand: true)));
+        Assert.Contains("Chat:Remote", await Why(New(byHand: true)));
         var none = New();
         none.Exe = () => null;
         Assert.Contains("깔려 있지 않아요", await Why(none));
@@ -358,28 +418,22 @@ public sealed class RemoteLinkTests : IDisposable
         Assert.Empty(_tail.Changes);
     }
 
-    /// <summary>그 사이 남이 바꾼 것 · 다른 주소에 건 것은 건드리지 않는다. 끄지 못했으면 켜진 채로 두고 말한다.</summary>
+    /// <summary>그 사이 남이 바꾼 것 · 다른 주소에 건 것은 건드리지 않는다.</summary>
     [Fact]
-    public async Task Off_OnlyOurs_AndKeepsTheRecordWhenItFails()
+    public async Task Off_OnlyOurs()
     {
         var link = New();
         Assert.Contains("없어요", (await link.TurnOffAsync()).Error);
         Assert.Null(await On(link));
-        _tail.OnOff = () => (1, "access denied");
-        Assert.Contains("access denied", (await link.TurnOffAsync()).Error);
-        _tail.State = "Stopped";
-        Assert.Contains("꺼져 있어요", (await link.TurnOffAsync()).Error);
-        Assert.NotNull(New().Saved);
-
-        (_tail.State, _tail.OnOff) = ("Running", null);
         _tail.Calls.Clear();
         _tail.Handlers["/"] = "http://127.0.0.1:3000";
-        Assert.Contains("건드리지 않았어요", (await link.TurnOffAsync()).Note);
+        Assert.Equal((null, null), await link.TurnOffAsync());
+        Assert.Equal(["/"], _tail.Handlers.Keys);
         _tail.Handlers.Clear();
         Assert.Null(await On(link = New()));
         _tail.Calls.Clear();
         _tail.Host = "pc-2.tail1234.ts.net";
-        Assert.Contains("주소가 달라", (await link.TurnOffAsync()).Note);
+        Assert.Null((await link.TurnOffAsync()).Error);
         Assert.Empty(_tail.Changes);
 
         // 같은 443에 사용자가 더한 다른 경로는 남는다
@@ -391,10 +445,59 @@ public sealed class RemoteLinkTests : IDisposable
         Assert.Equal(["/other"], _tail.Handlers.Keys);
     }
 
+    /// <summary>serve를 풀지 못해도(명령 실패 · 로그아웃 · 지움 · 옛 이름) 입구는 닫고, 돌릴 명령을 말한다. 이 앱이 건 것이라는 기록은 남는다.</summary>
+    [Theory]
+    [InlineData("off")]
+    [InlineData("read")]
+    [InlineData("gone")]
+    [InlineData("names")]
+    public async Task Off_CannotRelease_StillCloses_AndRemembers(string what)
+    {
+        var link = New();
+        Assert.Null(await On(link));
+        var closed = 0;
+        link.CloseEntrance = () => closed++;
+        if (what == "off") _tail.OnOff = () => (1, "access denied");
+        if (what == "read") _tail.OnRead = (1, "x");
+        if (what == "gone") link.Exe = () => null;
+        if (what == "names") _tail.ServeJson = """{"TCP":{"443":{"HTTPS":true}},"Web":{"pc.tail1234.ts.net:443":{"Handlers":{"/":{"Proxy":"OURS"}}},"pc-2.tail1234.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}""".Replace("OURS", _tail.Ours);
+        var (error, note) = await link.TurnOffAsync();
+        Assert.Null(error);
+        Assert.Contains("--set-path=/ off", note);
+        Assert.Equal((1, null), (closed, link.Saved));
+
+        (_tail.OnOff, _tail.OnRead, _tail.ServeJson) = (null, null, null);
+        var again = New();
+        Assert.Null(again.Saved);
+        Assert.Null(await On(again));
+        Assert.True(again.Saved!.Served);
+    }
+
+    /// <summary>설정에 적혀 있으면(빈 값도) 적어 둔 연동을 넣지도 끄지도 않는다.</summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", true)]
+    [InlineData("other@example.com", true)]
+    public async Task Load_HandWrittenWins(string? login, bool byHand)
+    {
+        Assert.Null(await On(New()));
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateEmptyBuilder(new());
+        builder.Configuration["Chat:DataDir"] = _dir;
+        builder.Configuration["urls"] = "http://localhost:5290";
+        if (login is not null) builder.Configuration["Chat:Remote:Login"] = login;
+        var link = _tail.On(RemoteLink.Load(builder));
+        Assert.Equal(byHand, link.ByHand);
+        Assert.Equal((byHand ? null : _tail.Port.ToString(), byHand ? null : Address, byHand ? login : RemoteApp.Login),
+            (builder.Configuration["Chat:Remote:Port"], builder.Configuration["Chat:Remote:Address"], builder.Configuration["Chat:Remote:Login"]));
+        _tail.Calls.Clear();
+        Assert.Equal(byHand, (await link.TurnOffAsync()).Error?.Contains("Chat:Remote") == true);
+        Assert.Equal(byHand, !_tail.Changes.Any());
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("""{"version":2,"link":null}""")]
-    [InlineData("""{"version":1,"link":{"port":5390}}""")]
+    [InlineData("""{"version":1,"link":{"port":5390,"address":"https://pc.tail1234.ts.net","login":"me@example.com","served":true}}""")]
     public async Task UnreadableFile_IsNotOverwritten(string text)
     {
         File.WriteAllText(File_, text);

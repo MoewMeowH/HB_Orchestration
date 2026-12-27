@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -5,13 +6,13 @@ namespace HB.Chat;
 
 /// <summary>
 /// 설정 화면의 "폰 연동 하기": 이 PC의 Tailscale에서 주소 · 계정을 읽어 데이터 폴더 remote.json에 적고 <c>tailscale serve</c>를 건다. 끄기는 여기서 건 것만 되돌린다.
-/// 설정 파일(Chat:Remote)에 손으로 적은 값이 있으면 그쪽을 쓰고 여기서는 바꾸지 않는다. 폰 입구는 켤 때 한 번 열므로(<see cref="RemoteGate.Open"/>) 바꾼 것은 앱을 다시 켠 뒤부터다.
+/// 설정(Chat:Remote)이 적혀 있으면 그쪽을 쓰고 여기서는 바꾸지 않는다. 폰 입구는 켤 때 한 번 열므로(<see cref="RemoteGate.Open"/>) 바꾼 것은 앱을 다시 켠 뒤부터다.
 /// </summary>
 /// <remarks>
 /// serve는 같은 포트 · 같은 경로에 있던 것을 말없이 덮고, 걸지 못해도 종료 코드 0으로 끝나거나 끝나지 않을 수 있다 (tailscale 소스) —
 /// 그래서 걸기 전에 비었는지 보고, 끝난 뒤에는 종료 코드가 아니라 상태를 다시 읽어 판단한다.
 /// </remarks>
-public sealed class RemoteLink
+public sealed class RemoteLink : IDisposable
 {
     private const string HttpsPort = "443";
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10), ServeTimeout = TimeSpan.FromSeconds(30);
@@ -20,8 +21,11 @@ public sealed class RemoteLink
         WriteIndented = true, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
     };
 
-    /// <summary>적어 둔 연동. Served = serve를 이 앱이 걸었다 (이미 걸려 있던 것이면 false — 끌 때 두고 간다).</summary>
-    public sealed record Link(int Port, string Address, string Login, bool Served);
+    /// <summary>
+    /// 적어 둔 연동. Served = serve를 이 앱이 걸었다 (이미 걸려 있던 것이면 false — 끌 때 두고 간다).
+    /// On이 false면 연동한 것이 아니라 걸다 만 것 · 풀지 못한 것 — 입구는 열지 않지만, 남은 serve가 이 앱의 것임을 다음에 연동할 때 알아본다.
+    /// </summary>
+    public sealed record Link(int Port, string Address, string Login, bool Served, bool On);
 
     /// <summary>연동하면 할 일 — 화면이 보여 주고, 확인한 주소 · 계정이 그대로일 때만 한다. Serve = 새로 걸어야 한다.</summary>
     public sealed record Plan(string Address, string Login, int Port, bool Serve);
@@ -31,13 +35,17 @@ public sealed class RemoteLink
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Link? _atStart;
     private volatile Link? _link;
+    private Socket? _held;
 
-    /// <summary>설정 파일에 손으로 적은 값이 있다.</summary>
-    public bool ByHand { get; }
+    /// <summary>설정(Chat:Remote)이 적혀 있다 — 빈 값도: 같은 데이터 폴더에서 앱을 하나 더 띄울 때 빈 값으로 입구를 끈다.</summary>
+    public bool ByHand { get; internal set; }
     public string? LoadError { get; }
-    public Link? Saved => _link;
+    public Link? Saved => On(_link);
     /// <summary>켤 때 읽은 것과 달라 앱을 다시 켜야 한다.</summary>
-    public bool NeedsRestart => _link != _atStart;
+    public bool NeedsRestart => !ByHand && Saved != _atStart;
+    /// <summary>연동을 끌 때 열어 둔 입구를 그 자리에서 닫는다 — 앱을 다시 켤 때까지 폰이 들어오지 않게.</summary>
+    internal Action? CloseEntrance { get; set; }
+    private static Link? On(Link? link) => link is { On: true } ? link : null;
 
     /// <summary>tailscale 실행 파일 — 정해진 설치 자리에서만 찾는다 (PATH에 끼워 넣은 것을 돌리지 않게).</summary>
     internal Func<string?> Exe { get; set; } = () =>
@@ -52,17 +60,18 @@ public sealed class RemoteLink
         (_file, ByHand, _urls) = (new(path, Json, version: 1), byHand, urls);
         var read = _file.Read(patient: true);
         LoadError = read.Error;
-        _link = _atStart = read.Value?.Link;
+        _link = read.Value?.Link;
+        _atStart = On(_link);
     }
 
     /// <summary>
-    /// 적어 둔 연동을 설정(Chat:Remote)으로 넣는다 — 손으로 적은 값이 하나도 없을 때만. 섞으면 한쪽의 주소와 다른 쪽의 계정으로 열린다.
+    /// 적어 둔 연동을 설정(Chat:Remote)으로 넣는다 — 설정에 하나도 적혀 있지 않을 때만. 섞으면 한쪽의 주소와 다른 쪽의 계정으로 열린다.
     /// 앱을 만들기 전, <see cref="RemoteGate.Open"/>보다 먼저 부른다.
     /// </summary>
     public static RemoteLink Load(WebApplicationBuilder builder)
     {
         var config = builder.Configuration;
-        var byHand = new[] { "Port", "Address", "Login" }.Any(k => !string.IsNullOrWhiteSpace(config["Chat:Remote:" + k]));
+        var byHand = new[] { "Port", "Address", "Login" }.Any(k => config["Chat:Remote:" + k] is not null);
         var link = new RemoteLink(Path.Combine(new ChatOptions { DataDir = config["Chat:DataDir"] }.DataFolder, "remote.json"), byHand, config["urls"] ?? "");
         if (!byHand && link.Saved is { } saved)
             config.AddInMemoryCollection([new("Chat:Remote:Port", saved.Port.ToString()), new("Chat:Remote:Address", saved.Address), new("Chat:Remote:Login", saved.Login)]);
@@ -72,9 +81,16 @@ public sealed class RemoteLink
     /// <summary>지금 연동할 수 있으면 할 일, 아니면 모자란 것 한 줄. 아무것도 바꾸지 않는다.</summary>
     public async Task<(Plan? Plan, string? Why)> LookAsync(CancellationToken ct)
     {
-        if (ByHand) return (null, "설정 파일(appsettings.local.json)의 Chat:Remote에 적은 값을 쓰고 있어요 — 그 값을 지워야 여기서 연동할 수 있어요.");
+        await _one.WaitAsync(ct);
+        try { return await SeeAsync(ct); }
+        finally { _one.Release(); }
+    }
+
+    private async Task<(Plan? Plan, string? Why)> SeeAsync(CancellationToken ct)
+    {
+        if (ByHand) return (null, ByHandWhy);
         if (LoadError is not null) return (null, _file.Refusal(LoadError));
-        if (_link is not null) return (null, "이미 연동했어요.");
+        if (Saved is not null) return (null, "이미 연동했어요.");
         if (_atStart is not null) return (null, "방금 연동을 껐어요 — 앱을 다시 켠 뒤에 연동해 주세요.");
         if (Exe() is not { } exe) return (null, "이 PC에 Tailscale이 깔려 있지 않아요 — 깔고 로그인한 뒤에 다시 눌러 주세요.");
         var (me, why) = await MeAsync(exe, ct);
@@ -84,71 +100,81 @@ public sealed class RemoteLink
         if (serve is null) return (null, unread);
         if (serve is { Used: true, OnlyOurs: false })
             return (null, "Tailscale serve가 이 PC의 주소(443)를 이미 다른 데 쓰고 있어요 — 덮지 않게 멈췄어요. PC에서 tailscale serve status로 보고 비운 뒤에 다시 눌러 주세요.");
-        var busy = RemoteGate.Hold(Port, out var held);
-        held?.Dispose();
-        return busy is null ? (new(me.Address, me.Login, Port, Serve: !serve.Used), null) : (null, $"다른 프로그램이 쓰는 중일 수 있어요 — {busy}");
+        if (_held is null)
+        {
+            if (RemoteGate.Hold(Port, out var held) is { } busy) return (null, $"다른 프로그램이 쓰는 중일 수 있어요 — {busy}");
+            held!.Dispose();
+        }
+        return (new(me.Address, me.Login, Port, Serve: !serve.Used), null);
     }
 
-    /// <summary>연동한다. 까닭(null이면 됨). 화면이 보여 준 주소 · 계정과 지금이 다르면 하지 않는다. 걸지 못하면 적은 것을 되돌린다.</summary>
+    /// <summary>연동한다. 까닭(null이면 됨). 화면이 보여 준 주소 · 계정과 지금이 다르면 하지 않는다. 걸지 못하면 되돌리고, 되돌린 것을 확인하지 못하면 기록을 남긴다.</summary>
     public async Task<string?> TurnOnAsync(string? address, string? login)
     {
         // 화면을 떠나도 끝까지 한다 — 중간에 끊으면 반만 된 채로 남는다
         await _one.WaitAsync();
         try
         {
-            var (plan, why) = await LookAsync(CancellationToken.None);
+            var (plan, why) = await SeeAsync(CancellationToken.None);
             if (plan is null) return why;
             if (plan.Address != address || plan.Login != login) return "그 사이 Tailscale 주소나 계정이 바뀌었어요 — 다시 눌러 확인해 주세요.";
             if (Exe() is not { } exe) return "Tailscale을 찾지 못했어요.";
-            if (Save(new(plan.Port, plan.Address, plan.Login, plan.Serve)) is { } unsaved) return unsaved;
-            if (!plan.Serve) return null;
+            // 앱을 다시 켜 입구를 열 때까지 포트를 쥐고 있는다 (받지는 않음) — 그 사이 다른 프로그램이 잡으면 폰 주소가 그 프로그램으로 이어진다
+            if (_held is null && RemoteGate.Hold(plan.Port, out _held) is { } busy) return busy;
+            var link = new Link(plan.Port, plan.Address, plan.Login, plan.Serve || _link is { Served: true } left && left.Port == plan.Port && left.Address == plan.Address, On: false);
+            if (!plan.Serve) return Save(link with { On = true });
 
-            var host = new Uri(plan.Address).Host;
+            if (Save(link) is { } unsaved) return unsaved;
             var (_, output) = await Run(new(exe, ["serve", "--bg", $"--https={HttpsPort}", Target(plan.Port)]), ServeTimeout, CancellationToken.None);
-            var (now, unread) = await ServeAsync(exe, host, plan.Port, CancellationToken.None);
-            if (now is { OnlyOurs: true }) return null;
-
-            if (now is { RootOurs: true }) await OffAsync(exe);
-            var kept = Save(null);
-            return $"tailscale serve를 걸지 못했어요 — {Said(output)} Tailscale 관리 화면의 DNS에서 HTTPS 인증서(HTTPS Certificates)를 켰는지 보세요." + (now is null ? $" 걸렸는지도 확인하지 못했어요 ({unread})" : "") + (kept is null ? "" : $" 적어 둔 것도 되돌리지 못했어요 ({kept})");
+            var (now, _) = await ServeAsync(exe, HostOf(link), plan.Port, CancellationToken.None);
+            var failed = now is { OnlyOurs: true } ? Save(link with { On = true })
+                : $"tailscale serve를 걸지 못했어요 — {Said(output)} Tailscale 관리 화면의 DNS에서 HTTPS 인증서(HTTPS Certificates)를 켰는지 보세요.";
+            if (failed is null) return null;
+            if (await ReleaseAsync(exe, link) is { } stuck) return $"{failed} 걸렸을 수도 있는 것을 풀지 못했어요 ({stuck}) — {ByHandOff}";
+            Save(null);
+            return failed;
         }
         finally { _one.Release(); }
     }
 
-    /// <summary>연동을 끈다. Error가 있으면 그대로 둔 것이고, Note는 끄기는 했지만 두고 간 것.</summary>
+    /// <summary>연동을 끈다. Error가 있으면 그대로 둔 것이고, Note는 끄기는 했지만 두고 간 것. serve를 풀지 못해도 입구는 닫는다.</summary>
     public async Task<(string? Error, string? Note)> TurnOffAsync()
     {
         await _one.WaitAsync();
         try
         {
+            if (ByHand) return (ByHandWhy, null);
             if (LoadError is not null) return (_file.Refusal(LoadError), null);
-            if (_link is not { } link) return ("여기서 연동한 것이 없어요.", null);
-            string? note = null;
-            if (!link.Served) note = "tailscale serve는 연동하기 전부터 걸려 있던 것이라 그대로 뒀어요.";
-            else if (Exe() is not { } exe) note = "Tailscale을 찾지 못해 tailscale serve는 끄지 못했어요.";
-            else
-            {
-                var (me, why) = await MeAsync(exe, CancellationToken.None);
-                if (me is null) return (why, null);
-                if (me.Address != link.Address) note = "연동한 때와 Tailscale 주소가 달라 그때 건 tailscale serve는 건드리지 않았어요.";
-                else
-                {
-                    var (serve, unread) = await ServeAsync(exe, me.Host, link.Port, CancellationToken.None);
-                    if (serve is null) return (unread, null);
-                    if (!serve.RootOurs) note = "그 사이 tailscale serve가 바뀌어 있어 건드리지 않았어요.";
-                    else
-                    {
-                        var output = await OffAsync(exe);
-                        (serve, unread) = await ServeAsync(exe, me.Host, link.Port, CancellationToken.None);
-                        if (serve is null) return (unread, null);
-                        if (serve.RootOurs) return ($"tailscale serve를 끄지 못했어요 — {Said(output)}", null);
-                    }
-                }
-            }
-            return Save(null) is { } unsaved ? (unsaved, null) : (null, note);
+            if (Saved is not { } link) return ("여기서 연동한 것이 없어요.", null);
+            if (Save(link with { On = false }) is { } unsaved) return (unsaved, null);
+            CloseEntrance?.Invoke();
+            var stuck = !link.Served ? null : Exe() is { } exe ? await ReleaseAsync(exe, link) : "Tailscale을 찾지 못했어요";
+            if (stuck is not null) return (null, $"tailscale serve는 풀지 못했어요 ({stuck}) — {ByHandOff}");
+            Save(null);
+            return (null, link.Served ? null : "tailscale serve는 연동하기 전부터 걸려 있던 것이라 그대로 뒀어요.");
         }
         finally { _one.Release(); }
     }
+
+    /// <summary>이 앱이 건 serve를 푼다. 풀렸거나 이미 없으면 null, 아니면 까닭.</summary>
+    private async Task<string?> ReleaseAsync(string exe, Link link)
+    {
+        var (serve, unread) = await ServeAsync(exe, HostOf(link), link.Port, CancellationToken.None);
+        if (serve is null) return unread;
+        if (!serve.RootOurs) return null;
+        // 끄는 명령은 PC의 지금 이름에 걸린 것을 푼다
+        if (serve.OtherNames) return "이 PC의 다른 이름에도 걸린 것이 있어 건드리지 않았어요";
+        // 경로를 적지 않으면 그 포트에 걸린 것이 모두 지워진다
+        var (_, output) = await Run(new(exe, ["serve", $"--https={HttpsPort}", "--set-path=/", "off"]), ServeTimeout, CancellationToken.None);
+        (serve, unread) = await ServeAsync(exe, HostOf(link), link.Port, CancellationToken.None);
+        return serve is null ? unread : serve.RootOurs ? Said(output) : null;
+    }
+
+    public void Dispose() => _held?.Dispose();
+
+    private const string ByHandWhy = "설정(appsettings.local.json이나 실행 인자)의 Chat:Remote를 쓰고 있어요 — 그것을 지워야 여기서 연동하거나 끌 수 있어요.";
+    private const string ByHandOff = "PC에서 tailscale serve --https=443 --set-path=/ off 를 돌려 주세요.";
+    private static string HostOf(Link link) => new Uri(link.Address).Host;
 
     private string? Save(Link? link)
     {
@@ -159,15 +185,11 @@ public sealed class RemoteLink
 
     private static string Target(int port) => $"http://127.0.0.1:{port}";
 
-    /// <summary>경로를 적지 않으면 그 포트에 걸린 것이 모두 지워진다.</summary>
-    private async Task<string> OffAsync(string exe) =>
-        (await Run(new(exe, ["serve", $"--https={HttpsPort}", "--set-path=/", "off"]), ServeTimeout, CancellationToken.None)).Output;
-
     /// <summary>명령이 남긴 글의 첫머리.</summary>
     private static string Said(string output)
     {
         var said = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return said.Length > 200 ? said[..200] + "…" : said.Length > 0 ? said : "아무 말 없이 끝났어요.";
+        return said.Length > 400 ? said[..400] + "…" : said.Length > 0 ? said : "아무 말 없이 끝났어요.";
     }
 
     private sealed record Me(string Host, string Login)
@@ -198,15 +220,15 @@ public sealed class RemoteLink
             : (new Me(host, login), null);
     }, ct);
 
-    /// <summary>이 PC 주소의 443에 걸린 것. Used = 무엇이든 걸려 있다, RootOurs = 맨 위 경로가 우리 포트, OnlyOurs = 그것뿐이고 인터넷에 열지도 않았다.</summary>
-    private sealed record Serve(bool Used, bool RootOurs, bool OnlyOurs);
+    /// <summary>이 PC 주소의 443에 걸린 것. Used = 무엇이든 걸려 있다, RootOurs = 맨 위 경로가 우리 포트, OnlyOurs = 그것뿐이고 인터넷에 열지도 않았다, OtherNames = 다른 이름(바꾸기 전 · 뒤의 PC 이름)에도 걸려 있다.</summary>
+    private sealed record Serve(bool Used, bool RootOurs, bool OnlyOurs, bool OtherNames);
 
     private Task<(Serve? Value, string? Why)> ServeAsync(string exe, string host, int port, CancellationToken ct) =>
         ReadAsync<Serve>(exe, ["serve", "status", "--json"], root => (InServe(root, host, port), null), ct);
 
     private static Serve InServe(JsonElement config, string host, int port)
     {
-        if (config.ValueKind == JsonValueKind.Null) return new(false, false, false);
+        if (config.ValueKind == JsonValueKind.Null) return new(false, false, false, false);
         var tcp = Items(config, "TCP").Where(p => p.Name == HttpsPort).Select(p => p.Value).ToList();
         var web = Items(config, "Web").Where(p => p.Name.EndsWith(":" + HttpsPort, StringComparison.Ordinal)).ToList();
         var funnel = Items(config, "AllowFunnel").Any(p => p.Name.EndsWith(":" + HttpsPort, StringComparison.Ordinal) && p.Value.ValueKind == JsonValueKind.True);
@@ -215,7 +237,7 @@ public sealed class RemoteLink
         var handlers = web.Where(p => p.Name.Equals($"{host}:{HttpsPort}", StringComparison.OrdinalIgnoreCase)).SelectMany(p => Items(p.Value, "Handlers")).ToList();
         var root = tcp.Any(t => t.TryGetProperty("HTTPS", out var on) && on.ValueKind == JsonValueKind.True)
             && handlers.Any(h => h.Name == "/" && h.Value.TryGetProperty("Proxy", out var to) && to.GetString() == Target(port));
-        return new(tcp.Count > 0 || web.Count > 0 || funnel || passing, root, root && handlers.Count == 1 && web.Count == 1 && !funnel && !passing);
+        return new(tcp.Count > 0 || web.Count > 0 || funnel || passing, root, root && handlers.Count == 1 && web.Count == 1 && !funnel && !passing, web.Count > 1);
     }
 
     private static IEnumerable<JsonProperty> Items(JsonElement from, string name) =>

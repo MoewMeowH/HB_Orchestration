@@ -53,10 +53,14 @@ public sealed class RemoteGate : IPageFilter
     private readonly int _port;
     private readonly Uri _address;
     private readonly string _login;
+    private readonly CancellationTokenSource _closed = new();
 
     private RemoteGate(int port, Uri address, string login) => (_port, _address, _login) = (port, address, login);
 
     internal Uri Address => _address;
+
+    /// <summary>입구를 닫는다 — 이제부터 폰 요청을 받지 않고, 이어져 있던 것도 끊는다. 포트는 앱이 꺼질 때까지 쥐고 있는다.</summary>
+    internal void Close() => _closed.Cancel();
 
     /// <summary>
     /// 설정(Chat:Remote)이 있으면 입구를 더한다. 없으면 null, 설정이 틀렸거나 포트를 쓸 수 없어도 null이고 까닭을 준다 — 앱은 그대로 켠다.
@@ -137,6 +141,7 @@ public sealed class RemoteGate : IPageFilter
     private string? Refusal(HttpContext ctx)
     {
         var req = ctx.Request;
+        if (_closed.IsCancellationRequested) return "폰 연동을 껐어요.";
         if (!string.Equals(req.Host.Value, _address.Authority, StringComparison.OrdinalIgnoreCase)) return "폰 입구는 설정한 주소로만 열려요.";
         if (!string.Equals(req.Headers[LoginHeader], _login, StringComparison.OrdinalIgnoreCase)) return "설정한 Tailscale 계정만 쓸 수 있어요.";
         return IsOpenPath(req.Path, req.Method) ? null : NotOpen;
@@ -159,6 +164,7 @@ public sealed class RemoteGate : IPageFilter
                 return;
             }
             if (phone) ctx.Request.Scheme = Uri.UriSchemeHttps;
+            using var closed = phone ? remote!._closed.Token.Register(ctx.Abort) : default;
             if (!phone || IsOpenBeforeLogin(ctx.Request))
             {
                 await next();

@@ -76,7 +76,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
 | `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 워크트리 폴더 · 데이터 폴더 밖이어야 한다 |
 | `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
-| `Chat:Remote:Port` · `Chat:Remote:Address` · `Chat:Remote:Login` | (비움 = 폰 입구 없음) | 폰 전용 입구를 손으로 적을 때. 하나라도 적혀 있으면 설정 화면에서 연동한 것 대신 이것만 씀 — 아래 "폰에서 쓰기" |
+| `Chat:Remote:Port` · `Chat:Remote:Address` · `Chat:Remote:Login` | (비움 = 폰 입구 없음) | 폰 전용 입구를 손으로 적을 때. 하나라도 적혀 있으면(빈 값도) 설정 화면에서 연동한 것 대신 이것만 씀 — 아래 "폰에서 쓰기" |
 
 ## 폰에서 쓰기 (Tailscale)
 
@@ -88,7 +88,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 4. PC의 설정 → 연결의 "폰에서 쓰기"에서 등록 번호를 만듭니다. 번호는 5분 동안 한 번만 쓸 수 있고, 다섯 번 틀리면 버립니다.
 5. 폰 Chrome으로 그 주소를 열고 번호를 넣은 뒤 지문(얼굴 · 화면 잠금 번호)을 확인합니다. 다음부터는 "지문으로 들어가기"만 누릅니다.
 
-- **연동 끄기**: 같은 자리의 "연동 끄기". 이 단추로 건 `tailscale serve`만 풀고 앱을 다시 켜면 입구도 닫힙니다. 등록한 기기 목록은 남습니다.
+- **연동 끄기**: 같은 자리의 "연동 끄기". 누르면 바로 폰 입구를 닫고 이 단추로 건 `tailscale serve`만 풉니다. 풀지 못하면 직접 돌릴 명령을 보여 줍니다. 등록한 기기 목록은 남습니다.
 - **연동되지 않을 때**: 443에 다른 `tailscale serve`가 걸려 있으면 덮지 않고 멈춥니다. 로그인 · 연결 · 포트 같은 까닭은 단추 아래에 한 줄로 보입니다. 태그로 등록한 PC(로그인 계정이 없음)에서는 되지 않습니다.
 - **손으로 적기**: 단추 대신 `src/HB.Chat/appsettings.local.json`의 `Chat`에 더하고 앱을 다시 켜도 됩니다. 주소는 Tailscale에 보이는 이 PC의 이름, 계정은 Tailscale에 로그인한 이름입니다. 이때는 단추가 보이지 않고, 끄는 것도 손으로 합니다 (`tailscale serve --https=443 --set-path=/ off`).
   ```json

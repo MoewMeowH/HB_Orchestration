@@ -25,7 +25,11 @@ builder.Services.AddSingleton(remoteLink);
 var remote = RemoteGate.Open(builder, out var remoteClosed);
 if (!remoteLink.ByHand && remoteLink.LoadError is { } linkError) remoteClosed = $"remote.json을 읽지 못했어요 (덮어쓰지 않음): {linkError}";
 builder.Services.AddSingleton(new RemoteEntrance(remote?.Address.GetLeftPart(UriPartial.Authority), remoteClosed));
-if (remote is not null) builder.Services.AddSingleton(remote);
+if (remote is not null)
+{
+    builder.Services.AddSingleton(remote);
+    remoteLink.CloseEntrance = remote.Close;
+}
 builder.Services.AddRemoteLogin(remote);
 
 builder.Services.AddRazorPages(o =>

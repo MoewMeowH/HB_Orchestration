@@ -107,7 +107,7 @@ public sealed partial class SettingsModel
             return n;
         }
         return Json(new SettingsSummaryJson(saved.Theme(), saved.NotifyBody(), packs.Name(saved.StickerPack()), o.AllWorkspaces.Count(), o.AllUnityProjects.Count(), AppWrites?.Ask ?? true,
-            o.AppMcp?.All().Count ?? 0, entrance.Address is null ? null : remoteDevices.All().Count,
+            o.AppMcp?.All().Count ?? 0, PhoneAddress is null ? null : remoteDevices.All().Count,
             Count(saved.LoadError is not null),
             Count(WorkspaceLoadError is not null, UnityLoadError is not null, o.UnityCheck?.LoadError is not null, AppWrites?.LoadError is not null),
             Count(entrance.Closed is not null, remoteDevices.LoadError is not null, McpLoadError is not null, o.AppPaths?.LoadError is not null, codexSettings.LoadError is not null,

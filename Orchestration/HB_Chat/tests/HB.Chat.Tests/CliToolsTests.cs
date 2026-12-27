@@ -438,9 +438,10 @@ public sealed class CliToolsProcessTests
     [Fact]
     public async Task Run_Timeout_AndMissingFile_ReturnNoExitCode()
     {
-        var (exit, output) = await CliTools.RunProcessAsync(new CliTools.Command("cmd.exe", ["/c", "ping -n 30 127.0.0.1"]), TimeSpan.FromSeconds(1), CancellationToken.None);
+        var (exit, output) = await CliTools.RunProcessAsync(new CliTools.Command("cmd.exe", ["/c", "echo waiting for you& ping -n 30 127.0.0.1"]), TimeSpan.FromSeconds(1), CancellationToken.None);
         Assert.Null(exit);
         Assert.Contains("시간 제한", output);
+        Assert.Contains("waiting for you", output); // 멈추기 전에 찍은 글
         var (exit2, output2) = await CliTools.RunProcessAsync(new CliTools.Command(@"C:\no-such-dir\no-such.exe", []), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Null(exit2);
         Assert.Contains("실행하지 못했어요", output2);

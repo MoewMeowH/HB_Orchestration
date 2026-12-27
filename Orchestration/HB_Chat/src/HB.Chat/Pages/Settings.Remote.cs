@@ -10,7 +10,7 @@ public sealed record RemotePushJson(string Id, string Name, DateTimeOffset Since
 
 /// <summary>
 /// 설정 "연결" 탭의 폰 절 — Address는 연 폰 주소, Closed는 못 연 까닭 (설정이 없으면 둘 다 null). Code는 지금 쓸 수 있는 등록 번호.
-/// ByHand = 설정 파일에 적은 값을 쓴다, Linked = "폰 연동 하기"로 적어 두었다, NeedsRestart = 그것이 켠 뒤에 바뀌었다.
+/// ByHand = 설정(Chat:Remote)에 적은 것을 쓴다, Linked = "폰 연동 하기"로 적어 두었다, NeedsRestart = 그것이 켠 뒤에 바뀌었다.
 /// </summary>
 public sealed record RemoteJson(string? Address, string? Closed, string? LoadError, string? Code, DateTimeOffset? CodeUntil, int MaxName, IReadOnlyList<RemoteDeviceJson> Devices,
     bool ByHand, bool Linked, bool NeedsRestart);
@@ -25,9 +25,9 @@ public sealed partial class SettingsModel
     {
         var code = remoteDevices.Code;
         var pushes = remoteDevices.Pushes().ToLookup(p => p.DeviceId, p => new RemotePushJson(p.Hash, p.Name ?? RemoteDevices.NoName, p.Since, p.Ends));
-        return Json(new RemoteJson(entrance.Address, entrance.Closed, remoteDevices.LoadError, code?.Digits, code?.Until, RemoteDevices.MaxName,
+        return Json(new RemoteJson(PhoneAddress, entrance.Closed, remoteDevices.LoadError, code?.Digits, code?.Until, RemoteDevices.MaxName,
             [.. remoteDevices.All().Select(d => new RemoteDeviceJson(d.Id, d.Name, d.CreatedAt, d.LastLoginAt, d.Key.BackedUp, [.. pushes[d.Id]]))],
-            remoteLink.ByHand, remoteLink.Saved is not null, remoteLink.NeedsRestart));
+            remoteLink.ByHand, !remoteLink.ByHand && remoteLink.Saved is not null, remoteLink.NeedsRestart));
     }
 
     public async Task<IActionResult> OnGetRemotePlanJson()
@@ -49,6 +49,9 @@ public sealed partial class SettingsModel
         return Error is null ? RedirectToPage(new { done = "remote-unlinked" }) : Page();
     }
 
+    /// <summary>지금 열려 있는 폰 주소 — 연동을 껐으면 앱을 다시 켜기 전이라도 없다.</summary>
+    private string? PhoneAddress => remoteLink.NeedsRestart ? null : entrance.Address;
+
     /// <summary>연동을 끄면서 두고 간 것.</summary>
     private string? LinkNote { get; set; }
 
@@ -60,7 +63,7 @@ public sealed partial class SettingsModel
     /// <summary>폰 입구를 연 앱에서만 바꾼다 — 같은 폴더로 켠 다른 앱에서 끊으면 폰을 받는 앱은 모른 채 그대로 들이고, 다음 저장 때 되살린다.</summary>
     private IActionResult RemoteDone(Func<string?> work, string done)
     {
-        Error = entrance.Address is null ? "폰 입구를 연 앱에서 해 주세요." : work();
+        Error = PhoneAddress is null ? "폰 입구를 연 앱에서 해 주세요." : work();
         return Error is null ? RedirectToPage(new { done }) : Page();
     }
 }

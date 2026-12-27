@@ -12,6 +12,7 @@ export interface Save {
   note: { ok: boolean; text: string } | null;
   /** 준비가 걸리는 칸(그림 줄이기)은 Promise로 — 그동안도 busy. */
   run: (handler: string, fields?: Fields | Promise<Fields>) => Promise<boolean>;
+  clear: () => void;
 }
 
 /** 탭 JSON 고치기 — 늘 지금 값에서 고친다 (저장하는 동안 새로 받은 값을 덮지 않게). */
@@ -45,7 +46,7 @@ export function useSave(done: () => void): Save {
       saved();
     }
   };
-  return { busy, note, run };
+  return { busy, note, run, clear: () => setNote(null) };
 }
 
 /**
