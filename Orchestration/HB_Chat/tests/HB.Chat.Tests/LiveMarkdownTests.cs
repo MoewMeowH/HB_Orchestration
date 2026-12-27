@@ -67,6 +67,27 @@ public sealed class LiveMarkdownTests
     [InlineData("```cs\nvar a = **b;\n| x", "```cs\nvar a = **b;\n| x")]
     [InlineData("```cs\nvar a;\n``", "```cs\nvar a;\n")]
     [InlineData("```", "")]
+    // 수식: 닫는 $가 올 때까지 뺀다. 돈 · 이미 수식이 아닌 것은 기다리지 않는다
+    [InlineData("식은 $x_1 + [a", "식은")]
+    [InlineData("식은 $", "식은")]
+    [InlineData("**식은 $x", "**식은**")]
+    [InlineData("**$x", "")]
+    [InlineData("식 $x_1 * [y$는 **크", "식 $x_1 * [y$는 **크**")]
+    [InlineData("값은 $100이고 추가", "값은 $100이고 추가")]
+    [InlineData("$HOME과 $PATH를", "$HOME과")]
+    [InlineData("$HOME과 `a$", "$HOME과 `a$`")]
+    [InlineData("앞\n\n$$\nx = **1", "앞")]
+    [InlineData("앞\n$$\nx = 1\n$", "앞")]
+    [InlineData("앞\n$$\nx = 1\n$$", "앞\n$$\nx = 1\n$$")]
+    [InlineData("- 하나\n  $$\n  x_1", "- 하나")]
+    [InlineData("$$\nx_1 * [\n$$\n뒤 **글", "$$\nx_1 * [\n$$\n뒤 **글**")]
+    [InlineData("앞 $$x = 1", "앞")]
+    [InlineData("$$x = 1\n$$\n뒤 **글", "$$x = 1\n$$\n뒤 **글**")]
+    [InlineData("$$ 값\n\n$$\nx = 1 $$\n뒤 **글", "$$ 값\n\n$$\nx = 1 $$\n뒤 **글**")]
+    [InlineData("$$\nx = 1 $$", "$$\nx = 1 $$")]
+    [InlineData("$$\nx = 1 $$\n뒤 **글", "$$\nx = 1 $$\n뒤 **글**")]
+    [InlineData("값 $ 뒤 **글", "값 $ 뒤 **글**")]
+    [InlineData("```sh\necho $x\n$$\n", "```sh\necho $x\n$$\n")]
     public void Tidy_ClosesOrHoldsHalfWritten(string text, string want) => Assert.Equal(want, LiveMarkdown.Tidy(text));
 
     [Fact]
@@ -77,6 +98,31 @@ public sealed class LiveMarkdownTests
         Assert.Equal("글 [열고\n다음 줄", LiveMarkdown.Tidy("글 [열고\n다음 줄"));
         var many = string.Concat(Enumerable.Repeat("[a]", 30_000)); // 괄호마다 되풀이해 들어가면 스택이 넘친다
         Assert.Equal(many[..^3], LiveMarkdown.Tidy(many));
+    }
+
+    [Fact]
+    public void Tidy_StopsHoldingDollarThatIsNotMath()
+    {
+        foreach (var text in new[] { "글 $" + new string('가', 130), "글 $$" + new string('가', 2010), "$$\n" + new string('가', 2010), "글 $열고\n다음 줄" })
+            Assert.Equal(text, LiveMarkdown.Tidy(text));
+        var many = string.Concat(Enumerable.Repeat("$a ", 30_000)); // $마다 되풀이해 들어가면 스택이 넘친다
+        Assert.Equal(many[..^4], LiveMarkdown.Tidy(many));
+    }
+
+    /// <summary>덜 온 식 · 상자의 기호가 보였다 사라지지 않는다.</summary>
+    [Theory]
+    [InlineData("식은 $x_1 + y$예요.\n\n$$\n\\frac{a}{b}\n$$\n\n끝 $$a = b$$", "[$]")]
+    [InlineData("> [!WARNING]\n> **조심** 하세요", "[!\\[]")]
+    public void Render_HalfWrittenMarksStayHidden(string text, string marks)
+    {
+        var part = "";
+        for (var end = 1; end <= text.Length; end++)
+        {
+            var got = LiveMarkdown.Render(text[..end], end < text.Length);
+            part = got.Done + got.Tail;
+            Assert.DoesNotMatch(marks, System.Text.RegularExpressions.Regex.Replace(part, "(?s)<(span|div) class=\"math[^>]*>.*?</\\1>", ""));
+        }
+        Assert.Equal(SafeMarkdown.ToHtml(text), part);
     }
 
     [Fact]
@@ -118,6 +164,9 @@ public sealed class LiveMarkdownTests
     [InlineData("문단\n***강조*** 뒤")]
     [InlineData("문단\n```x``` 뒤")]
     [InlineData("문단\n---x")]
+    [InlineData("문단\n$$x$$ 뒤\n\n$$\na_1\n$$\n\n뒤 $y$는")]
+    [InlineData("- 하나\n  $$\n  a\n\n  b\n  $$\n- 둘")]
+    [InlineData("$$E = mc^2\n$$\n\n## 제목\n\n$$\nx = 1 $$\n\n뒤 글")]
     public void Render_LetterByLetterEndsUpSameAsWhole(string text) => AssertGrows(text, 1);
 
     /// <summary>step글자씩 늘려 그린다. 끝난 덩어리로 잘린 글자 수를 준다.</summary>

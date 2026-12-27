@@ -87,18 +87,32 @@ export function Find({ room, focus, onGo, onClose }: { room: string; focus: numb
   );
 }
 
-/** 말 안에서 그 글을 칠하고 자리를 돌려준다. 접혀 있으면 펼친다. 꾸밈에 끊겨 못 찾으면 null. */
+const Blocks = "p, li, pre, td, th, h1, h2, h3, h4, h5, h6, blockquote, summary, div";
+
+/** 말 안에서 그 글을 칠하고 자리를 돌려준다. 접혀 있으면 펼친다. 굵은 글씨 · 코드 색에 끊긴 글도 한 덩어리 안이면 이어서 찾는다. 못 찾으면 null. */
 export function paint(el: Element, word: string): Range | null {
   const want = word.toLowerCase();
+  const parts: { node: Text; from: number }[] = [];
+  let all = "", block: Element | null = null;
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-    const at = node.textContent!.toLowerCase().indexOf(want);
-    if (at < 0) continue;
+  while (walk.nextNode()) {
+    const node = walk.currentNode as Text, inside = node.parentElement!.closest(Blocks);
+    if (inside !== block) all += "\n"; // 다른 덩어리와는 잇지 않는다
+    block = inside;
+    parts.push({ node, from: all.length });
+    all += node.data.toLowerCase();
+  }
+  const partAt = (i: number) => parts.findLast((p) => p.from <= i)!;
+  for (let at = all.indexOf(want); at >= 0;) {
+    const start = partAt(at), last = at + want.length - 1, end = partAt(last);
     const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, Math.min(at + want.length, node.textContent!.length));
-    for (let fold = node.parentElement!.closest("details"); fold; fold = fold.parentElement!.closest("details")) fold.open = true;
-    if (range.getClientRects().length === 0) continue; // 숨은 원문
+    range.setStart(start.node, Math.min(at - start.from, start.node.length)); // 소문자로 바꾸며 길이가 달라지는 글자가 있다
+    range.setEnd(end.node, Math.min(last - end.from + 1, end.node.length));
+    for (let fold = start.node.parentElement!.closest("details"); fold; fold = fold.parentElement!.closest("details")) fold.open = true;
+    if (range.getClientRects().length === 0) { // 숨은 원문
+      at = all.indexOf(want, Math.max(at + 1, start.from + start.node.length));
+      continue;
+    }
     CSS.highlights.set("find", new Highlight(range));
     return range;
   }

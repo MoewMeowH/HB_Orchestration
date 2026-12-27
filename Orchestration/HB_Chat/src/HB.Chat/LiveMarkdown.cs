@@ -20,6 +20,9 @@ public static partial class LiveMarkdown
     /// <summary>안 닫힌 [를 이만큼까지만 기다린다 — 넘으면 링크가 아니라 글로 본다.</summary>
     private const int MaxHeld = 400;
 
+    /// <summary>안 닫힌 $ · $$를 이만큼까지만 기다린다 — 넘으면 수식이 아니라 글로 본다.</summary>
+    private const int MaxHeldMath = 120, MaxHeldMathBlock = 2000;
+
     /// <param name="open">글이 더 이어지면 true. false면 다듬지 않고 온 그대로 그린다.</param>
     public static LiveHtmlJson Render(string text, bool open)
     {
@@ -50,28 +53,48 @@ public static partial class LiveMarkdown
     internal static string Tidy(string text)
     {
         var lines = text.Split('\n');
-        if (InFence(lines[..^1])) return FenceEnd().IsMatch(lines[^1]) ? text[..^lines[^1].Length] : text;
+        var from = OpenBlock(lines[..^1], out var math);
+        if (math)
+        {
+            var above = string.Join('\n', lines[..from]);
+            return DollarMath.ClosesLine(lines[^1]) || text.Length - above.Length > MaxHeldMathBlock ? text : Tidy(above);
+        }
+        if (from >= 0) return FenceEnd().IsMatch(lines[^1]) ? text[..^lines[^1].Length] : text;
         if (Undecided(lines[^1]) || Marker().IsMatch(TidyInline(lines[^1]))) lines[^1] = ""; // 반쯤 온 링크를 빼면 표시만 남는 줄도 (- [글)
         if (TidyTable(lines) is { } table) return table;
 
         // 꾸밈은 한 문단 안에서만 이어진다 — 마지막 문단 · 목록 줄만 본다
-        var from = lines.Length - 1;
+        from = lines.Length - 1;
         while (from > 0 && !BlockStart().IsMatch(lines[from]) && !Blank().IsMatch(lines[from - 1])) from--;
-        var above = string.Concat(lines[..from].Select(l => l + "\n"));
-        return above + TidyInline(string.Join('\n', lines[from..]));
+        return string.Concat(lines[..from].Select(l => l + "\n")) + TidyInline(string.Join('\n', lines[from..]));
     }
 
-    private static bool InFence(string[] lines)
+    /// <summary>아직 안 닫힌 코드 울타리나 $$ 블록(math)이 시작하는 줄. 없으면 -1.</summary>
+    private static int OpenBlock(string[] lines, out bool math)
     {
         string? open = null;
-        foreach (var line in lines)
+        var from = -1;
+        var inText = false; // 문단 안에서 연 $$ — $$만 있는 줄이 블록을 열지 않고 이것을 닫는다
+        for (var i = 0; i < lines.Length; i++)
         {
-            if (Fence().Match(line) is not { Success: true } m) continue;
-            var fence = m.Groups[1].Value;
-            if (open is null) open = fence;
-            else if (fence.StartsWith(open, StringComparison.Ordinal) && FenceEnd().IsMatch(line)) open = null;
+            if (open == "$$") { if (DollarMath.ClosesLine(lines[i])) (open, from) = (null, -1); }
+            else if (open is null && MathFence().IsMatch(lines[i]))
+            {
+                if (!inText) (open, from) = ("$$", i);
+                inText = false;
+            }
+            else if (Fence().Match(lines[i]) is { Success: true } m)
+            {
+                var fence = m.Groups[1].Value;
+                if (open is null) (open, from) = (fence, i);
+                else if (fence.StartsWith(open, StringComparison.Ordinal) && FenceEnd().IsMatch(lines[i])) (open, from) = (null, -1);
+                inText = false;
+            }
+            else if (Blank().IsMatch(lines[i])) inText = false;
+            else if (lines[i].Contains("$$")) inText = DollarMath.OpensLine(Quoted().Replace(lines[i], ""));
         }
-        return open is not null;
+        math = open == "$$";
+        return from;
     }
 
     /// <summary>표는 머리줄과 구분줄이 다 와야 보이고, 오고 있는 줄은 닫힌 칸까지만 보인다. 끝이 표가 아니면 null.</summary>
@@ -89,8 +112,8 @@ public static partial class LiveMarkdown
         return string.Join('\n', lines);
     }
 
-    /// <summary>문단 끝까지 안 닫힌 꾸밈을 닫는다. 링크 · 그림은 주소까지 다 와야 보인다 (hold — 마지막 하나만 기다린다).</summary>
-    private static string TidyInline(string s, bool hold = true)
+    /// <summary>문단 끝까지 안 닫힌 꾸밈을 닫는다. 링크 · 그림은 주소까지(hold), 수식은 닫는 $까지(holdMath) 다 와야 보인다 — 각각 마지막 하나만 기다린다.</summary>
+    private static string TidyInline(string s, bool hold = true, bool holdMath = true)
     {
         // 여는 것인지 닫는 것인지 다음 글자를 봐야 안다. 말끝에 흔한 ! · ~ 하나는 둔다 — 이 뒤로 글이 한참 안 올 수도 있다
         s = s.TrimEnd('*', '_', '`', '\\');
@@ -98,13 +121,13 @@ public static partial class LiveMarkdown
         var open = new Stack<string>();
         int depth = 0, bracket = 0;
         bool Held() => hold && depth > 0 && s.Length - bracket < MaxHeld && s.IndexOf('\n', bracket) < 0;
-        string BeforeBracket() => TidyInline(s[..bracket], hold: false);
+        string BeforeBracket() => TidyInline(s[..bracket], hold: false, holdMath);
 
         for (var i = ListMark().Match(s).Length; i < s.Length;)
         {
             var c = s[i];
             var n = 1; // 같은 기호가 이어진 수
-            while (c is '`' or '*' or '_' or '~' && i + n < s.Length && s[i + n] == c) n++;
+            while (c is '`' or '*' or '_' or '~' or '$' && i + n < s.Length && s[i + n] == c) n++;
             switch (c)
             {
                 case '\\':
@@ -123,6 +146,12 @@ public static partial class LiveMarkdown
                     if (open.TryPeek(out var top) && top == mark && !char.IsWhiteSpace(prev)) open.Pop();
                     // 기호 하나는 짝이 안 올 때가 많다 (_player · *참고 · *.cs) — 두면 바깥 꾸밈까지 깨지는 굵은 글 안에서만 닫는다
                     else if (n > 1 ? !char.IsWhiteSpace(next) : open.Count > 0 && char.IsLetterOrDigit(next) && !char.IsLetterOrDigit(prev)) open.Push(mark);
+                    break;
+                case '$':
+                    var mathEnd = DollarMath.End(s, i);
+                    if (mathEnd > 0) n = mathEnd - i;
+                    else if (mathEnd < 0 && holdMath && s.Length - i < (n == 2 ? MaxHeldMathBlock : MaxHeldMath) && !(i + n < s.Length && char.IsAsciiDigit(s[i + n]))) // $100은 돈
+                        return TidyInline(s[..i], hold, holdMath: false);
                     break;
                 case '[':
                     if (depth++ == 0) bracket = i > 0 && s[i - 1] == '!' ? i - 1 : i;
@@ -165,8 +194,12 @@ public static partial class LiveMarkdown
     [GeneratedRegex(@"^[\s>]*(?:`+|~+)\s*$")]
     private static partial Regex FenceEnd();
 
-    /// <summary>표시 글자나 번호뿐인 줄 — 목록 · 제목 · 가로줄 · 표 구분줄 · 굵게 가운데 무엇인지 아직 모른다.</summary>
-    [GeneratedRegex(@"^[\s>\-*+_=#`~|:]*(?:\d+[.)]?\s*)?$")]
+    /// <summary>수식 블록을 여는 줄 ($$만, 목록 · 인용 안 포함).</summary>
+    [GeneratedRegex(@"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?\$\$\s*$")]
+    private static partial Regex MathFence();
+
+    /// <summary>표시 글자나 번호뿐인 줄 — 목록 · 제목 · 가로줄 · 표 구분줄 · 굵게 · 수식 가운데 무엇인지 아직 모른다.</summary>
+    [GeneratedRegex(@"^[\s>\-*+_=#`~|:$]*(?:\d+[.)]?\s*)?$")]
     private static partial Regex Marker();
 
     /// <summary>앞줄과 이어지지 않는 줄: 목록 · 제목 · 표.</summary>
@@ -178,4 +211,8 @@ public static partial class LiveMarkdown
 
     [GeneratedRegex(@"^[\s>]*(?:[-*+]|\d+[.)])\s+")]
     private static partial Regex ListMark();
+
+    /// <summary>줄 앞의 인용 · 목록 표시.</summary>
+    [GeneratedRegex(@"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?")]
+    private static partial Regex Quoted();
 }

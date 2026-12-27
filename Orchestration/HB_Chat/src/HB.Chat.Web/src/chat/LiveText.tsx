@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { LiveHtmlJson } from "../api-types";
 import { postTo, roomUrl } from "../shared/api";
+import { enrich, preparing, type Drawn } from "./enrich";
 import { hideTags } from "./live";
 
 const MinRest = 80, RestTimes = 3; // 다음 요청까지 쉬는 시간(ms) — 서버가 느리면 걸린 시간의 몇 배를 쉰다
@@ -25,11 +26,12 @@ export function LiveText({ room, text, open }: { room: string; text: string; ope
 /** 풀어 보일 차례의 한 칸: 글자(text)는 하나씩, 요소는 한 번에. size는 글자 수로 친 크기. */
 type Step = { node: Text; text: string; size: number } | { node: HTMLElement; text: null; size: number };
 
-/** 표는 한 줄씩 보인다. 글이 든 요소는 첫 글자와 같이 나온다 (크기 0). */
+/** 표는 한 줄씩, 수식은 하나씩 보인다. 글이 든 요소는 첫 글자와 같이 나온다 (크기 0). */
 function stepsOf(at: Node): Step[] {
   return [...at.childNodes].flatMap((node): Step[] => {
-    if (node instanceof Text) return node.data.trim() || at.nodeName === "CODE" ? [{ node, text: node.data, size: node.length }] : []; // 덩어리 사이 줄바꿈은 세지 않는다
+    if (node instanceof Text) return node.data.trim() || node.parentElement?.closest("code") ? [{ node, text: node.data, size: node.length }] : []; // 덩어리 사이 줄바꿈은 세지 않는다
     const el = node as HTMLElement;
+    if (el.classList.contains("math")) return [{ node: el, text: null, size: (el.querySelector(".tex") ?? el).textContent.length }];
     if (el.tagName === "TR" || !el.textContent.trim()) return [{ node: el, text: null, size: el.textContent.length || 1 }];
     return [{ node: el, text: null, size: 0 }, ...stepsOf(el)];
   });
@@ -54,6 +56,7 @@ class Flow {
   private drawn = false; // 서버가 그린 것이 보이는 중 (아니면 비었거나 원문)
   private base = 0; // 끝난 덩어리들의 글자 수 — 여기부터만 그려 달라고 한다
   private keep = 0; // 끝난 덩어리들의 요소 수
+  private drawnMath: Drawn = { tex: 0, html: 0 }; // 끝난 덩어리들에 그린 식의 양
   private steps: Step[] = [];
   private tail = 0; // 마지막 덩어리가 시작하는 칸
   private at = 0; // 다음에 풀 칸
@@ -87,6 +90,7 @@ class Flow {
   private showRaw() {
     this.drawn = false;
     this.base = this.keep = this.tail = this.at = this.part = 0;
+    this.drawnMath = { tex: 0, html: 0 };
     this.steps = [];
     this.el.classList.add("stream");
     this.el.textContent = hideTags(this.text);
@@ -102,6 +106,7 @@ class Flow {
       try {
         const res = await postTo(roomUrl(this.room, "LiveHtml"), { text: text.slice(this.base), open: String(open) }, AbortSignal.timeout(Timeout));
         const html = (await res.json()) as LiveHtmlJson;
+        await preparing(html.done + html.tail);
         if (!this.stopped) this.draw(html);
       } catch {
         if (!this.stopped) this.showRaw();
@@ -117,6 +122,8 @@ class Flow {
     if (!waiting.length) this.part = 0;
 
     const doneNodes = parse(done), tailNodes = parse(tail);
+    enrich(doneNodes, this.drawnMath);
+    enrich(tailNodes, { ...this.drawnMath });
     const added = stepsOf(doneNodes);
     this.tail = waiting.length + added.length;
     this.steps = [...waiting, ...added, ...stepsOf(tailNodes)];
