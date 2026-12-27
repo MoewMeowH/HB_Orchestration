@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AppMcpJson, ConnectJson } from "../api-types";
 import { More } from "../shared/rules";
-import { AddForm, saveShown, Section, useSave, Warn, type SetData } from "./parts";
+import { AddForm, Badge, saveShown, Section, Toggle, useSave, Warn, type SetData } from "./parts";
 
 const know = "켠 방에서 이 서버 명령이 승인 없이 돈다는 것을 알아요";
 
@@ -14,8 +14,7 @@ export function Mcp({ data, setData, reload }: { data: ConnectJson; setData: Set
     void saveShown(save, setData, { mcp: data.mcp }, { mcp }, "McpAlwaysOn", { name: m.name, on: String(!m.alwaysOn) });
   };
   return (
-    <Section title="MCP 서버 (앱)" save={save}>
-      <p className="muted note">여기 더한 서버는 모든 방의 연결 탭에 보이고 방마다 켜요. <b>켠 방에서는 승인 없이 돌고 도구도 묻지 않고 써요.</b></p>
+    <Section id="mcp" title="MCP 서버 (앱)" badge={<Badge>{data.mcp.length}개</Badge>} desc={<>여기 더한 서버는 모든 방의 연결 탭에 보이고 방마다 켜요. <b>켠 방에서는 승인 없이 돌고 도구도 묻지 않고 써요.</b></>} save={save}>
       <More>연결 탭에는 "앱 서버"로 보이고 처음에는 꺼져 있어요. '모든 방 기본 켬'을 켜면 모든 방에 켜진 채로 붙고, 방에서 끈 방만 빠져요. 서버가 응답 없이 멈춰 있으면 그 서버를 켠 방은 실행을 새로 띄울 때 시작이 늦어질 수 있어요(약 30초). 작업 폴더 .mcp.json에 같은 이름이 있으면 그쪽을 써요. OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두세요.</More>
       {data.mcpError && <Warn>mcp-servers.json을 읽지 못해 더하기 · 빼기를 막았어요 (덮어쓰지 않음): {data.mcpError}</Warn>}
       {data.mcpWarnings.map((w) => <Warn key={w}>쓰지 않는 항목 — {w}</Warn>)}
@@ -28,7 +27,7 @@ export function Mcp({ data, setData, reload }: { data: ConnectJson; setData: Set
               <div className="mono wrap">{m.command}</div>
               {m.secrets.length > 0 && <Warn>확인할 점: {m.secrets.join(" · ")} (토큰은 ${"{변수}"} 자리표시를 권해요)</Warn>}
             </div>
-            <label className="toggle"><input type="checkbox" role="switch" className="switch" checked={m.alwaysOn} onChange={() => always(m)} /> 모든 방 기본 켬</label>
+            <Toggle checked={m.alwaysOn} onChange={() => always(m)}>모든 방 기본</Toggle>
             <button type="button" className="btn" disabled={save.busy} onClick={() => { if (confirm("목록에서 뺄까요?\n켜 둔 방에서도 꺼져요. 같은 이름을 다시 더해도 방마다 다시 켜야 해요.")) void save.run("RemoveMcp", { name: m.name }); }}>빼기</button>
           </li>
         ))}

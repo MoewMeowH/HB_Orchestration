@@ -80,7 +80,7 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
     private readonly ChatApp app = new();
     public void Dispose() => app.Dispose();
 
-    private const string Keys = "[...document.querySelectorAll('[data-shortcut={0}] kbd')].map(k => k.textContent).join()";
+    private const string Keys = "[...document.querySelectorAll('[data-shortcut={0}] .combo')].map(k => k.textContent).join()";
     private static string Shown(string id) => Keys.Replace("{0}", id);
     private static string Note(string id) => $"(document.querySelector('[data-shortcut={id}] .note')?.textContent ?? '')";
     private Task<ChatPage> SettingsAsync(int width = 1440, int height = 900) => browser.OpenAsync(app.NewUrl("/Settings#tab-keys"), width, height, "[data-shortcut=rooms]");

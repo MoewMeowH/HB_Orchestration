@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import type { RemoteDeviceJson, RemoteJson } from "../api-types";
 import { clock, shortTime } from "../shared/format";
 import { More } from "../shared/rules";
-import { useJson } from "../shared/useRoomJson";
-import { Loading, Section, useSave, Warn, type TabProps } from "./parts";
+import { Badge, Loading, Section, useSave, Warn, type TabProps } from "./parts";
 
 /** 폰(다른 PC)의 등록 번호 · 등록한 기기. 폰에서는 설정이 막혀 있어 이 PC에서만 본다. */
-export function Remote({ active }: TabProps) {
-  const { data, error, reload } = useJson<RemoteJson>("/Settings?handler=RemoteJson", active, 0);
+export function Remote({ active, data, error, reload }: TabProps & { data: RemoteJson | null; error: string | null; reload: () => void }) {
   const save = useSave(reload);
   const code = data?.code;
   // 번호가 떠 있는 동안: 폰이 등록을 마치거나 시간이 지나면 번호가 사라진다
@@ -18,7 +16,8 @@ export function Remote({ active }: TabProps) {
   }, [active, code, reload]);
   if (!data) return <Section id="phone" title="폰에서 쓰기"><Loading error={error} onRetry={reload} /></Section>;
   return (
-    <Section id="phone" title="폰에서 쓰기" save={save}>
+    <Section id="phone" title="폰에서 쓰기" badge={data.address ? <Badge kind="ok">입구 열림</Badge> : data.closed ? <Badge kind="warn">열지 못함</Badge> : <Badge>꺼짐</Badge>} warn={!!data.closed || !!data.loadError} save={save} also="휴대폰 모바일 핸드폰 원격"
+      action={data.address && <button type="button" className="btn" disabled={save.busy || !!data.loadError} onClick={() => void save.run("RemoteCode")}>{code ? "번호 새로 만들기" : "등록 번호 만들기"}</button>}>
       <Loading has error={error} onRetry={reload} />
       {data.address ? <p className="muted note">폰(다른 PC)의 Chrome에서 <span className="mono">{data.address}</span>을 열고, 여기서 만든 번호를 넣으면 등록돼요. 그 뒤로는 지문으로 들어와요.</p>
         : data.closed ? <Warn>폰 입구를 열지 못했어요 — {data.closed}</Warn>
@@ -27,8 +26,7 @@ export function Remote({ active }: TabProps) {
       {data.address && (
         <>
           <More>한 번 들어오면 12시간 동안 지문을 다시 묻지 않아요. 폰을 잃어버렸으면 여기서 끊으세요 — 열려 있던 화면도 바로 닫혀요.</More>
-          {code && <><p className="pair-code">{code.slice(0, 4)} {code.slice(4)}</p><p className="muted note">{clock(data.codeUntil!)}까지, 한 번만 쓸 수 있어요.</p></>}
-          <p><button type="button" className="btn" disabled={save.busy || !!data.loadError} onClick={() => void save.run("RemoteCode")}>{code ? "번호 새로 만들기" : "등록 번호 만들기"}</button></p>
+          {code && <div className="pair-box" role="status"><p className="pair-code">{code.slice(0, 4)} {code.slice(4)}</p><p className="muted note">{clock(data.codeUntil!)}까지, 한 번만 쓸 수 있어요.</p></div>}
           {data.devices.length > 0 && (
             <ul className="set-rows">
               {data.devices.map((d) => <Device key={d.id} d={d} max={data.maxName} busy={save.busy} onRename={(name) => save.run("RemoteRename", { id: d.id, name })} onPushOff={(id) => void save.run("RemotePushOff", { id })}

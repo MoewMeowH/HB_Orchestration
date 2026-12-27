@@ -64,6 +64,12 @@ public sealed partial class StickerPacks(StickerCatalog stickers, ProfileStore p
     public string DefaultName() =>
         stickers.Options.DefaultPack?.Trim() is { Length: > 0 } pack ? $"기본 ({List().FirstOrDefault(p => p.Id == pack)?.Name ?? pack})" : "기본 (스티커 폴더 바로 아래)";
 
+    /// <summary>고른 팩의 이름만 (그림을 세지 않는다). 고르지 않았거나 폴더가 사라졌으면 기본 팩의 이름, 그것도 없으면 "기본".</summary>
+    public string Name(string? pack) =>
+        PackDir(pack) is { } dir ? DisplayName(dir) ?? pack!
+            : stickers.Options.DefaultPack?.Trim() is { Length: > 0 } id ? PackDir(id) is { } own ? DisplayName(own) ?? id : id
+            : "기본";
+
     /// <summary>팩 폴더는 만들 때 한 번만 확인한다 — Options를 읽을 때마다 폴더를 다시 보지 않게.</summary>
     private StickerCatalog Catalog(string pack, string dir)
     {

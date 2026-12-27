@@ -313,7 +313,7 @@ export interface DataJson {
 
 export interface DecorJson {
   pack: string;
-  packs: OptionJson[];
+  packs: PackJson[];
   faces: FaceRowJson[];
   tags: string[];
 }
@@ -723,6 +723,13 @@ export interface OptionJson {
   disabled: boolean;
 }
 
+export interface PackJson {
+  value: string;
+  label: string;
+  note?: string | null;
+  url?: string | null;
+}
+
 export interface PathJson {
   key: string;
   path?: string | null;
@@ -1009,6 +1016,20 @@ export interface SearchJson {
   hits: SearchHitJson[];
   max: number;
   maxQuery: number;
+}
+
+export interface SettingsSummaryJson {
+  theme: string;
+  notifyBody: boolean;
+  pack: string;
+  workspaces: number;
+  unity: number;
+  asksOutside: boolean;
+  mcp: number;
+  phones?: number | null;
+  generalWarns: number;
+  workWarns: number;
+  connectWarns: number;
 }
 
 export interface ShareRowJson {
