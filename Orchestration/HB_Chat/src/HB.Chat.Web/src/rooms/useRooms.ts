@@ -31,6 +31,9 @@ export function useRooms() {
   return { rooms, error, side, limits, load };
 }
 
+/** 방이 안 도는 동안에도 한도를 다시 받는 간격 — 오래된 어림 · 지난 초기화 시각이 남지 않게. */
+const LimitsEvery = 5 * 60_000;
+
 /** 한도 요청은 한 번에 하나 — 서버가 Codex 계정 조회를 3초까지 기다려, 겹치면 브라우저 연결(6개)을 잡는다. 도는 동안 온 신호는 끝난 뒤 한 번만. */
 function useLimits() {
   const [limits, setLimits] = useState<LimitsJson | null>(null);
@@ -48,5 +51,9 @@ function useLimits() {
     };
     void run();
   }, []);
+  useEffect(() => {
+    const timer = setInterval(load, LimitsEvery);
+    return () => clearInterval(timer);
+  }, [load]);
   return { limits, load };
 }

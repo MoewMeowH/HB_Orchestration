@@ -1,3 +1,7 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+
 namespace HB.Chat.Tests;
 
 /// <summary>한도가 언제 바닥날지 어림: 빠르기를 보는 동안 · 자료가 모자랄 때 · 초기화 · 계정 바뀜 · 시각 글.</summary>
@@ -142,6 +146,34 @@ public sealed class LimitPaceTests : IDisposable
             See(0, 50, 180);
             Assert.Equal(120, Ends(50, 180));
         }
+    }
+
+    /// <summary>읽어 둔 앞 주기 값이 새 주기 값보다 늦게 와도 모은 기록이 남는다.</summary>
+    [Fact]
+    public void LateValueOfOldPeriod_KeepsNewHistory()
+    {
+        See(-60, 6, 130);
+        See(0, 36, 130);
+        See(-61, 90, -30);
+        Assert.Equal(128, Ends(36, 130));
+    }
+
+    /// <summary>기록을 잠깐 읽지 못한 동안 온 값이 그때까지의 기록을 덮지 않는다.</summary>
+    [Fact, SupportedOSPlatform("windows")]
+    public void UnreadableHistory_IsNotOverwritten()
+    {
+        See(-60, 6, 130);
+        See(0, 36, 130);
+        var file = new FileInfo(HistoryPath);
+        var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadData, AccessControlType.Deny); // 읽기만 막혀 바꿔 쓰기는 된다
+        var access = file.GetAccessControl();
+        access.AddAccessRule(deny);
+        file.SetAccessControl(access);
+        See(1, 50, 200, "b-5h");
+        access = file.GetAccessControl();
+        access.RemoveAccessRule(deny);
+        file.SetAccessControl(access);
+        Assert.Equal(128, Ends(36, 130));
     }
 
     [Fact]

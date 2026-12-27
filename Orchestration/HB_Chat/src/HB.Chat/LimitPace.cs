@@ -43,7 +43,7 @@ public sealed class LimitPace(Func<string> dataFolder)
     {
         lock (_gate)
         {
-            var windows = Load();
+            if (Load() is not { } windows) return; // 잠깐 못 읽은 기록을 덮지 않게
             var changed = false;
             foreach (var snap in snapshots)
                 foreach (var w in snap?.Windows ?? [])
@@ -64,9 +64,9 @@ public sealed class LimitPace(Func<string> dataFolder)
     /// <summary>값 하나를 더한 주기. 바뀐 것이 없으면 null.</summary>
     private static Track? Next(Track? was, DateTimeOffset reset, double percent, DateTimeOffset at)
     {
+        if (was is not null && at <= was.Steps[^1].To) return null; // 주기보다 먼저 — 늦게 온 앞 주기 값이 새 주기를 지우지 않게
         if (was is null || (was.ResetsAt - reset).Duration() > SamePeriod) return new(reset, false, [new(at, at, percent)]);
         var last = was.Steps[^1];
-        if (at <= last.To) return null;
         if (percent <= last.Percent - ResetDrop) return new(reset, true, [new(at, at, percent)]);
         if (percent >= last.Percent + 1) return was with { Steps = [.. was.Steps, new(at, at, percent)] };
         return at - last.To < TouchEvery ? null : was with { Steps = [.. was.Steps[..^1], last with { To = at }] };
@@ -77,7 +77,7 @@ public sealed class LimitPace(Func<string> dataFolder)
     {
         if (Rule(w) is not { } rule || w.Percent is not { } shown || w.ResetsAt is not { } reset || reset <= now || now - at > rule.Fresh) return null;
         Track? track;
-        lock (_gate) track = Load().GetValueOrDefault(Key(source, w));
+        lock (_gate) track = Load()?.GetValueOrDefault(Key(source, w));
         if (track is null || (track.ResetsAt - reset).Duration() > SamePeriod) return null;
         var percent = Math.Max(shown, track.Steps[^1].Percent);
         if (LimitText.Rounded(percent) >= 100) return null;
@@ -110,15 +110,16 @@ public sealed class LimitPace(Func<string> dataFolder)
     private static string Key(string source, LimitWindow w) => source + "/" + w.Name;
     private string FilePath() => Path.Combine(dataFolder(), "limit-history.json");
 
-    /// <summary>남긴 기록. 없거나 못 읽거나 모양이 다른 것은 뺀다 (다음에 쓸 때 덮인다).</summary>
-    private Dictionary<string, Track> Load()
+    /// <summary>남긴 기록. 없거나 모양이 다른 것은 뺀다 (다음에 쓸 때 덮인다). 파일이 막혀 못 읽으면 null.</summary>
+    private Dictionary<string, Track>? Load()
     {
         try
         {
             if (AtomicFile.ReadAllText(FilePath()) is { } text && JsonSerializer.Deserialize<FileData>(text, Json)?.Windows is { } windows)
                 return windows.Where(w => w.Value?.Steps is { Count: > 0 } steps && !steps.Contains(null!)).ToDictionary();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+        catch (JsonException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         return [];
     }
 }

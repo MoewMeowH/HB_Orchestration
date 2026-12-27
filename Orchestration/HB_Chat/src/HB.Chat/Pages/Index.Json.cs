@@ -72,7 +72,7 @@ public sealed partial class IndexModel
             where at is > 0
             let percent = r.ContextTokens!.Value * 100.0 / at.Value
             orderby percent descending
-            select new RoomContextJson(r.Id, TitleOf(r), r.ContextTokens!.Value, at.Value, Math.Min(100, percent), r.LastRunAt)];
+            select new RoomContextJson(r.Id, r.Title ?? TitleOf(r), r.ContextTokens!.Value, at.Value, Math.Min(100, percent), r.LastRunAt)];
 
     private LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
     {
@@ -84,7 +84,9 @@ public sealed partial class IndexModel
             return new(w.Label, LimitText.Percent(shown, w, now, name == "AGY"), LimitText.Level(shown), Math.Clamp(shown ?? 0, 0, 100), LimitText.Reset(w.ResetsAt, now),
                 LimitText.Pace(pace, w, now), pace?.RunsOutAt is not null);
         }
-        return new(name, s.Plan, s.UsingOverage == true, s.IsStale(now), null, [.. LimitText.InSummary(name, s, now).Select(Window)], [.. s.Windows.Select(Window)],
+        var summary = LimitText.InSummary(name, s, now).ToList();
+        var windows = s.Windows.Select(w => (InSummary: summary.Contains(w), Json: Window(w))).ToList(); // 어림은 창마다 한 번만
+        return new(name, s.Plan, s.UsingOverage == true, s.IsStale(now), null, [.. windows.Where(w => w.InSummary).Select(w => w.Json)], [.. windows.Select(w => w.Json)],
             s.ResetCredits, s.At, s.From switch { LimitSnapshot.FromAccount => "계정 조회", LimitSnapshot.FromRollout => "세션 기록", _ => null });
     }
 
