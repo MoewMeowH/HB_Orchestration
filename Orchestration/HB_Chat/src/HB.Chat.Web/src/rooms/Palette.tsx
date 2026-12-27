@@ -4,7 +4,7 @@ import type { RoomRow } from "../api-types";
 import { listTime } from "../shared/format";
 import { Icon, type IconName } from "../shared/Icons";
 import { mini } from "../shared/nav";
-import { dropHeldKey, shortcuts } from "../shared/shortcuts";
+import { dropHeldKey, keyText, shortcuts } from "../shared/shortcuts";
 
 /** 명령 창에서 고를 수 있는 일 하나. */
 export interface Command { id: string; name: string; icon: IconName; keys?: string; run: () => void }
@@ -69,7 +69,7 @@ export function Palette(p: PaletteProps) {
             {g.rows.map((r) => (
               <div key={r.key} id={id(r.key)} className="palette-row" role="option" aria-selected={r === rows[at]} data-key={r.key} onClick={r.run}>
                 {r.icon && <Icon name={r.icon} />}<span className="cut">{r.name}</span>
-                {r.note && <span className="push muted">{r.note}</span>}{r.keys && <kbd className="push">{r.keys}</kbd>}
+                {r.note && <span className="push muted">{r.note}</span>}{r.keys && <kbd className="push">{keyText(r.keys)}</kbd>}
               </div>
             ))}
           </div>

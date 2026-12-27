@@ -1,16 +1,67 @@
+import { useSyncExternalStore } from "react";
+import type { ShortcutsJson } from "../api-types";
+
 /**
- * 창 전체에서 듣는 단축키는 모두 여기에. 한글 입력 중에도 되게 글자가 아니라 키 자리(code)로 본다.
+ * 창 전체에서 듣는 단축키는 모두 여기에. keys는 기본 키 — 사용자가 설정에서 바꾼 것이 먼저다 (useKeys).
+ * 한글 입력 중에도 되게 글자가 아니라 키 자리(code)로 적는다. 수정 키는 Ctrl · Alt · Shift 차례.
  * notIn 안에서 누른 것은 안 듣고(터미널은 그 속 프로그램의 키), overDialog가 아니면 다른 창(dialog)이 떠 있을 때도 안 듣는다.
  */
 export const shortcuts = {
-  palette: { code: "KeyK", keys: "Ctrl+K", name: "방 · 명령 찾기", notIn: ".term-host", overDialog: false },
-  rooms: { code: "KeyB", keys: "Ctrl+B", name: "방 목록 접기 · 펴기", notIn: ".term-host", overDialog: true },
-  find: { code: "KeyF", keys: "Ctrl+F", name: "이 방에서 찾기", notIn: ".term-host, .find", overDialog: false }, // 띠에서 한 번 더 누르면 브라우저 찾기
+  palette: { keys: "Ctrl+KeyK", name: "방 · 명령 찾기", notIn: ".term-host", overDialog: false },
+  rooms: { keys: "Ctrl+KeyB", name: "방 목록 접기 · 펴기", notIn: ".term-host", overDialog: true },
+  find: { keys: "Ctrl+KeyF", name: "이 방에서 찾기", notIn: ".term-host, .find", overDialog: false }, // 띠에서 한 번 더 누르면 브라우저 찾기
 } as const;
 export type Shortcut = keyof typeof shortcuts;
+export const shortcutIds = Object.keys(shortcuts) as Shortcut[];
 
-/** 이 단축키의 키를 눌렀는가 (어디서 눌렀든). */
-export const isKey = (id: Shortcut, e: KeyboardEvent) => e.code === shortcuts[id].code && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+/** 바꿀 수 없는 키 (보여 주기만). */
+export const fixedKeys: { name: string; keys: string[] }[] = [
+  { name: "보내기", keys: ["Enter"] },
+  { name: "줄 바꾸기", keys: ["Shift+Enter"] },
+  { name: "닫기 · 그만두기", keys: ["Esc"] },
+  { name: "목록에서 고르기", keys: ["↑", "↓"] },
+  { name: "터미널 복사 · 붙여넣기", keys: ["Ctrl+C", "Ctrl+V"] },
+];
+
+/** 지금 듣는 키. 빈 글이면 안 듣는다. */
+export type Keys = Readonly<Record<Shortcut, string>>;
+
+let saved: ShortcutsJson = { keys: {} };
+let keys = effective(saved);
+const listeners = new Set<() => void>();
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+
+function effective({ keys: mine }: ShortcutsJson): Keys {
+  const taken = new Set(Object.values(mine));
+  // 사용자가 정한 키와 같은 기본 키는 듣지 않는다 — 나중에 생긴 단축키의 기본 키가 겹쳐도 둘이 같이 움직이지 않게
+  return Object.fromEntries(shortcutIds.map((id) => [id, mine[id] ?? (taken.has(shortcuts[id].keys) ? "" : shortcuts[id].keys)])) as Keys;
+}
+
+/** 서버에서 받은 것으로 바꾼다. 옛 서버면 칸이 없다. */
+export function takeShortcuts(next: ShortcutsJson | undefined) {
+  if (!next || JSON.stringify(next) === JSON.stringify(saved)) return;
+  saved = next;
+  keys = effective(next);
+  listeners.forEach((f) => f());
+}
+
+export const useKeys = () => useSyncExternalStore(subscribe, () => keys);
+export const useSavedShortcuts = () => useSyncExternalStore(subscribe, () => saved);
+
+const signs: Record<string, string> = {
+  Space: "Space", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", Comma: ",", Period: ".", Slash: "/",
+  NumpadAdd: "숫자판 +", NumpadSubtract: "숫자판 -", NumpadMultiply: "숫자판 *", NumpadDivide: "숫자판 /", NumpadDecimal: "숫자판 .",
+};
+/** 화면에 보일 글: "Ctrl+Shift+KeyB" → "Ctrl+Shift+B". */
+export const keyText = (combo: string) => combo.split("+").map((k) => signs[k] ?? k.replace(/^Key|^Digit/, "").replace(/^Numpad(?=\d$)/, "숫자판 ")).join("+");
+/** 안내 글 뒤에 붙일 " (Ctrl+B)". 꺼졌으면 빈 글. */
+export const keyHint = (combo: string) => combo && ` (${keyText(combo)})`;
+
+/** 누른 조합 (저장하는 모양). */
+export const pressed = (e: KeyboardEvent) => `${e.ctrlKey ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${e.shiftKey ? "Shift+" : ""}${e.code}`;
+
+/** 이 단축키의 키를 눌렀는가 (어디서 눌렀든). 한글 조합 중에 누르면 같은 키가 조합이 끝난 뒤 한 번 더 온다 — 그것만 듣는다. */
+export const isKey = (id: Shortcut, e: KeyboardEvent) => !e.isComposing && !e.metaKey && pressed(e) === keys[id];
 
 /** 이 단축키를 들을 자리에서 눌렀는가. */
 export function hears(id: Shortcut, e: KeyboardEvent) {

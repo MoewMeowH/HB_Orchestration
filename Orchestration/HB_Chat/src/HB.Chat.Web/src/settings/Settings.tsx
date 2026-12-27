@@ -5,9 +5,10 @@ import { DataTab } from "./DataTab";
 import { Decor } from "./Decor";
 import { General } from "./General";
 import { SectionTarget } from "./parts";
+import { Shortcuts } from "./Shortcuts";
 import { Work } from "./Work";
 
-const tabs = [["general", "일반"], ["work", "작업"], ["connect", "연결"], ["decor", "꾸미기"], ["data", "데이터"]] as const;
+const tabs = [["general", "일반"], ["work", "작업"], ["connect", "연결"], ["keys", "단축키"], ["decor", "꾸미기"], ["data", "데이터"]] as const;
 type TabId = (typeof tabs)[number][0];
 const tabKey = "hbchat.settingsTab";
 const sections: Record<string, TabId> = { "cli-tools": "connect", cli: "connect", agy: "connect", backup: "data" };
@@ -46,6 +47,7 @@ export function Settings({ place, warn, onTheme, go }: { place: { hash: string }
       case "general": return <General active={active} onTheme={onTheme} />;
       case "work": return <Work active={active} go={go} />;
       case "connect": return <Connect active={active} />;
+      case "keys": return <Shortcuts onSaved={onTheme} />;
       case "decor": return <Decor active={active} />;
       case "data": return <DataTab active={active} />;
     }

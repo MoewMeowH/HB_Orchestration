@@ -954,6 +954,11 @@ export interface ShellView {
   output: string;
 }
 
+export interface ShortcutsJson {
+  keys: Record<string, string>;
+  error?: string | null;
+}
+
 export interface ShownDocJson {
   html?: string | null;
   text?: string | null;

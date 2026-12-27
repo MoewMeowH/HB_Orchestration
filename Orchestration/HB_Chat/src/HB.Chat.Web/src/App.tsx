@@ -1,3 +1,4 @@
+import type { ShortcutsJson } from "./api-types";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { RoomView } from "./chat/RoomView";
 import { NewRoom } from "./home/NewRoom";
@@ -10,7 +11,7 @@ import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { ContextMenus } from "./shared/ContextMenu";
 import { mini, roomPage, type Go } from "./shared/nav";
-import { hears, isKey, shortcuts } from "./shared/shortcuts";
+import { hears, isKey, takeShortcuts, useKeys } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 
@@ -25,14 +26,14 @@ function placeInUrl(): Place {
   return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash, workspace: query.get("workspace") };
 }
 
-/** 테마. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
-function useTheme() {
+/** 테마와 바꾼 단축키. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
+function useAppearance() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
   const shown = useRef(0); // 지금 보이는 답이 몇 번째 요청의 것인가 — 늦게 온 옛 답이 덮지 않게
   const load = useCallback(() => {
     const mine = ++seq.current;
-    getJson<{ theme: string }>("/api/appearance").then((a) => { if (mine > shown.current) { shown.current = mine; document.documentElement.dataset.theme = a.theme; } }, () => { /* 기본 어두운 색 그대로 */ });
+    getJson<{ theme: string; shortcuts?: ShortcutsJson }>("/api/appearance").then((a) => { if (mine > shown.current) { shown.current = mine; document.documentElement.dataset.theme = a.theme; takeShortcuts(a.shortcuts); } }, () => { /* 기본 어두운 색 그대로 */ });
   }, []);
   const soon = useCallback(() => { timer.current ??= setTimeout(() => { timer.current = null; load(); }, 300); }, [load]);
   useEffect(() => {
@@ -46,7 +47,8 @@ export function App() {
   const [place, setPlace] = useState(placeInUrl);
   const { room } = place;
   const { rooms, error, side, limits, load } = useRooms();
-  const { load: loadTheme, soon: themeSoon } = useTheme();
+  const { load: loadTheme, soon: themeSoon } = useAppearance();
+  const keys = useKeys();
   const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김
   useEffect(() => { document.documentElement.classList.toggle("company", company); }, [company]);
 
@@ -103,7 +105,7 @@ export function App() {
   // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
     { id: "new", name: "새 방", icon: "plus", run: () => leave("/") },
-    { id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) },
+    { id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : keys.rooms, run: () => showList(!hiding) },
     ...(canPin ? [{ id: row.pinned ? "unpin" : "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
     ...(roomCommands.current?.() ?? []),
     { id: "settings", name: "설정", icon: "settings", run: () => leave("/Settings") },
