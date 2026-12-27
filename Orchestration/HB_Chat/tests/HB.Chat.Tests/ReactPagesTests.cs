@@ -172,6 +172,31 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>한도 칸을 펴면 언제 바닥날지를 보인다. 접힌 줄에는 넣지 않는다.</summary>
+    [ReactFact]
+    public async Task Limits_ShowPace()
+    {
+        var now = DateTimeOffset.Now;
+        // 5시간 창: 세 시간에 90% → 20분 뒤. 7일 창: 닷새에 10% → 안 바닥남
+        app.Services.GetRequiredService<UsageLimits>().SaveClaude(new RateLimitEvent([new LimitWindow("five_hour", 90, now.AddHours(2), null), new LimitWindow("seven_day", 10, now.AddDays(2), null)], null, null), now);
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.limits')", "한도 칸");
+        Assert.DoesNotContain("빠르기", await page.EvalAsync<string>("document.querySelector('.limits > summary').textContent"));
+        await ClickAsync(page, ".limits > summary");
+        var body = await page.EvalAsync<string>("document.querySelector('.limit-body').textContent");
+        Assert.Contains("지금 빠르기면 초기화 전에 안 바닥나요", body);
+        Assert.Matches("지금 빠르기면 [^.]+쯤 바닥나요", body);
+        Assert.Contains("바닥나요", await page.EvalAsync<string>("document.querySelector('.limit-row .warn-text.limit-reset').textContent"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots)
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+                await page.EvalAsync("document.querySelector('.limit-body').scrollTo(0, 0)");
+                await page.ScreenshotAsync(Path.Combine(shots, $"limits-{theme}.png"));
+            }
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task NewRoom_CreatesAndOpens_ShowsRefusal()
     {

@@ -461,6 +461,8 @@ export interface LimitWindowJson {
   level?: string | null;
   percent: number;
   reset: string;
+  pace?: string | null;
+  runsOut: boolean;
 }
 
 export interface LimitsJson {

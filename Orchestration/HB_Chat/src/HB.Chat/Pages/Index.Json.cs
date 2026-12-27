@@ -7,8 +7,8 @@ namespace HB.Chat.Pages;
 /// <summary>방 목록 칸에 방 줄 말고 보일 것 (JSON). CliBanner는 claude CLI 판을 확인하라는 띠 (없으면 null).</summary>
 public sealed record SideJson(int Trash, string? CliBanner);
 
-/// <summary>한도 창 하나 — Text는 "42%" 같은 보일 글, Level은 warn · err (낮으면 null).</summary>
-public sealed record LimitWindowJson(string Label, string Text, string? Level, double Percent, string Reset);
+/// <summary>한도 창 하나 — Text는 "42%" 같은 보일 글, Level은 warn · err (낮으면 null). Pace는 언제 바닥날지 어림한 글 (모르면 null), RunsOut은 초기화 전에 바닥날 것 같은지.</summary>
+public sealed record LimitWindowJson(string Label, string Text, string? Level, double Percent, string Reset, string? Pace, bool RunsOut);
 
 /// <summary>한도 출처 하나 (Claude · Codex · AGY). Missing은 받은 값이 없을 때의 안내, Summary는 접힌 줄에 보일 창.</summary>
 public sealed record LimitSourceJson(string Name, string? Plan, bool UsingOverage, bool Stale, string? Missing, IReadOnlyList<LimitWindowJson> Summary,
@@ -61,13 +61,15 @@ public sealed partial class IndexModel
             [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))]));
     }
 
-    private static LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
+    private LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
     {
         if (s is null || s.Windows.Count == 0) return new(name, s?.Plan, s?.UsingOverage == true, s?.IsStale(now) == true, LimitText.Missing(name), [], [], null, null, null);
         LimitWindowJson Window(LimitWindow w)
         {
             var shown = LimitText.Shown(w, now);
-            return new(w.Label, LimitText.Percent(shown, w, now, name == "AGY"), LimitText.Level(shown), Math.Clamp(shown ?? 0, 0, 100), LimitText.Reset(w.ResetsAt, now));
+            var pace = limits.Pace.Forecast(s.Source, w, s.At, now);
+            return new(w.Label, LimitText.Percent(shown, w, now, name == "AGY"), LimitText.Level(shown), Math.Clamp(shown ?? 0, 0, 100), LimitText.Reset(w.ResetsAt, now),
+                LimitText.Pace(pace, w, now), pace?.RunsOutAt is not null);
         }
         return new(name, s.Plan, s.UsingOverage == true, s.IsStale(now), null, [.. LimitText.InSummary(name, s, now).Select(Window)], [.. s.Windows.Select(Window)],
             s.ResetCredits, s.At, s.From switch { LimitSnapshot.FromAccount => "계정 조회", LimitSnapshot.FromRollout => "세션 기록", _ => null });

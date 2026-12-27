@@ -83,9 +83,13 @@ public sealed class UsageLimits(Func<string> dataFolder, Func<string?>? codexHom
     /// <summary>새 문턱 알림이 생겼다 (부르는 스레드에서). 열린 화면 · 데스크톱이 다시 받게 하는 데 쓴다.</summary>
     public event Action<IReadOnlyList<LimitAlert>>? AlertRaised;
 
-    /// <summary>주어진 한도 값들로 문턱을 본다 — 새 알림이 있으면 <see cref="AlertRaised"/>.</summary>
+    /// <summary>언제 바닥날지 어림 (받은 값의 기록).</summary>
+    public LimitPace Pace { get; } = new(dataFolder);
+
+    /// <summary>받은 한도 값들을 어림할 기록에 남기고 문턱을 본다 — 새 알림이 있으면 <see cref="AlertRaised"/>.</summary>
     public void CheckAlerts(params LimitSnapshot?[] snapshots)
     {
+        Pace.Note(snapshots);
         if (Alerts?.Check(snapshots) is { Count: > 0 } fresh) AlertRaised?.Invoke(fresh);
     }
 
