@@ -1,4 +1,5 @@
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { dropHeldKey } from "./shortcuts";
 
 /** 누를 것 하나, 또는 가름선. */
 type MenuItem = { name: string; run: () => void } | "-";
@@ -55,11 +56,12 @@ function Popup({ menu, onClosed }: { menu: Opened; onClosed: () => void }) {
     (menu.byKey ? el.querySelector("button")! : el).focus({ preventScroll: true });
     // 스크롤 알림(scroll)은 흐르는 답이 저절로 내려갈 때도 온다 — 사람이 굴릴 때만 닫는다
     const close = () => el.hidePopover();
-    addEventListener("wheel", close, { passive: true });
+    const onWheel = (e: WheelEvent) => { if (!(e.target instanceof Node && el.contains(e.target) && el.scrollHeight > el.clientHeight)) close(); }; // 창보다 긴 메뉴는 안에서 굴려 본다
+    addEventListener("wheel", onWheel, { passive: true });
     addEventListener("resize", close);
     addEventListener("blur", close);
     return () => {
-      removeEventListener("wheel", close);
+      removeEventListener("wheel", onWheel);
       removeEventListener("resize", close);
       removeEventListener("blur", close);
     };
@@ -67,6 +69,7 @@ function Popup({ menu, onClosed }: { menu: Opened; onClosed: () => void }) {
   const onKeyDown = (e: KeyboardEvent) => {
     e.stopPropagation(); // Esc가 곁칸까지 닫거나 단축키가 뒤 화면에 듣지 않게
     if (e.key === "Tab") { e.preventDefault(); box.current!.hidePopover(); return; }
+    if (e.key === "Enter") { dropHeldKey(); return; }
     const buttons = [...box.current!.querySelectorAll("button")];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];

@@ -64,6 +64,18 @@ public sealed class LauncherTests : IDisposable
         Assert.Null(Found()); // 여럿인데 폴더 이름과 같은 것이 없다 — 아무것이나 고르지 않는다
         Write("ws", "game", "Game.sln");
         Assert.Equal("ws/game/Game.sln", Found());
+        Write("ws", "game", "Game.slnx");
+        Assert.Equal("ws/game/Game.slnx", Found());
+    }
+
+    /// <summary>.slnx로 옮기고 .sln을 남겨 둔 폴더 — 한 솔루션이다. 새 쪽(.slnx)을 연다.</summary>
+    [Fact]
+    public void Solution_SameNamePairIsOne()
+    {
+        var file = Write("ws", "a.cs");
+        Write("ws", "App.sln");
+        var newer = Write("ws", "app.slnx");
+        Assert.Equal(newer, Launcher.Solution(Path.Combine(_root, "ws"), file));
     }
 
     [Fact]
@@ -86,6 +98,9 @@ public sealed class LauncherTests : IDisposable
         static string? Under(string? root, string? folder) => ChangesJson.From(new ChangesView(root, null, [], [], []), folder).Under;
         Assert.Equal("", Under(@"C:\repo", @"C:\repo"));
         Assert.Equal("src/game", Under(@"C:\repo", @"C:\repo\src\game"));
+        Assert.Equal("src/game", Under(@"C:\repo", @"C:\repo\src\game\")); // 설정에 적은 그대로 온다
+        Assert.Equal("src/game", Under(@"C:\repo", "C:/repo/src/game/"));
+        Assert.Equal("", Under(@"C:\repo", @"C:\repo\"));
         Assert.Equal("..a", Under(@"C:\repo", @"C:\repo\..a"));
         Assert.Null(Under(@"C:\repo", @"C:\other"));
         Assert.Null(Under(@"C:\repo", @"D:\repo"));
@@ -122,6 +137,9 @@ public sealed class LauncherTests : IDisposable
         Assert.Equal(Launcher.OpenTerminal(app.Terminal!, tree), await Open(worktree, "terminal"));
         Assert.Equal(Launcher.ShowFile(file), await Open(room, "file", "src/a.cs"));
         Assert.Equal(new Launcher.Call(app.Rider!, $"--line 3 \"{file}\""), await Open(room, "rider", "src/a.cs", 3));
+        var secret = Path.Combine(ws, ".env"); // 화면에는 보이지 않는 파일도 이 PC의 프로그램으로는 연다
+        File.WriteAllText(secret, "KEY=1");
+        Assert.Equal(Launcher.ShowFile(secret), await Open(room, "file", ".env"));
 
         Assert.Equal(new WorkFoldersJson(tree, ws), await client.GetAsync<WorkFoldersJson>($"/Room/{worktree.Id}?handler=WorkFoldersJson"));
         var side = await client.GetAsync<SideJson>("/?handler=SideJson");
@@ -138,7 +156,6 @@ public sealed class LauncherTests : IDisposable
         using var client = new AppClient(app);
         var ws = Path.Combine(app.Dir, "ws");
         File.WriteAllText(Path.Combine(app.Dir, "outside.txt"), "x");
-        File.WriteAllText(Path.Combine(ws, ".env"), "KEY=1");
         File.WriteAllText(Path.Combine(ws, "a.cs"), "x");
         var room = app.Room("거절");
         async Task Refused(string id, HttpStatusCode want, string why, string what, string? path = null)
@@ -148,11 +165,19 @@ public sealed class LauncherTests : IDisposable
             Assert.Empty(app.Opened);
         }
         foreach (var what in new[] { "file", "rider" })
-            foreach (var path in new[] { "../outside.txt", Path.Combine(app.Dir, "outside.txt"), ".env", "none.cs", "", "C:/Windows/win.ini" })
+            foreach (var path in new[] { "../outside.txt", Path.Combine(app.Dir, "outside.txt"), "none.cs", "", "C:/Windows/win.ini" })
                 await Refused(room.Id, HttpStatusCode.BadRequest, "작업 폴더에 없는 파일", what, path);
         await Refused(room.Id, HttpStatusCode.BadRequest, "무엇을 열지", "cmd");
         await Refused(room.Id, HttpStatusCode.BadRequest, "무엇을 열지", "");
         await Refused("000000000000", HttpStatusCode.NotFound, "", "work");
+        foreach (var why in new Exception[] { new System.Runtime.InteropServices.COMException("서버 실행 실패"), new Microsoft.CSharp.RuntimeBinder.RuntimeBinderException("null 참조"), new InvalidCastException("캐스트") })
+        {
+            app.OpenFails = why; // 셸 COM은 실패 모양이 여럿이다
+            await Refused(room.Id, HttpStatusCode.BadRequest, "Windows가 열지 못했어요: " + why.Message, "work");
+        }
+        app.OpenFails = new TimeoutException();
+        await Refused(room.Id, HttpStatusCode.BadRequest, "늦게 열릴 수 있으니", "work");
+        app.OpenFails = null;
         (app.Terminal, app.Rider) = (null, null);
         await Refused(room.Id, HttpStatusCode.BadRequest, "터미널을 찾지 못했어요", "terminal");
         await Refused(room.Id, HttpStatusCode.BadRequest, "Rider를 찾지 못했어요", "rider", "a.cs");

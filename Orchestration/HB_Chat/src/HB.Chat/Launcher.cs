@@ -37,12 +37,14 @@ public sealed class Launcher
     /// <summary>끝의 '\'는 닫는 따옴표를 글자로 만든다 (드라이브 루트) — 하나 더 붙인다.</summary>
     private static string Quote(string path) => $"\"{path}{(path.EndsWith('\\') ? "\\" : "")}\"";
 
-    /// <summary>파일의 폴더에서 작업 폴더까지 올라가며 처음 만나는 솔루션. 한 폴더에 여럿이면 폴더와 이름이 같은 것, 그것도 없으면 null.</summary>
+    /// <summary>파일의 폴더에서 작업 폴더까지 올라가며 처음 만나는 솔루션. 한 폴더에 여럿이면 폴더와 이름이 같은 것, 그것도 없으면 null.
+    /// 이름이 같은 .sln과 .slnx는 옮기고 남은 한 솔루션이다 — 새 쪽(.slnx).</summary>
     internal static string? Solution(string folder, string file)
     {
         for (var dir = Path.GetDirectoryName(file); dir is not null && WorkspaceStore.SameOrInside(dir, folder); dir = Path.GetDirectoryName(dir))
         {
-            var found = Directory.EnumerateFiles(dir, "*.sln*").Where(f => Path.GetExtension(f).ToLowerInvariant() is ".sln" or ".slnx").ToList();
+            var found = Directory.EnumerateFiles(dir, "*.sln*").Where(f => Path.GetExtension(f).ToLowerInvariant() is ".sln" or ".slnx")
+                .OrderByDescending(f => Path.GetExtension(f).Length).DistinctBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase).ToList();
             if (found.Count > 0)
                 return found.Count == 1 ? found[0] : found.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase));
         }

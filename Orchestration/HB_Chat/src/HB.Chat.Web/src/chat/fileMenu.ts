@@ -3,7 +3,7 @@ import { MenuContext, type MenuItems } from "../shared/ContextMenu";
 import { copyText, launch } from "../shared/launch";
 import { InsertContext } from "./insert";
 
-interface FileTarget {
+export interface FileTarget {
   path: string; line?: number | null;
   /** 곁칸에서 보기. 이미 보고 있거나 볼 수 없으면 없음. */
   view?: () => void;

@@ -107,6 +107,7 @@ export interface ChangeFileJson {
   oldPath?: string | null;
   status: string;
   staged: boolean;
+  gone: boolean;
   origin: "Mine" | "Other" | "Unknown";
   otherName?: string | null;
   otherCount: number;

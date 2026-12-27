@@ -336,6 +336,22 @@ public sealed class ChangesTests : IDisposable
         Assert.Empty(config);
     }
 
+    /// <summary>git status 두 글자마다 작업 폴더에 파일이 남아 있는가 — 한쪽만 지운 충돌은 git이 파일을 남긴다.</summary>
+    [Theory]
+    [InlineData(" D", true)]
+    [InlineData("D ", true)]
+    [InlineData("AD", true)]
+    [InlineData("MD", true)]
+    [InlineData("RD", true)]
+    [InlineData("DD", true)]
+    [InlineData("UD", false)]
+    [InlineData("DU", false)]
+    [InlineData("UU", false)]
+    [InlineData(" M", false)]
+    [InlineData("A ", false)]
+    [InlineData("??", false)]
+    public void Entry_Gone_WhenNoFileInWorkFolder(string xy, bool gone) => Assert.Equal(gone, new GitEntry(xy[0], xy[1], "a.cs").Gone);
+
     // ---- 출처 판정 (/self-review sub C1) ----
 
     [Fact]

@@ -4,11 +4,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
 
-/// <summary>변경 파일 한 줄 (JSON). Status는 화면 한 글자(A · M · D · R · C · U · ?).</summary>
-public sealed record ChangeFileJson(string Path, string? OldPath, char Status, bool Staged,
+/// <summary>변경 파일 한 줄 (JSON). Status는 화면 한 글자(A · M · D · R · C · U · ?). Gone이면 열 파일이 없다 — Status만으로는 모른다 (더한 뒤 지우면 A).</summary>
+public sealed record ChangeFileJson(string Path, string? OldPath, char Status, bool Staged, bool Gone,
     [property: JsonConverter(typeof(JsonStringEnumConverter<ChangeOrigin>))] ChangeOrigin Origin, string? OtherName, int OtherCount)
 {
-    public static ChangeFileJson From(ChangeRow r) => new(r.Entry.Path, r.Entry.OldPath, r.Entry.Shown, r.Entry.Staged, r.Origin, r.OtherName, r.OtherCount);
+    public static ChangeFileJson From(ChangeRow r) => new(r.Entry.Path, r.Entry.OldPath, r.Entry.Shown, r.Entry.Staged, r.Entry.Gone, r.Origin, r.OtherName, r.OtherCount);
 }
 
 /// <summary>변경 목록 (JSON) — <see cref="ChangesView"/>에서 화면이 쓰는 것만. Files는 <see cref="RoomModel.MaxChanges"/>개, StagedNotMine은 <see cref="MaxStagedNotMine"/>개까지, 개수는 전부 기준.
@@ -23,7 +23,7 @@ public sealed record ChangesJson(string? Root, string? Error, IReadOnlyList<stri
     public static ChangesJson From(ChangesView v, string? folder) => new(v.Root, v.Error, [.. v.Working.Select(p => p.Name)], v.MyEdits,
         v.Count(ChangeOrigin.Mine), v.Count(ChangeOrigin.Other), v.Count(ChangeOrigin.Unknown), v.Truncated, v.Hidden, v.FilterNote,
         [.. v.Shown.Select(ChangeFileJson.From)], [.. v.StagedNotMine.Take(MaxStagedNotMine).Select(ChangeFileJson.From)], v.StagedNotMine.Count, v.Orphans, v.Add?.Command, v.Add?.Prompt,
-        v.Root is { } root && folder is not null ? UnderRoot(Path.GetRelativePath(root, folder).Replace('\\', '/')) : null);
+        v.Root is { } root && folder is not null ? UnderRoot(Path.TrimEndingDirectorySeparator(Path.GetRelativePath(root, folder)).Replace('\\', '/')) : null); // 설정에 적은 끝의 '\'가 결과에 남는다
 
     /// <summary>폴더 연결로 등록한 작업 폴더는 git이 알려 준 루트 밖으로 나온다 — 맞출 수 없으니 null.</summary>
     private static string? UnderRoot(string relative) =>

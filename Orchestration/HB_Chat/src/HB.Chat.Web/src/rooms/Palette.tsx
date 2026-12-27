@@ -4,7 +4,7 @@ import type { RoomRow } from "../api-types";
 import { listTime } from "../shared/format";
 import { Icon, type IconName } from "../shared/Icons";
 import { mini } from "../shared/nav";
-import { shortcuts } from "../shared/shortcuts";
+import { dropHeldKey, shortcuts } from "../shared/shortcuts";
 
 /** 명령 창에서 고를 수 있는 일 하나. */
 export interface Command { id: string; name: string; icon: IconName; keys?: string; run: () => void }
@@ -21,13 +21,6 @@ const Recent = 8; // 빈칸일 때 보이는 방 수
 function matches<T>(list: T[], name: (t: T) => string, text: string) {
   const at = (t: T) => name(t).toLowerCase().indexOf(text);
   return [...list.filter((t) => at(t) === 0), ...list.filter((t) => at(t) > 0)];
-}
-
-/** 누르고 있는 Enter가 옮겨 간 자리(입력칸 · 아이콘)에 다시 들어가지 않게, 뗄 때까지 되풀이된 것을 버린다. */
-function dropHeldKey() {
-  const drop = (e: globalThis.KeyboardEvent) => { if (e.repeat) { e.preventDefault(); e.stopPropagation(); } };
-  addEventListener("keydown", drop, true);
-  addEventListener("keyup", () => removeEventListener("keydown", drop, true), { once: true, capture: true });
 }
 
 /** 방 · 명령을 쳐서 바로 가는 창. 미니 창에서는 방만 — 다른 화면으로 가면 미니 모양이 풀린다. */

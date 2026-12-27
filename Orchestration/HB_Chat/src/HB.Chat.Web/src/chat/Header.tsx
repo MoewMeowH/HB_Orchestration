@@ -46,7 +46,7 @@ export function Header(p: HeaderProps) {
         {chat && <span className="avatar face">{face.url && <img src={face.url} alt="" />}<span className="avatar-letter">{chat.conductor.letter}</span></span>}
         <div className="hdr-text">
           {renaming
-            ? <Rename room={room} title={p.title} onDone={(saved) => { setRenaming(false); if (saved) p.onRenamed(); }} onError={setError} />
+            ? <Rename room={room} title={p.title} onDone={(title) => { setRenaming(false); if (title !== null) p.onRenamed(); }} onError={setError} />
             : <h1 className="hdr-title" title={p.gone ? p.title : `${p.title}\n두 번 누르면 이름 바꾸기`} onDoubleClick={() => { if (!p.gone) setRenaming(true); }}>{p.title}</h1>}
           <div className="hdr-line">
             <span className={`hdr-sub ${p.alert?.tone ?? ""}`} role="status">{label}</span>
@@ -92,8 +92,8 @@ function Context({ used, size, max }: { used: number; size?: number | null; max?
   );
 }
 
-/** Enter · 칸을 떠나면 저장, Esc면 그만. 비우면 첫 말이 제목이 된다. */
-export function Rename({ room, title, onDone, onError }: { room: string; title: string; onDone: (saved: boolean) => void; onError: (text: string) => void }) {
+/** Enter · 칸을 떠나면 저장, Esc면 그만. 비우면 첫 말이 제목이 된다. onDone은 저장한 이름, 저장하지 않았으면 null. */
+export function Rename({ room, title, onDone, onError }: { room: string; title: string; onDone: (title: string | null) => void; onError: (text: string) => void }) {
   const [text, setText] = useState(title);
   const done = useRef(false);
   const box = useRef<HTMLInputElement>(null);
@@ -101,8 +101,8 @@ export function Rename({ room, title, onDone, onError }: { room: string; title: 
   const finish = async (save: boolean) => {
     if (done.current) return;
     done.current = true;
-    if (!save || text.trim() === title) { onDone(false); return; }
-    try { await post(room, "Rename", { title: text }); onDone(true); } catch (e) { onError(errorText(e)); onDone(false); }
+    if (!save || text.trim() === title) { onDone(null); return; }
+    try { await post(room, "Rename", { title: text }); onDone(text.trim()); } catch (e) { onError(errorText(e)); onDone(null); }
   };
   return (
     <input ref={box} className="field rename" aria-label="방 이름" maxLength={200} placeholder="비우면 첫 말로" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void finish(true)}

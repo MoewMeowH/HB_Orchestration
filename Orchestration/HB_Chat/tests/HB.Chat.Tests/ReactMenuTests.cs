@@ -190,9 +190,14 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.True(await page.EvalAsync<bool>($"document.activeElement === document.querySelector('{input}') && document.activeElement.value === '새 이'"));
         Assert.Equal("옛 이름", app.Store.Get(room.Id)!.Title);
         await TypeAsync(page, input, "새 이름");
+        await page.EvalAsync($$"""
+            window.names = [];
+            new MutationObserver(() => { const n = document.querySelector('{{Row(room)}} .r-name'); if (n) names.push(n.textContent); }).observe(document.querySelector('.rooms'), { subtree: true, childList: true, characterData: true });
+            """);
         await page.PressEnterAsync();
         await page.WaitForAsync($"document.querySelector('{Row(room)} .r-name')?.textContent === '새 이름'", "바뀐 이름");
         Assert.Equal("새 이름", app.Store.Get(room.Id)!.Title);
+        Assert.False(await page.EvalAsync<bool>("names.includes('옛 이름')"), "저장한 뒤 옛 이름이 잠깐 보임");
         await page.WaitForAsync($"[...document.querySelectorAll('.rooms [data-room]')].findIndex(e => e.dataset.room === '{other.Id}') < [...document.querySelectorAll('.rooms [data-room]')].findIndex(e => e.dataset.room === '{room.Id}')", "새 차례");
 
         // Esc는 그만
@@ -203,6 +208,17 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.PressEscapeAsync();
         await page.WaitForAsync($"document.querySelector('{Row(room)} .r-name')?.textContent === '새 이름'", "그대로");
         Assert.Equal("새 이름", app.Store.Get(room.Id)!.Title);
+
+        // 메뉴를 띄워 둔 사이 차례가 바뀌었으면 바뀐 차례에서 고친다
+        const string order = "[...document.querySelectorAll('.rooms [data-room]')].map(e => e.dataset.room).join()";
+        await MenuAsync(page, Row(room));
+        var was = await page.EvalAsync<string>(order);
+        var newer = app.Room("그 사이 생긴 방");
+        Hub.Send(newer.Id, "say 1");
+        await page.WaitForAsync($"{order} !== {Js(was)} && {order}.startsWith('{newer.Id}')", "새 차례", ChatPage.TurnWait);
+        await PickAsync(page, "이름 바꾸기");
+        await page.WaitForAsync($"document.activeElement === document.querySelector('{input}')", "입력칸");
+        Assert.StartsWith(newer.Id, await page.EvalAsync<string>(order));
         page.AssertNoErrors();
     }
 
@@ -228,6 +244,22 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         await PickAsync(page, "이 폴더로 새 방");
         await page.WaitForAsync($"{picked} === 'ws'", "다른 폴더로");
         Assert.Equal("쓰던 이름", await page.EvalAsync<string>("document.querySelector('[name=title]').value"));
+
+        // 등록이 지워진 폴더면 다른 폴더를 고른 척하지 않고, 고를 때까지 만들지 않는다
+        var gone = app.Room("등록이 지워진 폴더의 방");
+        app.Store.Update(gone.Id, r => r with { Workspace = "gone" });
+        await using var lost = await OpenAsync("/Room/" + first.Id);
+        await lost.WaitForAsync("document.querySelector('[data-ws=\"gone\"] .ws-head')", "폴더 묶음");
+        await MenuAsync(lost, "[data-ws=\"gone\"] .ws-head");
+        await PickAsync(lost, "이 폴더로 새 방");
+        await lost.WaitForAsync($"{picked} === ''", "골라진 폴더 없음");
+        Assert.Contains("설정에 등록돼 있지 않아요", await lost.EvalAsync<string>("document.querySelector('.card-form').textContent"));
+        await ShotAsync(lost, "menu-gone-folder");
+        await ClickAsync(lost, ".card-form [type=submit]");
+        Assert.False(await lost.EvalAsync<bool>("document.querySelector('.card-form').checkValidity()"));
+        await lost.EvalAsync("(() => { const s = document.querySelector('[name=workspace]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'ws'); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+        await lost.WaitForAsync($"{picked} === 'ws' && !document.querySelector('.card-form').textContent.includes('등록돼 있지 않아요')", "고르면 그대로");
+        lost.AssertNoErrors();
         page.AssertNoErrors();
     }
 
@@ -302,6 +334,14 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal("원문 복사|답장|-|되돌리기", await MenuAsync(page, ".history .msg.conductor .body > p"));
         await PickAsync(page, "되돌리기");
         await page.WaitForAsync("document.querySelector('dialog.undo-box[open]')", "먼저 묻는 창");
+        await page.PressEscapeAsync();
+
+        // 메뉴를 띄워 둔 사이 새 답이 시작돼 단추가 사라졌으면 조용히 넘어가지 않는다
+        await MenuAsync(page, ".history .msg.conductor .body > p");
+        Hub.Send(room.Id, "say 1");
+        await page.WaitForAsync("document.querySelector('.history').textContent.includes('say-1')", "새 답", ChatPage.TurnWait);
+        await PickAsync(page, "되돌리기");
+        await page.WaitForAsync("told.at(-1)?.includes('그 사이 대화가 바뀌어')", "알림");
         page.AssertNoErrors();
     }
 
@@ -328,7 +368,13 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         Hub.Send(room.Id, "say 5");
         await page.WaitForAsync("document.querySelector('.history').textContent.includes('say-5')", "새 말", ChatPage.TurnWait);
         Assert.True(await page.EvalAsync<bool>($"!!{Menu}"), "새 말이 와도 남음");
-        await page.EvalAsync("dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))");
+        const string wheel = $"{Menu}.lastElementChild.dispatchEvent(new WheelEvent('wheel', {{ deltaY: 40, bubbles: true }}))";
+        await page.EvalAsync($"{Menu}.style.maxHeight = '40px'");
+        await page.EvalAsync(wheel);
+        await Task.Delay(200);
+        Assert.True(await page.EvalAsync<bool>($"!!{Menu}"), "넘친 메뉴는 안에서 굴려 본다");
+        await page.EvalAsync($"{Menu}.style.maxHeight = ''");
+        await page.EvalAsync(wheel);
         await page.WaitForAsync("!document.querySelector('.ctx-menu')", "굴리면 닫힘");
 
         await page.WaitForAsync($"document.querySelector('.rooms [data-room]').dataset.room === '{room.Id}'", "맨 위로 올라온 줄");
@@ -384,6 +430,28 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>항목에서 Enter를 길게 눌러도, 되풀이된 Enter가 옮겨 간 입력칸으로 들어가 쓰던 글을 보내지 않는다.</summary>
+    [ReactFact]
+    public async Task Menu_HeldEnter_DoesNotReachNextPlace()
+    {
+        File.WriteAllText(Path.Combine(Ws, "held.cs"), "x");
+        var room = app.Room("길게", ChatApp.Conductor("`held.cs` 고침", 1));
+        await using var page = await OpenAsync("/Room/" + room.Id);
+        await page.WaitForAsync("document.querySelector('.file-ref')", "파일 표시");
+        await TypeAsync(page, "#text", "보내면 안 되는 글");
+        await page.EvalAsync("document.querySelector('.file-ref').focus()");
+        await page.PressMenuKeyAsync();
+        await page.WaitForAsync(Menu, "메뉴");
+        await page.EvalAsync($"{Menu}.lastElementChild.focus()");
+        await page.HoldEnterAsync();
+        await page.WaitForAsync("document.activeElement.matches('#text')", "입력칸으로");
+        await Task.Delay(300);
+        Assert.Equal("보내면 안 되는 글\n\n`held.cs`", (await page.EvalAsync<string>("document.querySelector('#text').value")).Trim());
+        await page.PressEnterAsync(); // 뗀 뒤 다시 누른 것은 보낸다
+        await page.WaitForAsync("document.querySelector('#text').value === ''", "보냄");
+        page.AssertNoErrors();
+    }
+
     /// <summary>변경 · 문서 탭. 변경 목록의 경로는 저장소 루트 기준이라 작업 폴더 기준으로 바꿔 열고, 폴더 밖이거나 지운 파일은 열기가 없다.</summary>
     [ReactFact]
     public async Task SideTabs_FileMenus()
@@ -399,6 +467,9 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         File.Delete(Path.Combine(game, "gone.cs"));
         File.WriteAllText(Path.Combine(game, "new.cs"), "x");
         File.WriteAllText(Path.Combine(repo, "outside.cs"), "x");
+        File.WriteAllText(Path.Combine(game, "added.cs"), "x"); // 더한 뒤 지움 — 목록에는 "추가"로 보인다
+        TestGit.Run(repo, "add", "Game/added.cs");
+        File.Delete(Path.Combine(game, "added.cs"));
         var room = app.Store.Create("ws", PermissionLevel.Command, "opus", "곁칸 메뉴", shape: r => r with { Worktree = new WorktreeRef("g", game, null, "hbchat/g", first, repo, Path.Combine(repo, ".git")) });
         await using var page = await OpenAsync("/Room/" + room.Id);
         await TabAsync(page, "changes");
@@ -406,6 +477,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         const string open = "곁칸에서 보기|Rider에서 열기|파일 위치 열기|-|경로 복사|입력칸에 넣기";
         Assert.Equal("경로 복사|입력칸에 넣기", await MenuAsync(page, "[data-change=\"outside.cs\"]"));
         Assert.Equal("경로 복사|입력칸에 넣기", await MenuAsync(page, "[data-change=\"Game/gone.cs\"]"));
+        Assert.Equal("경로 복사|입력칸에 넣기", await MenuAsync(page, "[data-change=\"Game/added.cs\"]"));
         Assert.Equal(open, await MenuAsync(page, "[data-change=\"Game/new.cs\"]"));
         await ShotAsync(page, "menu-change");
         await PickAsync(page, "파일 위치 열기");
@@ -413,6 +485,15 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         await MenuAsync(page, "[data-change=\"Game/new.cs\"]");
         await PickAsync(page, "곁칸에서 보기");
         await page.WaitForAsync("document.querySelector('#panel-docs:not([hidden]) .path')?.textContent.includes('new.cs')", "문서 탭에서 보임");
+
+        // diff를 보는 동안의 제목 경로에도 같은 메뉴
+        await TabAsync(page, "changes");
+        await ClickAsync(page, "[data-change=\"Game/new.cs\"]");
+        await page.WaitForAsync("document.querySelector('.diff-view .path')", "diff");
+        Assert.Equal(open, await MenuAsync(page, ".diff-view .path"));
+        await PickAsync(page, "Rider에서 열기");
+        Assert.Equal(Launcher.OpenRider(app.Rider!, game, Path.Combine(game, "new.cs"), null), await OpenedAsync("diff의 파일"));
+        await TabAsync(page, "docs");
 
         await ClickAsync(page, "#panel-docs .btn", "← 목록");
         await page.WaitForAsync("document.querySelector('#panel-docs [data-doc]')", "문서 목록");
@@ -435,7 +516,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         var room = app.Room("미니", ChatApp.Conductor("`src/mini.cs` 고침", 1));
         await using var page = await OpenAsync($"/Room/{room.Id}?view=mini", 284, 251);
         await page.WaitForAsync("document.querySelector('.file-ref')", "파일 표시");
-        await MenuAsync(page, ".file-ref");
+        Assert.Equal("Rider에서 열기|파일 위치 열기|-|경로 복사|입력칸에 넣기", await MenuAsync(page, ".file-ref")); // 미니 창에는 곁칸이 없다
         Assert.True(await page.EvalAsync<bool>($"(r => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)({Menu}.getBoundingClientRect())"));
         await ShotAsync(page, "menu-mini");
         await PickAsync(page, "입력칸에 넣기");

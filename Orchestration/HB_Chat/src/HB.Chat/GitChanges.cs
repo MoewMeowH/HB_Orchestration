@@ -16,6 +16,9 @@ public sealed record GitEntry(char Index, char Work, string Path, string? OldPat
 
     /// <summary>화면 한 글자: 인덱스 쪽이 있으면 그것, 아니면 작업 트리 쪽 (미추적은 ?).</summary>
     public char Shown => Untracked ? '?' : Index != ' ' ? Index : Work;
+
+    /// <summary>작업 폴더에 파일이 없는가. 한쪽만 지운 충돌(UD · DU)은 git이 파일을 남겨 둔다.</summary>
+    public bool Gone => Work == 'D' ? Index != 'U' : Index == 'D' && Work == ' ';
 }
 
 /// <summary>

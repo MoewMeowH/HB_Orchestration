@@ -18,7 +18,7 @@ function findRow(draft: Draft, lines: DiffLine[]): number | null {
   return lines.find(same)?.row ?? null;
 }
 
-export function DiffView({ room, path, onBack }: { room: string; path: string; onBack: () => void }) {
+export function DiffView({ room, path, onBack, onMenu }: { room: string; path: string; onBack: () => void; onMenu?: (e: MouseEvent) => void }) {
   const draftKey = `${room}\n${path}`;
   const [diff, setDiff] = useState<ChangeDiffJson | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
     <div className="diff-view">
       <div className="dock-tools">
         <button type="button" className="btn" onClick={onBack}>← 목록</button>
-        <span className="path mono" title={path}><bdi>{path}</bdi></span>
+        <span className="path mono" title={path} onContextMenu={onMenu}><bdi>{path}</bdi></span>
         <button type="button" className="btn push" onClick={() => setAgain((n) => n + 1)}>다시 받기</button>
       </div>
       {error && <p className="error-line" role="alert">diff를 받지 못했어요 — {error}. 그 사이 변경 목록에서 빠졌을 수 있어요.</p>}

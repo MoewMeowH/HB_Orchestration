@@ -38,7 +38,10 @@ export function RoomList(p: ListProps) {
   const [moving, setMoving] = useState(false); // 고른 방을 휴지통에 넣는 중
   const searching = query.trim() !== "";
   const waiting = rooms?.filter(isWaiting).length ?? 0;
-  const [renaming, setRenaming] = useState<{ id: string; rooms: RoomRow[] } | null>(null); // 이름을 바꾸는 동안 목록은 그때 그대로 — 차례가 바뀌면 쓰던 칸이 초점을 잃어 저장된다
+  const [renaming, setRenaming] = useState<{ id: string; rooms?: RoomRow[] } | null>(null); // 이름을 바꾸는 동안 목록은 그때 그대로 — 차례가 바뀌면 쓰던 칸이 초점을 잃어 저장된다
+  if (renaming && !renaming.rooms) setRenaming({ ...renaming, rooms: rooms! });
+  const [renamed, setRenamed] = useState<{ id: string; title: string; before: RoomRow[] } | null>(null); // 저장한 이름 — 새 목록이 올 때까지 옛 이름이 보이지 않게
+  const listed = renaming?.rooms ?? (renamed && rooms === renamed.before ? rooms.map((r) => (r.id === renamed.id ? { ...r, title: renamed.title } : r)) : rooms);
   const link = inApp(go);
   const menus = use(MenuContext);
   const tell = (e: unknown) => alert(`하지 못했어요 — ${errorText(e)}`);
@@ -48,7 +51,7 @@ export function RoomList(p: ListProps) {
     { name: "폴더 경로 복사", run: () => copyFolder(r.id, "work") },
     "-",
     !sub && { name: r.pinned ? "고정 해제" : "고정", run: () => void pinRoom(r, !r.pinned, p.onReload) },
-    { name: "이름 바꾸기", run: () => setRenaming({ id: r.id, rooms: rooms! }) },
+    { name: "이름 바꾸기", run: () => setRenaming({ id: r.id }) },
     !r.codex && { name: "방 복제 (갈래)", run: () => void forkRoom(r.id, `"${r.title}" 방의 대화`).then((id) => { if (id) { p.onPick(id); p.onReload(); } }, tell) },
     { name: "Markdown 내보내기", run: () => download(roomUrl(r.id, "Export")) },
     "-",
@@ -84,8 +87,8 @@ export function RoomList(p: ListProps) {
         <div className="rooms">
           {!rooms && !p.error && <p className="muted" role="status">방 목록을 받는 중…</p>}
           {rooms?.length === 0 && <p className="muted">아직 방이 없어요.</p>}
-          {rooms && <Groups rooms={renaming?.rooms ?? rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} onPinned={p.onReload}
-            renaming={renaming?.id ?? null} onRenamed={(saved) => { setRenaming(null); if (saved) p.onReload(); }} onMenu={onMenu} onFolderMenu={onFolderMenu} />}
+          {listed && <Groups rooms={listed} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} onPinned={p.onReload}
+            renaming={renaming?.id ?? null} onRenamed={(title) => { setRenaming(null); if (title === null) return; if (title) setRenamed({ id: renaming!.id, title, before: rooms! }); p.onReload(); }} onMenu={onMenu} onFolderMenu={onFolderMenu} />}
         </div>
       )}
       <Limits limits={p.limits} onPick={p.onPick} />
@@ -100,7 +103,7 @@ export function RoomList(p: ListProps) {
 
 interface ItemProps {
   current: string | null; picked: ReadonlySet<string> | null; locked: boolean; renaming: string | null;
-  onPick: (id: string) => void; onPinned: () => void; onRenamed: (saved: boolean) => void; onMenu: (e: MouseEvent, r: RoomRow, sub: boolean) => void;
+  onPick: (id: string) => void; onPinned: () => void; onRenamed: (title: string | null) => void; onMenu: (e: MouseEvent, r: RoomRow, sub: boolean) => void;
 }
 
 /** 링크를 누른 것처럼 내려받는다. */

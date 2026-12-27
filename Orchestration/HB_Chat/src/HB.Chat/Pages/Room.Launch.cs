@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
@@ -40,7 +39,8 @@ public sealed partial class RoomModel
                     call = Launcher.OpenTerminal(wt, folder);
                     break;
                 case "file" or "rider":
-                    if (WorkspaceFiles.Open(folder, path) is not { } file) return BadRequest("작업 폴더에 없는 파일이에요.");
+                    if (WorkspaceFiles.Inside(folder, path) is not { } file) // 내용을 화면에 내주지 않으니 비밀로 보이는 이름도 연다
+                        return BadRequest("작업 폴더에 없는 파일이에요.");
                     if (what == "file") call = Launcher.ShowFile(file.FullName);
                     else if (launcher.FindRider() is { } rider) call = Launcher.OpenRider(rider, folder, file.FullName, line);
                     else return BadRequest("이 PC에서 Rider를 찾지 못했어요.");
@@ -50,7 +50,8 @@ public sealed partial class RoomModel
             }
             await launcher.Run(call);
         }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or TimeoutException)
+        catch (TimeoutException) { return BadRequest("탐색기가 답하지 않아요. 늦게 열릴 수 있으니 조금 기다려 보세요."); }
+        catch (Exception ex) // 셸 COM(dynamic)은 실패 모양이 여럿이다 — COM · 바인더 · 캐스트 · 인자 예외
         {
             return BadRequest("Windows가 열지 못했어요: " + ex.Message);
         }

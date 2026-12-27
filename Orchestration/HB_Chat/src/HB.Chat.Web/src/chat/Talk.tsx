@@ -5,6 +5,7 @@ import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
 import { MenuContext, type MenuItems } from "../shared/ContextMenu";
 import { copyCode } from "../shared/copyCode";
+import { mini } from "../shared/nav";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import { CutLine } from "./Cut";
@@ -211,9 +212,13 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const picked = getSelection();
     const copy: MenuItems = [picked && !picked.isCollapsed && picked.containsNode(msg, true) && { name: "고른 글 복사", run: () => { document.execCommand("copy"); } }]; // Ctrl+C와 같게 — 수식 · 표도 그대로
     const file = fileAt(at);
-    if (file) { fileMenu(e, { ...file, view: () => onFile(file), before: copy }); return; }
+    if (file) { fileMenu(e, { ...file, view: mini ? undefined : () => onFile(file), before: copy }); return; }
     if (at.closest("a[href], img, canvas, svg")) return; // 링크 · 그림은 브라우저 메뉴 (새 탭 · 그림 저장)
-    const press = (name: string, button: string) => { const b = msg.querySelector<HTMLElement>(button); return b && { name, run: () => b.click() }; };
+    const press = (name: string, button: string) => msg.querySelector(button) && { name, run: () => {
+      const now = msg.isConnected && msg.querySelector<HTMLElement>(button); // 메뉴를 띄워 둔 사이 새 답이 시작되면 단추가 사라진다
+      if (now) now.click();
+      else alert(`${name} — 그 사이 대화가 바뀌어 하지 못했어요. 메뉴를 다시 열어 보세요.`);
+    } };
     menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), "-", press("되돌리기", ".undo")]);
   };
 

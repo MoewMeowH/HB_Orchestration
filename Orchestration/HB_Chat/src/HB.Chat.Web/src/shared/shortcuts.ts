@@ -17,3 +17,10 @@ export function hears(id: Shortcut, e: KeyboardEvent) {
   const { notIn, overDialog } = shortcuts[id];
   return isKey(id, e) && (overDialog || !document.querySelector("dialog[open]")) && !(e.target instanceof Element && e.target.closest(notIn));
 }
+
+/** 누르고 있는 Enter가 옮겨 간 자리(입력칸 · 아이콘)에 다시 들어가지 않게, 뗄 때까지 되풀이된 것을 버린다. */
+export function dropHeldKey() {
+  const drop = (e: KeyboardEvent) => { if (e.repeat) { e.preventDefault(); e.stopPropagation(); } };
+  addEventListener("keydown", drop, true);
+  addEventListener("keyup", () => removeEventListener("keydown", drop, true), { once: true, capture: true });
+}

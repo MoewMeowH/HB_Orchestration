@@ -47,6 +47,8 @@ public sealed class ChatApp : IDisposable
     public ConcurrentQueue<Launcher.Call> Opened { get; } = new();
     public string? Terminal { get; set; } = @"C:\apps\wt.exe";
     public string? Rider { get; set; } = @"C:\apps\rider64.exe";
+    /// <summary>Windows가 열지 못할 때의 예외 (없으면 열린 것으로).</summary>
+    public Exception? OpenFails { get; set; }
 
     public ChatApp() : this([]) { }
 
@@ -85,7 +87,7 @@ public sealed class ChatApp : IDisposable
             b.ConfigureTestServices(s => s.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(), Path.Combine(Orchestration, "HB_Orchestration"))));
             b.ConfigureTestServices(s => s.AddSingleton(new Launcher
             {
-                Run = call => { Opened.Enqueue(call); return Task.CompletedTask; },
+                Run = call => { if (OpenFails is { } why) return Task.FromException(why); Opened.Enqueue(call); return Task.CompletedTask; },
                 FindTerminal = () => Terminal,
                 FindRider = () => Rider,
             }));
