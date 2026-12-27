@@ -1,4 +1,4 @@
-import { Fragment, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
@@ -21,6 +21,12 @@ const isRunning = (r: RoomRow) => r.activity === "Busy";
 export const stateTone = (r: RoomRow) => (isWaiting(r) ? "warn" : isRunning(r) ? "run" : r.background > 0 ? "rest" : "err");
 const rowTone = { warn: " waits", run: " runs", rest: " rests", err: "" };
 const count = (n: number) => (n > 99 ? "99+" : String(n));
+
+/** 목록 맨 위에 고정 · 해제. 못 바꾸면 알린다. */
+export const pinRoom = (r: RoomRow, on: boolean, onDone: () => void) =>
+  post(r.id, "Pin", { on: String(on) }).then(onDone, (e: unknown) => alert(`고정을 바꾸지 못했어요 — ${errorText(e)}`));
+/** 하위 방은 총괄 방을 따라간다. 고정한 뒤 하위 방이 된 것은 풀 수만 있다. */
+export const canPin = (r: RoomRow) => !r.lead || r.pinned;
 
 interface ListProps {
   rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null;
@@ -60,7 +66,7 @@ export function RoomList(p: ListProps) {
         <div className="rooms">
           {!rooms && !p.error && <p className="muted" role="status">방 목록을 받는 중…</p>}
           {rooms?.length === 0 && <p className="muted">아직 방이 없어요.</p>}
-          {rooms && <Groups rooms={rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} />}
+          {rooms && <Groups rooms={rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} onPinned={p.onReload} />}
         </div>
       )}
       <Limits limits={p.limits} onPick={p.onPick} />
@@ -73,7 +79,7 @@ export function RoomList(p: ListProps) {
   );
 }
 
-interface ItemProps { current: string | null; picked: ReadonlySet<string> | null; locked: boolean; onPick: (id: string) => void }
+interface ItemProps { current: string | null; picked: ReadonlySet<string> | null; locked: boolean; onPick: (id: string) => void; onPinned: () => void }
 
 /** 총괄 방과 그 아래 하위 방들. 총괄 방이 목록에 없으면(휴지통) 하위 방은 제자리에. 차례는 가족 중 가장 최근 것 (받은 목록이 최근 순). */
 function families(rooms: RoomRow[]) {
@@ -90,12 +96,17 @@ function families(rooms: RoomRow[]) {
 
 const flip = (id: string) => (now: ReadonlySet<string>) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; };
 
-/** 작업 폴더가 둘 이상이면 폴더별 묶음 (하위 방은 총괄 방의 폴더에). 접어도 기다리는 방과 지금 방은 남긴다. */
+const pinsKey = ":pins"; // 작업 폴더 이름에는 ':'이 들어가지 못한다
+
+/** 맨 위에 고정한 방, 그 아래 작업 폴더별 묶음 (하위 방은 총괄 방의 자리에). 고정한 방이 없고 폴더가 하나면 묶음 제목이 없다. 접어도 기다리는 방과 지금 방은 남긴다. */
 function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
   const [closed, setClosed] = useStoredSet("hbchat.wsClosed");
   const [folded, setFolded] = useStoredSet("hbchat.subsClosed"); // 하위 방을 접은 총괄 방
   const groups = new Map<string, ReturnType<typeof families>>(); // 받은 목록이 최근 순이라 묶음도 최근 순
-  for (const f of families(rooms)) groups.set(f.top.workspace.toLowerCase(), [...(groups.get(f.top.workspace.toLowerCase()) ?? []), f]);
+  const all = families(rooms);
+  const pins = all.filter((f) => f.top.pinned);
+  if (pins.length > 0) groups.set(pinsKey, pins);
+  for (const f of all) if (!f.top.pinned) groups.set(f.top.workspace.toLowerCase(), [...(groups.get(f.top.workspace.toLowerCase()) ?? []), f]);
   const draw = (list: ReturnType<typeof families>, shut: boolean) => list.map(({ top, subs }) => {
     const closed = folded.has(top.id);
     const waiting = subs.filter(isWaiting).length;
@@ -113,7 +124,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
       </Fragment>
     );
   });
-  if (groups.size <= 1) return [...groups.values()].flatMap((list) => draw(list, false));
+  if (groups.size <= 1 && pins.length === 0) return [...groups.values()].flatMap((list) => draw(list, false));
   return [...groups].map(([key, fams]) => {
     const list = fams.flatMap((f) => [f.top, ...f.subs]);
     const shut = closed.has(key);
@@ -121,9 +132,9 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
     const running = list.filter(isRunning).length;
     const unread = list.reduce((n, r) => n + r.unread, 0);
     return (
-      <section key={key} className="ws" data-ws={key}>
+      <section key={key} className={key === pinsKey ? "ws pins" : "ws"} data-ws={key}>
         <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))}>
-          <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
+          <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{key === pinsKey ? "고정" : fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
           {running > 0 && <span className="run-text">실행 중 {running}</span>}
           {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
@@ -134,7 +145,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
   });
 }
 
-function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: boolean } & ItemProps) {
+function Room({ r, sub, current, picked, locked, onPick, onPinned }: { r: RoomRow; sub?: boolean } & ItemProps) {
   const state = stateText(r);
   const inner = (
     <>
@@ -152,7 +163,28 @@ function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: b
   const on = r.id === current;
   const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}${state && rowTone[stateTone(r)]}`;
   if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
-  return <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
+  return (
+    <div className={r.pinned && !sub ? "room-row pinned" : "room-row"}>
+      <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>
+      {!sub && canPin(r) && <Pin r={r} onPinned={onPinned} />}
+    </div>
+  );
+}
+
+let pinFocus: string | null = null; // 핀을 누른 방 — 묶음을 옮기면 단추가 새로 그려져 초점이 사라진다
+
+function Pin({ r, onPinned }: { r: RoomRow; onPinned: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (pinFocus !== r.id) return;
+    pinFocus = null;
+    if (document.activeElement === document.body) button.current?.focus();
+  }, [r.id]);
+  const name = r.pinned ? "고정 해제" : "고정";
+  return (
+    <button ref={button} type="button" className="pin" data-pin={r.id} aria-pressed={r.pinned} aria-label={`${r.title} 고정`} title={`${name} — 목록 맨 위`}
+      onClick={(e) => { pinFocus = document.activeElement === e.currentTarget ? r.id : null; void pinRoom(r, !r.pinned, onPinned); }}><Icon name="pin" size={13} /></button>
+  );
 }
 
 /** 고른 방들을 휴지통으로. 못 넣은 방(실행 중 등)은 까닭과 함께 고른 채로 남긴다. */

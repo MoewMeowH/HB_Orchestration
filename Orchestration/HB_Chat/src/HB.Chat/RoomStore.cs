@@ -142,6 +142,10 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Lead { get; init; }
 
+    /// <summary>방 목록 맨 위 "고정"에 둔다. 갈래 · /clear로 만든 방에는 따라가지 않는다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Pinned { get; init; }
+
     /// <summary>이 하위 방의 마지막 보고.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RoomReport? Report { get; init; }
