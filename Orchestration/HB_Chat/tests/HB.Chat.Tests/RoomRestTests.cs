@@ -665,6 +665,41 @@ public sealed class RoomRestTests : IDisposable
         }
     }
 
+    /// <summary>요약하는 동안을 화면에 알리고, 그 사이 새로 연 화면도 요약하는 중인지와 얼마나 됐는지 받는다. 도중에 멈추면 다음 턴으로 번지지 않는다.</summary>
+    [Fact]
+    public async Task Compacting_IsShown_ToNewScreensToo_AndEndsWithTheTurn()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        LiveEvent Reopened()
+        {
+            var other = _hub.Subscribe(room.Id);
+            Assert.True(other.Reader.TryRead(out var snapshot));
+            _hub.Unsubscribe(room.Id, other);
+            return snapshot;
+        }
+        Assert.Null(Reopened().QuietMs); // 쉬는 방
+        var done = Path.Combine(_dir, "compacted");
+        Assert.Null(_hub.Send(room.Id, $"compactfile {done}"));
+        await UntilAll(ch, e => e is { Kind: "compacting", Compacting: true });
+        await Task.Delay(60);
+        var during = Reopened();
+        Assert.True(during.Compacting);
+        Assert.InRange(during.QuietMs!.Value, 40, 60_000);
+        await File.WriteAllTextAsync(done, "");
+        var rest = await UntilAll(ch, e => e.Kind == "idle");
+        Assert.Equal([false], rest.Where(e => e.Kind == "compacting").Select(e => e.Compacting!.Value));
+
+        Assert.Null(_hub.Send(room.Id, $"compactfile {Path.Combine(_dir, "never")}"));
+        await UntilAll(ch, e => e is { Kind: "compacting", Compacting: true });
+        _hub.Stop(room.Id);
+        await UntilAll(ch, e => e.Kind == "idle");
+        Assert.Null(_hub.Send(room.Id, "fg 1500"));
+        await UntilAll(ch, e => e.Kind == "start");
+        Assert.NotEqual(true, Reopened().Compacting);
+        await UntilAll(ch, e => e.Kind == "idle");
+    }
+
     /// <summary>방 목록이 잠겨 시작 · 결과를 저장하지 못해도 답은 오고, 저장하지 못했다고 알린다.</summary>
     [Fact]
     public async Task ResultNotSaved_IsNoticed()

@@ -18,6 +18,9 @@ export interface ChatState {
   kept: Kept[];
   live: LiveItem[];
   busy: boolean;
+  /** 대화를 요약하는 중 (CLI의 압축) · 도는 턴이 마지막으로 움직인 때 (이 화면의 시계). */
+  compacting: boolean;
+  movedAt: number;
   /** 이 화면을 연 뒤 턴이 돌았다 — 처음 받은 '마지막 실행 실패'를 더 보이지 않는다. */
   ran: boolean;
   /** 넣었는데 아직 읽히지 않은 말(steered) 먼저, 그 뒤에 답이 끝나기를 기다리는 말. */
@@ -38,7 +41,7 @@ export interface ChatState {
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null, unity: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, compacting: false, movedAt: 0, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null, unity: null,
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -152,7 +155,7 @@ export class ChatStore {
       case "queued": return this.set({ queue: waiting(ev), unsent: ev.unsent ?? [] });
       case "said":
         this.said.push(ev.text ?? "");
-        return this.set({ live: reduceLive(s.live, ev), queue: waiting(ev), unsent: ev.unsent ?? [] });
+        return this.set({ live: reduceLive(s.live, ev), movedAt: Date.now(), queue: waiting(ev), unsent: ev.unsent ?? [] });
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
       case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" && ev.text ? shortTool(ev.text) : undefined, first: false } });
@@ -162,14 +165,15 @@ export class ChatStore {
         const key = filesKey(ev);
         if ([...s.items, ...s.trailing].some((m) => m.key === key)) return;
         if (!s.busy) { await this.sync(); return; }
-        return this.set({ live: reduceLive(s.live, ev) });
+        return this.set({ live: reduceLive(s.live, ev), movedAt: Date.now() });
       }
+      case "compacting": return this.set({ compacting: ev.compacting === true, movedAt: Date.now() });
       case "background-closed": // 답하는 중이 아니면 기록의 줄로 바로 보인다 (답이 끝나고 idle이 오기 전에도)
         if (!s.busy || this.ended) { await this.sync(); return; }
         return this.set({ live: reduceLive(s.live, ev) });
       default: {
         const live = reduceLive(s.live, ev);
-        if (live !== s.live) this.set({ live });
+        if (live !== s.live || ev.kind === "approval-done" || ev.kind === "question-done") this.set({ live, movedAt: Date.now() });
       }
     }
   }
@@ -187,7 +191,7 @@ export class ChatStore {
     this.prompt = this.lastPrompt = prompt;
     this.said = [];
     this.set({
-      busy: true, ran: true, notice: null, queue: waiting(ev), unsent: ev.unsent ?? [],
+      busy: true, compacting: false, movedAt: Date.now(), ran: true, notice: null, queue: waiting(ev), unsent: ev.unsent ?? [],
       live: [...live.filter((i) => i.kind === "shell"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
     });
   }
@@ -266,7 +270,7 @@ export class ChatStore {
     let shown = reduceLive(next, { kind: "subagents", subagents: ev.subagents ?? [] });
     if (ev.shell) shown = reduceLive(shown, { kind: "shell-start", shell: ev.shell });
     this.set({
-      live: shown, kept: left, busy, queue: busy ? waiting(ev) : [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: ev.tasks ?? [],
+      live: shown, kept: left, busy, compacting: ev.compacting === true, movedAt: Date.now() - (ev.quietMs ?? 0), queue: busy ? waiting(ev) : [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: ev.tasks ?? [],
       face: ev.face ? { name: ev.face, first: this.state.face === null } : this.state.face,
     });
     if (busy) void this.loadRuns(1);

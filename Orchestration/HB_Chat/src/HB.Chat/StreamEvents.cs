@@ -238,7 +238,10 @@ public sealed record BackgroundTask(string TaskId, string? Kind, string? Descrip
 /// </summary>
 public sealed record CompactedEvent : StreamEvent;
 
-/// <summary>화면에 쓰지 않는 줄 (status · message_start · 모르는 종류 · 깨진 JSON).</summary>
+/// <summary>system/status: 대화를 요약하기 시작했다(On) · 끝났다 (/compact · 자동, 2.1.358 실측). 끝나면 <see cref="CompactedEvent"/>가 따라온다 — 실패하면 오지 않는다.</summary>
+public sealed record CompactingEvent(bool On) : StreamEvent;
+
+/// <summary>화면에 쓰지 않는 줄 (status의 requesting · message_start · 모르는 종류 · 깨진 JSON).</summary>
 public sealed record OtherEvent(string Type) : StreamEvent;
 
 public static class StreamParser
@@ -288,6 +291,7 @@ public static class StreamParser
                         Summary = subtype == "task_notification" ? Cap(Str(e, "summary"), SubagentChars) : null,
                     },
                 "system" when subtype == "compact_boundary" => new CompactedEvent(),
+                "system" when subtype == "status" && (Str(e, "status") == "compacting" || e.TryGetProperty("compact_result", out _)) => new CompactingEvent(Str(e, "status") == "compacting"),
                 "system" when subtype == "permission_denied" => new DeniedEvent(Str(e, "tool_name"), Str(e, "decision_reason"), Str(e, "tool_use_id")),
                 "system" when subtype == "api_retry" => new RetryEvent(Int(e, "attempt") ?? 0, Str(e, "error")),
                 "system" when subtype == "post_turn_summary" =>

@@ -272,6 +272,51 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         page.AssertNoErrors();
     }
 
+    // ---- 기다리는 동안 ----
+
+    private const string Waiting = "[...document.querySelectorAll('.feed-in .wait-line')].filter((e) => e.checkVisibility()).map((e) => e.textContent).join('|')";
+    /// <summary>화면의 시계를 세우고 나아가게 한다 — 바쁜 PC에서 시험이 늦어도 같은 시간이 보이게.</summary>
+    private static Task ClockAsync(ChatPage page, int seconds) =>
+        page.EvalAsync($"(() => {{ window.clock = (window.clock ?? Date.now()) + {seconds * 1000}; Date.now = () => window.clock; }})()");
+
+    /// <summary>점 셋 옆의 시간은 마지막으로 움직인 때부터 센다. 잠깐이면 보이지 않고, 카드에 답한 뒤와 새 도구 뒤에는 처음부터.</summary>
+    [ReactFact]
+    public async Task Waiting_ShowsTimeSinceLastMove()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await ClockAsync(page, 0);
+        await EmitAsync(page, Start("일해 줘"));
+        Assert.Equal("", await page.EvalAsync<string>(Waiting));
+        await ClockAsync(page, 65);
+        await page.WaitForAsync($"{Waiting} === '1:05'", "흐른 시간");
+        await EmitAsync(page, Ev(new { kind = "face", face = "Thinking" }), Ev(new { kind = "queued" })); // 움직인 것이 아니다
+        Assert.Equal("1:05", await page.EvalAsync<string>(Waiting));
+        foreach (var moved in new[] { new { kind = "tool", text = "Read" }, new { kind = "approval-done", text = "거절" } })
+        {
+            await EmitAsync(page, Ev(moved));
+            Assert.Equal((moved.kind, ""), (moved.kind, await page.EvalAsync<string>(Waiting)));
+            await ClockAsync(page, 7);
+            await page.WaitForAsync($"{Waiting} === '0:07'", moved.kind + " 뒤의 시간");
+        }
+        page.AssertNoErrors();
+    }
+
+    /// <summary>요약하는 동안은 그렇다고 말한다 — 앞 글 뒤에서도, 도중에 연 화면에서도(시간은 이어서). 끝나면 점 셋으로 돌아간다.</summary>
+    [ReactFact]
+    public async Task Compacting_SaysSo_AlsoWhenReopened()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await ClockAsync(page, 0);
+        await EmitAsync(page, Start("일해 줘"), Delta("앞 글"), Ev(new { kind = "compacting", compacting = true }));
+        Assert.Equal("대화를 요약하는 중 · 0:00", await page.EvalAsync<string>(Waiting));
+        await EmitAsync(page, Ev(new { kind = "snapshot", busy = true, text = "앞 글", compacting = true, quietMs = 72_000 }));
+        Assert.Equal("대화를 요약하는 중 · 1:12", await page.EvalAsync<string>(Waiting));
+        await EmitAsync(page, Ev(new { kind = "compacting", compacting = false }), Ev(new { kind = "tool", text = "Read" }));
+        Assert.Equal("", await page.EvalAsync<string>(Waiting));
+        Assert.Equal(1, await page.EvalAsync<int>("[...document.querySelectorAll('.feed-in .typing')].filter((e) => e.checkVisibility()).length"));
+        page.AssertNoErrors();
+    }
+
     // ---- 답하는 중에 넣은 말 ----
 
     private static object[] Q(params string[] texts) => [.. texts.Select(t => new { id = "id-" + t, text = t, canSteer = !t.StartsWith('/') })];

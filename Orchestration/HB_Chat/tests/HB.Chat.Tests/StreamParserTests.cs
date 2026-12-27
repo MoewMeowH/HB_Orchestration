@@ -143,6 +143,25 @@ public sealed class StreamParserTests
         Assert.Null(Assert.IsType<StatusEvent>(StreamParser.Parse("""{"type":"system","subtype":"post_turn_summary","status_category":"completed","status_detail":"done","needs_action":""}""")).NeedsAction);
     }
 
+    /// <summary>요약의 시작과 끝만 읽는다 — 요청을 보낼 때마다 오는 requesting은 아니다. 줄 모양은 2.1.358에서 잰 것.</summary>
+    [Fact]
+    public void Status_CompactingStartAndEnd()
+    {
+        static StreamEvent? Parse(string rest) => StreamParser.Parse($$"""{"type":"system","subtype":"status",{{rest}}}""");
+        Assert.Equal(new CompactingEvent(true), Parse("""
+            "status":"compacting","written_at":"2026-12-27T16:20:00Z"
+            """));
+        Assert.Equal(new CompactingEvent(false), Parse("""
+            "status":null,"compact_result":"success"
+            """));
+        Assert.Equal(new CompactingEvent(false), Parse("""
+            "status":null,"compact_result":"failed","compact_error":"x"
+            """));
+        Assert.Equal(new OtherEvent("system/status"), Parse("""
+            "status":"requesting"
+            """));
+    }
+
     [Fact]
     public void Steps_ReadTasksFolderInOrder()
     {

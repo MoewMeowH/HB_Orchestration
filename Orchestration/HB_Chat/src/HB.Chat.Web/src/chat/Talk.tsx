@@ -268,7 +268,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
 
   const people: People = chat;
   const last = s.live.at(-1);
-  const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
+  const typing = s.busy && !cards.some((c) => !c.done) && (s.compacting || !(last?.kind === "talk" && last.text));
   const blank = s.loaded && !s.busy && s.items.length + s.trailing.length + s.live.length + s.kept.length === 0;
   return (
     <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown} onContextMenu={onContextMenu}>
@@ -280,7 +280,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <MovedContext value={onMoved}>
           <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy || phone ? null : s.undoLine} ask={canSay && !s.busy} asked={asked} made={s.busy || !changed || changed.line !== s.undoLine ? "" : madeText(changed)} /></RunContext>
-          <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
+          <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} compacting={s.compacting} movedAt={s.movedAt} onClose={onClose} />
         </MovedContext>
         {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}
         {s.cut && !s.busy && <CutLine key={s.cut.id} room={room} cut={s.cut} />}

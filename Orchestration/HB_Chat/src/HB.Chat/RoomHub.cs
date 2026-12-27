@@ -8,7 +8,7 @@ namespace HB.Chat;
 /// <summary>
 /// 방 화면에 보내는 실시간 알림 (SSE data 한 줄 = JSON 하나).
 /// kind: snapshot · start · delta · tool · denied · retry · end · queued · said(넣은 말을 지휘자가 읽음, Text = 그 말) · notice · idle · approval · approval-done · question · question-done ·
-/// files(지휘자가 보여 준 파일) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
+/// files(지휘자가 보여 준 파일) · compacting(대화를 요약하기 시작함 · 끝남) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
 /// rooms(방 목록 줄이 바뀌었을 수 있음, Text = 그 방 ID — 어느 방이든).
 /// Prompt는 지금 처리 중인 사용자 말, Pending은 큐에서 기다리는 말들. Approval은 승인 카드(approval) · 끝난 카드의 ID(approval-done, Text = 결정).
 /// Question은 질문 카드(question) · 끝난 카드(question-done, Text = 결정 한 줄 — 3차 a).
@@ -22,6 +22,12 @@ public sealed record LiveEvent(string Kind)
     public DateTimeOffset? StartedAt { get; init; }
     public bool? Ok { get; init; }
     public bool? Busy { get; init; }
+
+    /// <summary>compacting 알림 · snapshot: 대화를 요약하는 중인지 (CLI의 압축).</summary>
+    public bool? Compacting { get; init; }
+
+    /// <summary>snapshot: 도는 턴이 마지막으로 움직인 뒤 지난 시간 (밀리초). 때가 아니라 길이다 — 폰의 시계는 이 PC와 다를 수 있다. 쉬면 null.</summary>
+    public long? QuietMs { get; init; }
     public int? Queued { get; init; }
     public double? CostUsd { get; init; }
     public IReadOnlyList<string>? Pending { get; init; }
@@ -215,6 +221,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>이 턴이 말을 보낸 턴인지(하위 방 보고 · 자동 답은 아님) · 끊긴 답을 잇는 턴인지 · 끊긴 답 줄을 결과와 함께 이미 저장했는지 (<see cref="NextCut"/>).</summary>
         public bool Said, Resuming, CutSaved;
         public ToolUse? Tool;
+
+        /// <summary>대화를 요약하는 중인지 · 이 턴이 마지막으로 움직인 때 (<see cref="MoveKinds"/>, Environment.TickCount64).</summary>
+        public bool Compacting;
+        public long MovedAt;
         /// <summary>이 턴의 경고 — 여럿이면 줄바꿈으로 이어 다 보인다 (화면 칸은 하나).</summary>
         public string? Notice;
         public readonly List<Channel<LiveEvent>> Subscribers = [];
@@ -367,6 +377,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <summary>방 목록 줄을 바꾸는 알림 (바쁨 · 승인 · 끝). 흘림 글(delta) 같은 잦은 알림은 넣지 않는다.</summary>
     // background: 쉬는 방의 "백그라운드 N"이 작업 하나 끝내기 · 정리에도 따라가게
     private static readonly HashSet<string> ListKinds = ["start", "end", "idle", "approval", "approval-done", "question", "question-done", "queued", "steps", "background"];
+
+    /// <summary>답이 움직였다고 치는 알림 — 화면의 진행 칸을 바꾸거나 카드를 닫는 것. 기다린 시간을 여기부터 센다 (화면은 store.ts가 스스로 센다).</summary>
+    private static readonly HashSet<string> MoveKinds =
+        ["start", "delta", "tool", "said", "narration", "denied", "repeat", "retry", "files", "room-opened", "agent", "subagent-said", "approval-done", "question-done", "compacting"];
 
     /// <summary>
     /// 이 실행기를 바꿀 때 (테스트: 가짜 claude). 기본은 claude 실행 파일 + <see cref="ClaudeArgs"/> 인자.
@@ -806,6 +820,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             {
                 Face = face.ToString(),
                 Busy = live.Busy,
+                Compacting = live.Busy && live.Compacting ? true : null,
+                QuietMs = live.Busy ? Environment.TickCount64 - live.MovedAt : null,
                 Text = live.Busy ? live.Partial.ToString(live.PartialLogged, live.Partial.Length - live.PartialLogged).TrimStart() : null,
                 Prompt = live.TurnLogged ? null : live.Current,
                 Said = said.Length > 0 ? said : null,
@@ -903,6 +919,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.Reports = reports;
                 ClearPartial(live);
                 live.Tool = null;
+                live.Compacting = false;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
                 live.Notice = null;
                 (live.Unity, live.UnityRun) = (null, null); // 화면은 답하는 동안 줄을 숨긴다 — 여기서 알리면 start가 기록 받기를 기다린다
@@ -1543,6 +1560,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             {
                 DeltaEvent d => AppendPartial(live, d.Text),
                 TextBlockStartEvent => BlockGap(live),
+                CompactingEvent c => SetCompacting(live, c.On),
                 RetryEvent r => new LiveEvent("retry") { Text = $"API 재시도 {r.Attempt}회 ({r.Error})" },
                 StatusEvent s => new LiveEvent("status") { Status = new RoomStatus(s.Category, s.Detail, s.NeedsAction) },
                 TaskEvent t => new LiveEvent("agent") { Task = ShownTask(live, t) }, // 서브에이전트 · 백그라운드 명령 진행 줄 (Claude 앱 기능 D)
@@ -1680,6 +1698,12 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         return new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail };
     }
 
+    private static LiveEvent SetCompacting(Live live, bool on)
+    {
+        live.Compacting = on;
+        return new LiveEvent("compacting") { Compacting = on };
+    }
+
     /// <summary>할 일 폴더를 실행 중 다시 읽는 최소 간격.</summary>
     private static readonly TimeSpan StepsReadGap = TimeSpan.FromMilliseconds(300);
 
@@ -1717,6 +1741,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     {
         foreach (var ch in live.Subscribers) ch.Writer.TryWrite(ev);
         if (ListKinds.Contains(ev.Kind)) Touch(live.Id);
+        if (MoveKinds.Contains(ev.Kind)) live.MovedAt = Environment.TickCount64;
     }
 
     /// <summary>

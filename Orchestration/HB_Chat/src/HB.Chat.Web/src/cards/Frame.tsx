@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, HttpError, post } from "../shared/api";
+import { minSec } from "../shared/format";
+import { useNow } from "../shared/useNow";
 import { useDraft } from "./drafts";
 
 /** 모든 카드의 틀: 제목 · 남은 시간. 답이 필요한 카드는 모양과 단추 말이 같다. */
@@ -13,13 +15,7 @@ export function Frame({ title, expires, id, children }: { title: string; expires
 }
 
 function Countdown({ until }: { until: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const s = Math.max(0, Math.round((Date.parse(until) - now) / 1000));
-  return <span className="left">남은 시간 {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+  return <span className="left">남은 시간 {minSec(Math.max(0, Math.round((Date.parse(until) - useNow()) / 1000)))}</span>;
 }
 
 /** 카드에 답하기. 보내는 동안과 답이 받아들여진 뒤(끝남 알림을 기다리는 동안)는 잠근다. */

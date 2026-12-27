@@ -2,8 +2,9 @@ import { memo } from "react";
 import type { BgTaskView, ChatJson, PersonJson, SubagentBubble, TaskEvent } from "../api-types";
 import { CardView } from "../cards/ApprovalCard";
 import type { Card } from "../cards/cards";
-import { clock } from "../shared/format";
+import { clock, minSec } from "../shared/format";
 import { useAction } from "../shared/useAction";
+import { useNow } from "../shared/useNow";
 import { displayText, relayName, type Kind, type LiveItem } from "./live";
 import { LiveText } from "./LiveText";
 import { Answers, Bubble, Chips, Files, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
@@ -12,10 +13,10 @@ const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
 const dots = <span className="typing" role="img" aria-label="입력 중"><i /><i /><i /></span>;
 export type People = Pick<ChatJson, "user" | "conductor" | "subagents"> | null;
 
-interface Props { room: string; items: LiveItem[]; cards: Card[]; people: People; busy: boolean; typing: boolean; onClose: (id: string) => void }
+interface Props { room: string; items: LiveItem[]; cards: Card[]; people: People; busy: boolean; typing: boolean; compacting: boolean; movedAt: number; onClose: (id: string) => void }
 
 /** 진행 중인 턴. 카드는 온 자리에, 자리가 없는 기다리는 카드(기록을 받는 사이에 온 것)는 맨 아래에 — 같은 key라 자리를 잡아도 쓰던 글이 남는다. */
-export function LiveItems({ room, items, cards, people, busy, typing, onClose }: Props) {
+export function LiveItems({ room, items, cards, people, busy, typing, compacting, movedAt, onClose }: Props) {
   const placed = new Set(items.flatMap((i) => (i.kind === "card" ? [i.id] : [])));
   const list: LiveItem[] = [...items, ...cards.filter((c) => !c.done && !placed.has(c.id)).map((c): LiveItem => ({ kind: "card", id: c.id, open: true, key: `card:${c.id}` }))];
   const conductor = people?.conductor ?? nobody("지휘자", "C");
@@ -32,9 +33,17 @@ export function LiveItems({ room, items, cards, people, busy, typing, onClose }:
             </Bubble>
           : <CardView key={i.key} room={room} card={card} onClose={onClose} />;
       })}
-      {typing && <Bubble cls="conductor" who={conductor}>{dots}</Bubble>}
+      {typing && <Bubble cls="conductor" who={conductor}><Waiting compacting={compacting} since={movedAt} /></Bubble>}
     </>
   );
+}
+
+const ShowAfter = 3; // 초 — 도구 사이의 짧은 틈마다 숫자가 깜빡이지 않게
+
+/** 답을 기다리는 동안. 흐르는 시간으로 멈춘 것과 구별된다. */
+function Waiting({ compacting, since }: { compacting: boolean; since: number }) {
+  const seconds = Math.max(0, Math.floor((useNow() - since) / 1000));
+  return <div className="wait-line">{dots}{compacting ? `대화를 요약하는 중 · ${minSec(seconds)}` : seconds >= ShowAfter && minSec(seconds)}</div>;
 }
 
 /** open은 답하는 중인 턴의 마지막 칸. */

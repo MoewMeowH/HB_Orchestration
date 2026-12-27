@@ -16,6 +16,9 @@ export const listTime = (at: string) => (new Date(at).toDateString() === new Dat
 
 export const longTime = (at: string) => `${new Date(at).getFullYear()}-${shortTime(at)}`;
 
+/** 흐른 · 남은 시간 "1:12". */
+export const minSec = (seconds: number) => `${Math.floor(seconds / 60)}:${two(seconds % 60)}`;
+
 const oneDigit = (n: number) => String(Math.round(n * 10) / 10);
 
 export function fileSize(bytes: number): string {

@@ -523,6 +523,8 @@ export interface LiveEvent {
   startedAt?: string | null;
   ok?: boolean | null;
   busy?: boolean | null;
+  compacting?: boolean | null;
+  quietMs?: number | null;
   queued?: number | null;
   costUsd?: number | null;
   pending?: string[] | null;

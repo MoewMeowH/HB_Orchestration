@@ -38,6 +38,7 @@
 #   sayquit <text>        answer <text> and exit at once
 #   use <tokens>          answer 'used' with that context size in the assistant usage
 #   compact [<tokens>]    compact the talk (2.1.358 probe: a manual /compact has no usage after the boundary); with <tokens> the turn goes on like after an auto compact
+#   compactfile <file>    compact the talk; the compacting lasts until <file> exists (2.1.358 probe: status compacting, then status null with compact_result, then the boundary)
 #   lateanswer <file> <word>  write one JSON line and exit at once; a program we leave behind answers <word> on our stdout once <file> exists
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
@@ -213,6 +214,10 @@ function StartUserTurn {
             if ($words.Count -gt 1) { Usage $words[1] }
             $script:turn.Text = 'compacted'
         }
+        'compactfile' {
+            Emit '{"type":"system","subtype":"status","status":"compacting"}'
+            $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Compact = $true; $script:turn.Text = 'compacted'
+        }
         'die' { [Console]::Error.WriteLine('fake died'); exit 3 }
         default { $script:turn.Text = 'echo ' + $body }
     }
@@ -354,6 +359,10 @@ while ($true) {
         }
         if ($null -ne $turn.EndFile -and (Test-Path -LiteralPath $turn.EndFile)) { $turn.End = $now }
         if ($now -ge $turn.End) {
+            if ($turn.Compact) {
+                Emit '{"type":"system","subtype":"status","status":null,"compact_result":"success"}'
+                Emit '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":5000,"post_tokens":100}}'
+            }
             $text = $turn.Text
             if ($turn.Folded.Count -gt 0) { $text += ' (also ended: ' + ($turn.Folded -join ',') + ')' }
             if ($turn.Said) { Emit ('{"type":"assistant","message":{"model":"' + $model + '","content":[{"type":"text","text":' + (J $text) + '}]}}') }
