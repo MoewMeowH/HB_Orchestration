@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorText, getJson, postJson } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
+import { deviceName } from "./Gate";
 
 /** key = 알림을 신청할 때 넣는 PC의 공개 열쇠. on · ends = PC가 이 브라우저에 보내는지 · 답이 끝난 것도 보내는지. */
 interface State { key: string; on: boolean; ends: boolean }
@@ -57,12 +58,12 @@ async function turnOn() {
   const { pushManager } = await navigator.serviceWorker.ready;
   await (await pushManager.getSubscription())?.unsubscribe(); // 앞 신청은 다른 열쇠에 묶였을 수 있다
   const { endpoint } = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await postJson("/push/on", { address: endpoint, ends: true });
+  await postJson("/push/on", { address: endpoint, ends: true, name: await deviceName() });
   await postJson("/push/check"); // "알림을 켰어요"가 온다
 }
 
 async function choose(ends: boolean) {
-  await postJson("/push/on", { address: (await subscription())?.endpoint, ends });
+  await postJson("/push/on", { address: (await subscription())?.endpoint, ends, name: await deviceName() });
 }
 
 async function turnOff() {

@@ -12,6 +12,7 @@ namespace HB.Chat;
 public sealed class RemoteDevices
 {
     internal const int MaxName = 40;
+    internal const string NoName = "이름 없는 기기";
     /// <summary>번호를 이만큼 틀리면 버린다.</summary>
     internal const int MaxMisses = 5;
     internal static readonly TimeSpan CodeLife = TimeSpan.FromMinutes(5);
@@ -105,7 +106,7 @@ public sealed class RemoteDevices
         {
             var now = Clock();
             if (_code is not { } code || code.Until <= now || code.Ticket != ticket) return "번호의 시간이 지났거나 이미 쓴 번호예요. PC에서 새로 만들어 주세요.";
-            var device = new Device(RandomNumberGenerator.GetHexString(12, lowercase: true), Clean(name) ?? "이름 없는 기기", now, now, DeviceKey.From(key));
+            var device = new Device(RandomNumberGenerator.GetHexString(12, lowercase: true), Clean(name) ?? NoName, now, now, DeviceKey.From(key));
             if (Enter([.. _devices, device], device.Id, now, out cookie) is { } error) return error;
             _code = null;
             return null;
@@ -193,9 +194,9 @@ public sealed class RemoteDevices
     /// <summary>
     /// 알림 켜기 · 바꾸기. 열쇠 하나를 폰과 다른 PC가 같이 쓰기도 하므로(구글 계정에 저장된 열쇠) 기기가 아니라 브라우저마다 켠다 — 브라우저는 알림 쿠키로 알아본다.
     /// old = 그 브라우저의 앞 알림 쿠키 — 같은 곳이면 받을 것만 바꾸고 cookie는 null, 다른 곳이면 앞의 것을 갈음한다.
-    /// 오류 문구(null이면 바꿈, cookie는 알림 제목을 읽을 쿠키 값).
+    /// name = PC의 기기 목록에 보일 그 브라우저의 기기 이름. 오류 문구(null이면 바꿈, cookie는 알림 제목을 읽을 쿠키 값).
     /// </summary>
-    internal string? SetPush(string? login, string address, bool ends, string? old, out string? cookie)
+    internal string? SetPush(string? login, string address, bool ends, string? old, out string? cookie, string? name = null)
     {
         cookie = null;
         lock (_lock)
@@ -203,7 +204,7 @@ public sealed class RemoteDevices
             if (Current(login) is not { } me) return RemoteGate.NeedsLogin;
             var before = ByPush(old);
             var value = before?.Address == address ? null : Secret();
-            var push = value is null ? before! with { DeviceId = me.DeviceId, Ends = ends } : new PushTarget(me.DeviceId, address, ends, Hash(value), Clock());
+            var push = value is null ? before! with { DeviceId = me.DeviceId, Ends = ends, Name = Clean(name) } : new PushTarget(me.DeviceId, address, ends, Hash(value), Clock(), Clean(name));
             var pushes = _pushes;
             _pushes = [.. _pushes.Where(p => p.Address != address && p.Hash != before?.Hash), push];
             var error = Save(_devices, _logins);
@@ -212,13 +213,13 @@ public sealed class RemoteDevices
         }
     }
 
-    /// <summary>알림 끄기. 저장하지 못해도 지금은 끈다. 오류 문구(null이면 끄고 저장함).</summary>
-    internal string? EndPush(PushTarget push)
+    /// <summary>브라우저 하나의 알림 끄기 (hash = <see cref="PushTarget.Hash"/>). 저장하지 못해도 지금은 끈다. 오류 문구(null이면 끄고 저장함).</summary>
+    internal string? EndPush(string? hash)
     {
         lock (_lock)
         {
-            _pushes = [.. _pushes.Where(p => p.Hash != push.Hash)];
-            return Save(_devices, _logins);
+            _pushes = [.. _pushes.Where(p => p.Hash != hash)];
+            return Save(_devices, _logins) is { } error ? $"지금은 껐지만 앱을 다시 켜면 되살아날 수 있어요. {error}" : null;
         }
     }
 
@@ -267,8 +268,8 @@ public sealed class RemoteDevices
 
     public sealed record Device(string Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset LastLoginAt, DeviceKey Key);
 
-    /// <summary>알림을 켠 브라우저 하나. Address = 신호를 보낼 곳(브라우저 회사의 푸시 서버). Ends = 답이 끝난 것도 받는다. Hash = 알림 제목을 읽을 쿠키의 해시. Since = 켠 때.</summary>
-    public sealed record PushTarget(string DeviceId, string Address, bool Ends, string Hash, DateTimeOffset Since);
+    /// <summary>알림을 켠 브라우저 하나. Address = 신호를 보낼 곳(브라우저 회사의 푸시 서버). Ends = 답이 끝난 것도 받는다. Hash = 알림 제목을 읽을 쿠키의 해시. Since = 켠 때. Name = 켠 기기의 이름 (모르면 null).</summary>
+    public sealed record PushTarget(string DeviceId, string Address, bool Ends, string Hash, DateTimeOffset Since, string? Name = null);
 
     /// <summary>기기의 패스키 (공개 열쇠). BackedUp = 구글 계정 같은 곳에 저장돼 같은 계정의 다른 기기도 쓸 수 있다.</summary>
     public sealed record DeviceKey(byte[] CredentialId, byte[] PublicKey, uint SignCount, bool BackupEligible, bool BackedUp)

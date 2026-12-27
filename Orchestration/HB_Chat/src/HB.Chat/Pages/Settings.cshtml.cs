@@ -256,6 +256,7 @@ public sealed partial class SettingsModel(
         "remote-code" => "번호를 만들었어요.",
         "remote-renamed" => "기기 이름을 바꿨어요.",
         "remote-removed" => "기기를 끊었어요. 그 기기에 열려 있던 화면도 바로 막혀요.",
+        "remote-push-off" => "알림을 껐어요. 다시 받으려면 그 기기의 방 목록 아래에서 켜세요.",
         "cli-checked" => "CLI 버전을 확인했어요.",
         "agy-on" => "agy를 켰어요 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙어요. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
         "agy-off" => "agy를 껐어요 — 다음 실행부터 도구 · 안내가 빠져요.",

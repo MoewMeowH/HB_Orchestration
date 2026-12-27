@@ -28,6 +28,7 @@
 .trash-list li, .set-rows > li, .set-rows > li > form:only-child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .trash-list li, .set-rows > li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
 .set-rows > li > form:only-child { flex: 1; min-width: 0; }
+.push-to { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 10px; }
 .trash-list a { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 .set-tabs { display: flex; gap: 4px; margin-bottom: 12px; padding: 4px 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; position: sticky; top: -18px; z-index: 1; background: var(--bg-canvas); }

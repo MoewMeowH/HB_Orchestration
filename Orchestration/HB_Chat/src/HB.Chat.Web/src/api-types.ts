@@ -781,6 +781,7 @@ export interface RemoteDeviceJson {
   createdAt: string;
   lastLoginAt: string;
   backedUp: boolean;
+  pushes: RemotePushJson[];
 }
 
 export interface RemoteJson {
@@ -791,6 +792,13 @@ export interface RemoteJson {
   codeUntil?: string | null;
   maxName: number;
   devices: RemoteDeviceJson[];
+}
+
+export interface RemotePushJson {
+  id: string;
+  name: string;
+  since: string;
+  ends: boolean;
 }
 
 export interface RepoAddedJson {

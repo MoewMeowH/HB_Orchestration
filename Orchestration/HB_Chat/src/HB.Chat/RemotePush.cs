@@ -156,7 +156,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
             if (code is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
                 why = "이 브라우저의 알림 신청이 끝났어요";
-                devices.EndPush(push); // 폰에서 알림을 껐거나 브라우저를 지웠다
+                devices.EndPush(push.Hash); // 폰에서 알림을 껐거나 브라우저를 지웠다
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -242,7 +242,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         group.MapPost("/on", (Asked body, HttpContext ctx) =>
         {
             if (!IsPushServer(body.Address)) return Refuse("이 브라우저의 알림 서버는 쓸 수 없어요. Chrome · Edge · Firefox로 열어 주세요.");
-            if (devices.SetPush(ctx.Request.Cookies[RemoteLogin.Cookie], body.Address!, body.Ends, ctx.Request.Cookies[Cookie], out var cookie) is { } error) return Refuse(error);
+            if (devices.SetPush(ctx.Request.Cookies[RemoteLogin.Cookie], body.Address!, body.Ends, ctx.Request.Cookies[Cookie], out var cookie, body.Name) is { } error) return Refuse(error);
             if (cookie is not null) ctx.Response.Cookies.Append(Cookie, cookie, new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = CookieLife });
             return Results.NoContent();
         });
@@ -252,13 +252,13 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
             if (Mine(ctx) is not { } mine) return Refuse("알림이 꺼져 있어요.");
             push.Keep(mine, new(null, "알림을 켰어요", devices.Clock(), devices.Clock() + TimeSpan.FromMinutes(5), null));
             if (await push.SignalAsync(mine, ctx.RequestAborted) is not { } why) return Results.NoContent();
-            devices.EndPush(mine);
+            devices.EndPush(mine.Hash);
             return Refuse("알림을 켜지 못했어요. " + why);
         });
         group.MapPost("/off", (HttpContext ctx) =>
         {
             ctx.Response.Cookies.Delete(Cookie, new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/" });
-            return Mine(ctx) is { } mine && devices.EndPush(mine) is { } error ? Refuse(error) : Results.NoContent();
+            return Mine(ctx) is { } mine && devices.EndPush(mine.Hash) is { } error ? Refuse(error) : Results.NoContent();
         });
     }
 
@@ -279,5 +279,5 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
 
     internal sealed record Notice(string Title, string Tag, string Url);
 
-    private sealed record Asked(string? Address, bool Ends);
+    private sealed record Asked(string? Address, bool Ends, string? Name);
 }

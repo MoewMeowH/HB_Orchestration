@@ -277,6 +277,18 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         phone.AssertNoErrors();
         await phone.PushAsync(Origin); // 끈 뒤 늦게 온 신호 — PC가 제목을 주지 않는다
         await NoticeAsync(phone, "이 기기의 알림이 꺼졌어요");
+
+        // PC의 기기 목록에서 끄기 — 로그인은 그대로
+        await phone.EvalAsync($"document.querySelector('{Button}').click()");
+        await phone.WaitForAsync($"document.querySelector('{Label}')?.textContent === '알림 켬'", "다시 켜짐");
+        await using var pc = await screen.Browser.OpenAsync(screen.Remote.App.NewUrl("/Settings#phone"), 1100, 800, "#phone .push-to .btn");
+        Assert.StartsWith("알림 켬 · Windows · ", await pc.EvalAsync<string>("document.querySelector('#phone .push-to .note').textContent"));
+        await pc.EvalAsync("document.querySelector('#phone .push-to .btn').click()");
+        await pc.WaitForAsync("document.querySelector('#phone [data-device]') && !document.querySelector('#phone .push-to')", "알림 줄만 빠짐");
+        Assert.Empty(Devices.Pushes());
+        pc.AssertNoErrors();
+        await phone.EvalAsync("location.reload()");
+        await phone.WaitForAsync($"document.readyState === 'complete' && document.querySelector('{Button}')?.textContent === '알림 켜기'", "들어와 있고 알림은 꺼짐");
     }
 
     /// <summary>이 제목의 알림이 떠 있을 때까지.</summary>

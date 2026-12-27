@@ -346,13 +346,21 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         var id = remote.Devices.All()[^1].Id;
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteCode")).Code);
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRename", ("id", id), ("name", "내 폰"))).Code);
+        App.Services.GetRequiredService<RemotePush>().Send = (_, _) => Task.FromResult(HttpStatusCode.Created);
+        foreach (var name in new[] { "SM-F966N", null })
+            Assert.Null(remote.Devices.SetPush(cookie.Split('=')[1], "https://fcm.googleapis.com/fcm/send/" + name, false, null, out _, name));
         var shown = (await http.GetAsync<JsonNode>("/Settings?handler=RemoteJson"))!;
         Assert.Equal("https://" + RemoteApp.Host, (string?)shown["address"]);
         Assert.Equal(remote.Devices.Code!.Digits, (string?)shown["code"]);
         Assert.Equal(("내 폰", true), ((string?)shown["devices"]!.AsArray()[^1]!["name"], (bool)shown["devices"]!.AsArray()[^1]!["backedUp"]!));
+        var pushes = shown["devices"]!.AsArray()[^1]!["pushes"]!.AsArray();
+        Assert.Equal(["SM-F966N", "이름 없는 기기"], pushes.Select(p => (string?)p!["name"]));
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemotePushOff", ("id", (string)pushes[0]!["id"]!))).Code);
+        Assert.Null(Assert.Single(remote.Devices.Pushes()).Name);
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms", cookie: cookie)).Code); // 로그인은 그대로
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRemove", ("id", id))).Code);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
-        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove" })
+        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff" })
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
                 Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone("/Settings?handler=" + handler, method));
         using var pc = await http.Http.GetAsync("/remote/state");
@@ -536,7 +544,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         RemoteDevicesTests.Add(devices, 1);
         var id = Assert.Single(devices.All()).Id;
         using var http = new AppClient(app);
-        foreach (var handler in new[] { "RemoteCode", "RemoteRename", "RemoteRemove" })
+        foreach (var handler in new[] { "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff" })
         {
             var (code, text) = await http.PostAsync("/Settings?handler=" + handler, ("id", id), ("name", "바꾼 이름"));
             Assert.True(code == HttpStatusCode.BadRequest && text.Contains("폰 입구를 연 앱"), $"{handler}: {code} {text}");

@@ -122,7 +122,7 @@ const why = (e: unknown) =>
       : e instanceof Error ? e.message : String(e);
 
 /** PC의 기기 목록에 보일 이름 (폰 모델, 모르면 운영체제). PC에서 바꿀 수 있다. */
-async function deviceName(): Promise<string> {
+export async function deviceName(): Promise<string> {
   const { userAgentData: agent } = navigator as { userAgentData?: { platform: string; getHighEntropyValues(hints: string[]): Promise<{ model?: string }> } };
   return agent ? (await agent.getHighEntropyValues(["model"])).model || agent.platform : "";
 }

@@ -383,6 +383,38 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(RemoteGate.NeedsLogin, again.SetPush(phone, Google + "phone", true, null, out _));
     }
 
+    /// <summary>PC의 기기 목록에서 끄기 — 열쇠를 같이 쓰는 다른 브라우저의 알림과 로그인은 그대로다.</summary>
+    [Fact]
+    public void Browser_IsNamed_AndTurnedOffAlone()
+    {
+        var devices = Open();
+        var phone = RemoteDevicesTests.Add(devices, 1);
+        Assert.Null(devices.LogIn(RemoteDevicesTests.Key(1), out var pc));
+        Assert.Null(devices.SetPush(phone, Google + "phone", true, null, out var a, " SM-F966N\n"));
+        Assert.Null(devices.SetPush(pc, Google + "pc", true, null, out var b, "Windows"));
+        Assert.Null(devices.SetPush(pc, Google + "pc", false, b, out _, "Windows")); // 받을 것만 바꿈
+        Assert.Equal(["SM-F966N", "Windows"], Open().Pushes().Select(p => p.Name));
+
+        Assert.Null(devices.EndPush(devices.ByPush(b)!.Hash));
+        Assert.Equal((null, "SM-F966N"), (devices.ByPush(b)?.Name, devices.ByPush(a)?.Name));
+        Assert.NotNull(devices.Find(pc));
+        Assert.Equal("SM-F966N", Assert.Single(Open().Pushes()).Name);
+    }
+
+    /// <summary>이름을 적기 전의 파일 — 읽지 못하면 아무 기기도 들어오지 못한다.</summary>
+    [Fact]
+    public void Saved_WithoutName_StillOpens()
+    {
+        var cookie = TurnOn(Open(), 1);
+        var file = Path.Combine(_dir, "remote-devices.json");
+        var saved = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.True(saved["pushes"]![0]!.AsObject().Remove("name"));
+        File.WriteAllText(file, saved.ToJsonString());
+        var again = Open();
+        Assert.Null(again.LoadError);
+        Assert.NotNull(again.ByPush(cookie));
+    }
+
     [Theory]
     [InlineData("https://fcm.googleapis.com/fcm/send/abc", true)]
     [InlineData("https://updates.push.services.mozilla.com/wpush/v2/abc", true)]
