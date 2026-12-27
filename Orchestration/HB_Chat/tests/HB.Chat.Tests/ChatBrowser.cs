@@ -181,6 +181,10 @@ public sealed class ChatPage : IAsyncDisposable
     /// <summary>진짜 Tab 누름 — 초점이 다음 자리로 옮겨 간다.</summary>
     public Task PressTabAsync() => PressAsync("Tab", 9);
 
+    /// <summary>진짜 마우스 — 끌어 놓기(drag)와 pointer capture는 스크립트가 만든 이벤트로는 돌지 않는다. type은 mousePressed · mouseMoved · mouseReleased.</summary>
+    public Task MouseAsync(string type, double x, double y) =>
+        _cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = "left", ["buttons"] = type == "mouseReleased" ? 0 : 1, ["clickCount"] = 1 });
+
     private async Task PressAsync(string key, int code)
     {
         foreach (var type in new[] { "keyDown", "keyUp" })

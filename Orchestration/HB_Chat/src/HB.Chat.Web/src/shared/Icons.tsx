@@ -22,6 +22,7 @@ const paths = {
   term: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h4",
   browser: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 0 0 18M12 3a13 13 0 0 1 0 18",
   mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
+  split: "M4 5h16v14H4zM4 12h16",
   pin: "M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6",
   search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM16 16l4.5 4.5",
   send: "M12 19V5M6 11l6-6 6 6",
