@@ -1,7 +1,7 @@
 namespace HB.Chat;
 
 /// <summary>앱이 CLI로 보내지 않고 직접 처리하는 기본 명령의 종류.</summary>
-public enum SlashKind { NewSession, Model, Effort }
+public enum SlashKind { NewSession, Model, Effort, SideAsk }
 
 /// <summary>가로챈 명령 하나: 종류 · 쓴 이름(/clear 등) · 인자(없으면 null).</summary>
 public sealed record SlashCommand(SlashKind Kind, string Name, string? Arg);
@@ -9,7 +9,7 @@ public sealed record SlashCommand(SlashKind Kind, string Name, string? Arg);
 /// <summary>
 /// 채팅창 기본 명령 중 앱이 처리하는 것 (2.1.316 stream-json 실측):
 /// /clear · /reset · /new는 CLI가 새 세션 id로 넘어가 방 세션과 어긋나 멈추고, /model · /effort는 "이 세션에서만" 바뀌어 방 설정과 어긋난다.
-/// 그래서 앞의 셋은 같은 설정의 새 방으로, 뒤의 둘은 방 설정 바꾸기로 처리한다. /compact처럼 같은 세션에 머무는 명령은 그대로 CLI로 간다.
+/// 그래서 앞의 셋은 같은 설정의 새 방으로, 뒤의 둘은 방 설정 바꾸기로 처리한다. /btw는 옆 질문으로 (<see cref="SideAsks"/> — 터미널 화면에만 있는 명령이다). /compact처럼 같은 세션에 머무는 명령은 그대로 CLI로 간다.
 /// </summary>
 public static class SlashCommands
 {
@@ -33,6 +33,7 @@ public static class SlashCommands
         {
             "model" => new SlashCommand(SlashKind.Model, name, arg),
             "effort" => new SlashCommand(SlashKind.Effort, name, arg),
+            "btw" => new SlashCommand(SlashKind.SideAsk, name, arg),
             _ => null,
         };
     }

@@ -518,6 +518,7 @@ export interface LiveEvent {
   browser?: BrowserView | null;
   trust?: boolean | null;
   shell?: ShellView | null;
+  sideAsk?: SideAskView | null;
   call?: string | null;
   phase?: string | null;
   agents?: string[] | null;
@@ -974,6 +975,21 @@ export interface ShownView {
   at: string;
   note?: string | null;
   files: ShownFileView[];
+}
+
+export interface SideAskTurn {
+  question: string;
+  answer: string;
+  note?: string | null;
+  pages: string[];
+}
+
+export interface SideAskView {
+  id: string;
+  turns: SideAskTurn[];
+  busy: boolean;
+  open: boolean;
+  doing?: string | null;
 }
 
 export interface SideJson {

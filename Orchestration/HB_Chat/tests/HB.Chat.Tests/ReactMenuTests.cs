@@ -273,7 +273,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.file-ref')", "파일 표시");
         const string answer = ".history .msg.conductor .body > p";
 
-        Assert.Equal("원문 복사|답장|-|되돌리기", await MenuAsync(page, answer));
+        Assert.Equal("원문 복사|답장|옆에서 묻기|-|되돌리기", await MenuAsync(page, answer));
         await PickAsync(page, "원문 복사");
         await page.WaitForAsync("copied.at(-1)?.includes('`src/menu.cs:12`')", "원문");
         await MenuAsync(page, answer);
@@ -286,10 +286,19 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
 
         // 고른 글 — 그 말풍선 위에서만 항목이 생기고, 누르면 고른 것이 그대로 복사된다
         await page.EvalAsync($"(() => {{ const t = document.querySelector('{answer}').firstChild; getSelection().setBaseAndExtent(t, 0, t, 4); }})()");
-        Assert.Equal("고른 글 복사|원문 복사|답장|-|되돌리기", await MenuAsync(page, answer));
+        Assert.Equal("고른 글 복사|원문 복사|답장|옆에서 묻기|-|되돌리기", await MenuAsync(page, answer));
         await ShotAsync(page, "menu-picked");
         await PickAsync(page, "고른 글 복사");
         await page.WaitForAsync("copied.at(-1) === '고를 글'", "고른 글");
+        // 옆에서 묻기 — 고른 글만, 없으면 그 말 전체를 인용해 옆 질문 칸을 연다
+        const string quoted = "document.querySelector('.side-ask .tag')?.textContent", field = "document.activeElement === document.querySelector('.side-ask textarea')";
+        await MenuAsync(page, answer);
+        await PickAsync(page, "옆에서 묻기");
+        await page.WaitForAsync($"{quoted} === '지휘자: 고를 글' && {field}", "고른 글로 묻기");
+        await page.EvalAsync("getSelection().removeAllRanges()");
+        await MenuAsync(page, answer);
+        await PickAsync(page, "옆에서 묻기");
+        await page.WaitForAsync($"{quoted}?.endsWith('끝 줄') && {field}", "말 전체로 묻기");
 
         // 파일 이름
         await page.EvalAsync("getSelection().removeAllRanges()");
@@ -331,7 +340,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         for (var i = 0; Hub.IsBusy(room.Id) && i < 1200; i++) await Task.Delay(50);
         await using var page = await OpenAsync("/Room/" + room.Id);
         await page.WaitForAsync("document.querySelector('.msg .undo')", "단추");
-        Assert.Equal("원문 복사|답장|-|되돌리기", await MenuAsync(page, ".history .msg.conductor .body > p"));
+        Assert.Equal("원문 복사|답장|옆에서 묻기|-|되돌리기", await MenuAsync(page, ".history .msg.conductor .body > p"));
         await PickAsync(page, "되돌리기");
         await page.WaitForAsync("document.querySelector('dialog.undo-box[open]')", "먼저 묻는 창");
         await page.PressEscapeAsync();
@@ -362,7 +371,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
         // 다른 곳을 우클릭하면 그 메뉴로 바뀐다 (둘이 되지 않는다)
         var last = await page.EvalAsync("(() => { const r = [...document.querySelectorAll('.history .msg.conductor .body > p')].at(-1).getBoundingClientRect(); return [r.right - 4, r.top + r.height / 2]; })()");
         await RightAsync(page, (double)last![0]!, (double)last[1]!);
-        await page.WaitForAsync($"document.querySelectorAll('.ctx-menu').length === 1 && {Menu}?.textContent === '원문 복사답장'", "하나만");
+        await page.WaitForAsync($"document.querySelectorAll('.ctx-menu').length === 1 && {Menu}?.textContent === '원문 복사답장옆에서 묻기'", "하나만");
         await page.EvalAsync("document.querySelector('.feed').scrollTop = 1e9");
         await page.WaitForAsync(Menu, "저절로 구른 것으로는 닫히지 않음");
         Hub.Send(room.Id, "say 5");

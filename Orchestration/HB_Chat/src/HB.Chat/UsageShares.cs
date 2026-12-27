@@ -47,6 +47,21 @@ public sealed class UsageShares(Func<string> claudeProjects, Func<string> codexH
                 .Select(g => new SessionUse(g.Key, g.Sum(s => s.Value), g.Where(s => s.Key.Sub).Sum(s => s.Value))).OrderByDescending(u => u.Total)];
     }
 
+    /// <summary>세션 기록을 남기지 않는 답(옆 질문)이 쓴 것을 그 세션에 더한다. 메모리에만 있어 앱을 다시 켜면 빠진다.</summary>
+    public void Add(string session, double use, DateTimeOffset now)
+    {
+        lock (_slots) Add((false, session, false, now.ToUnixTimeSeconds() / SlotSeconds), use);
+    }
+
+    /// <summary>Claude usage 하나의 가중 합: 입력 + 1.25×5분 캐시 · 2×1시간 캐시 만들기 + 0.1×캐시 읽기 + 5×출력.</summary>
+    internal static double Weigh(JsonElement use)
+    {
+        var cached = Object(use, "cache_creation") is { } made
+            ? 1.25 * Number(made, "ephemeral_5m_input_tokens") + 2 * Number(made, "ephemeral_1h_input_tokens")
+            : 1.25 * Number(use, "cache_creation_input_tokens");
+        return Number(use, "input_tokens") + cached + 0.1 * Number(use, "cache_read_input_tokens") + 5 * Number(use, "output_tokens");
+    }
+
     private void Count(DateTimeOffset now)
     {
         var oldest = now.AddDays(-KeepDays).ToUnixTimeSeconds() / SlotSeconds;
@@ -126,10 +141,7 @@ public sealed class UsageShares(Func<string> claudeProjects, Func<string> codexH
             if (Text(doc.RootElement, "type") != "assistant" || Object(doc.RootElement, "message") is not { } message || Object(message, "usage") is not { } use) return;
             var slot = Slot(doc.RootElement);
             if (slot < oldest || (Text(message, "id") is { } id && !_answers.TryAdd(id, slot))) return;
-            var cached = Object(use, "cache_creation") is { } made
-                ? 1.25 * Number(made, "ephemeral_5m_input_tokens") + 2 * Number(made, "ephemeral_1h_input_tokens")
-                : 1.25 * Number(use, "cache_creation_input_tokens");
-            Add((false, session, sub, slot), Number(use, "input_tokens") + cached + 0.1 * Number(use, "cache_read_input_tokens") + 5 * Number(use, "output_tokens"));
+            Add((false, session, sub, slot), Weigh(use));
         }
     }
 

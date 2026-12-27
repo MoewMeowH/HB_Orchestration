@@ -22,6 +22,8 @@ export interface ComposerHandle {
 
 interface Props {
   ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
+  /** 옆 질문을 한다. 물음이 비면 칸만 연다. */
+  onSideAsk: (question: string) => Promise<void>;
   askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void; onAttached: () => void;
 }
 
@@ -34,7 +36,7 @@ function postInOrder(room: string, handler: string, fields: Fields) {
   return sent;
 }
 
-export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached }: Props) {
+export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached, onSideAsk }: Props) {
   const { draft, uploading } = useBox(room);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -90,7 +92,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     const bang = bare && !d.request ? /^!\s*(\S[\s\S]*)$/.exec(text)?.[1] : undefined;
     if (bang && /[\r\n]/.test(bang)) { setError("'!' 명령은 한 줄만 돼요."); return; }
     // 앱이 처리하는 기본 명령 — CLI는 새 세션으로 넘어가거나 이 세션에서만 바꾼다
-    const slash = d.request || bang ? null : /^\/(clear|reset|new|model|effort)(?=\s|$)([\s\S]*)$/.exec(text);
+    const slash = d.request || bang ? null : /^\/(clear|reset|new|model|effort|btw)(?=\s|$)([\s\S]*)$/.exec(text);
     if (slash && !bare) { setError(`/${slash[1]}에는 인용 · 첨부를 붙일 수 없어요. 빼고 다시 보내세요.`); return; }
 
     // 응답을 기다리는 사이 이어 쓴 글이 앞 글에 붙거나 같은 말이 두 번 가지 않게 먼저 비우고, 실패하면 되돌린다
@@ -100,6 +102,9 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
       else if (slash && /^(clear|reset|new)$/.test(slash[1]!)) {
         const { id } = (await (await postInOrder(room, "NewSession", {})).json()) as { id: string };
         if (alive.current) onPick(id); // 그 사이 다른 방으로 옮겼으면 그 이동을 덮지 않는다
+        return;
+      } else if (slash && slash[1] === "btw") {
+        await onSideAsk(slash[2]!.trim());
         return;
       } else if (slash) {
         await postInOrder(room, "SlashSetting", { name: slash[1]!, value: slash[2]!.trim() });
@@ -163,9 +168,10 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
           {(canAttach || chat?.canModeRequest) && (
-            <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청" up>
+            <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청 · 옆 질문" up>
               {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 돼요 (하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB, ${chat.maxAttachments}개까지)`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
               {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
+              <button type="button" title="이 대화를 아는 채로 잠깐 물어요. 본 대화에는 남지 않아요 (/btw 물음)" onClick={() => void onSideAsk("")}>옆 질문</button>
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />

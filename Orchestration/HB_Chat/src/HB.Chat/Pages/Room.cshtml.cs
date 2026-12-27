@@ -152,7 +152,9 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         var user = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
         var workspace = RoomPaths.WorkDir(options.Value, room);
-        return new JsonResult(new { commands = CommandCatalog.Build(hub.Commands(id), workspace, user), snippets = snippets.All() }); // 지시 상용구는 입력칸 ; 목록
+        IEnumerable<CommandInfo> commands = CommandCatalog.Build(hub.Commands(id), workspace, user);
+        if (!room.IsCodexConductor) commands = commands.Where(c => c.Name != SideAsks.Command.Name).Append(SideAsks.Command);
+        return new JsonResult(new { commands, snippets = snippets.All() }); // 지시 상용구는 입력칸 ; 목록
     }
 
     /// <summary>명령 방: 작업 폴더 · 사용자 설정이 이미 미리 허용한 명령 (카드 없이 실행됨).</summary>
@@ -374,6 +376,7 @@ public sealed partial class RoomModel(
         terminals.StopRoom(id, "방 삭제"); // 그 방 터미널도 끝낸다
         hub.StopShell(id); // 도는 '!' 명령도 (결과는 휴지통 방이라 지휘자에게 가지 않는다)
         browser.Close(id, "방 삭제");
+        hub.CloseSideAsk(id);
         probe.Forget(id); // 연결 탭 확인 결과
         return Change(id, r => r with { DeletedAt = DateTimeOffset.Now, Cut = r.Cut is { } cut ? cut with { ReserveAt = null } : null }, "휴지통에 넣지 못했어요");
     }
@@ -444,6 +447,7 @@ public sealed partial class RoomModel(
                 () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
             if (fresh is null) return BadRequest($"새 방을 만들지 못했어요: {refused}");
             hub.MoveRelation(id, fresh.Id);
+            hub.CloseSideAsk(id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });
         }

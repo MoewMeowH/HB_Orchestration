@@ -65,6 +65,7 @@ public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, 
         browser.Close(room.Id, "방 삭제");
         edits.Forget(room.Id);
         hub.ForgetCommands(room.Id);
+        hub.CloseSideAsk(room.Id);
         foreach (var session in room.Sessions) transcripts.Forget(session);
     }
 
