@@ -1,4 +1,4 @@
-import type { BgTaskView, CutJson, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson } from "../api-types";
+import type { BgTaskView, CutJson, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson, UnityJson } from "../api-types";
 import { errorText, roomJson, roomUrl, getJson } from "../shared/api";
 import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem } from "./live";
 
@@ -33,10 +33,11 @@ export interface ChatState {
   /** 방금 되돌린 답 — 새 말을 보내기 전까지 되살릴 수 있다. */
   undone: UndoneJson | null;
   cut: CutJson | null;
+  unity: UnityJson | null;
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null, unity: null,
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -135,7 +136,8 @@ export class ChatStore {
       case "snapshot": return this.reattach(ev);
       case "start": return this.start(ev);
       case "end": return this.end(ev);
-      case "cut": // 끊긴 답 줄은 기록과 함께 받는다
+      case "cut": // 끊긴 답 줄 · Unity 컴파일 확인 줄은 기록과 함께 받는다
+      case "unity":
       case Resync: if (!s.busy) await this.sync(); return;
       case Reload:
         if (s.busy && s.loaded) this.stale = true; // 지금 받으면 진행 칸의 글이 기록으로도 온다 — 턴 끝에
@@ -407,7 +409,7 @@ export class ChatStore {
   }
 }
 
-const undoOf = (page: MessagesJson) => ({ undoLine: page.undoLine ?? null, undone: page.undone ?? null, cut: page.cut ?? null });
+const undoOf = (page: MessagesJson) => ({ undoLine: page.undoLine ?? null, undone: page.undone ?? null, cut: page.cut ?? null, unity: page.unity ?? null });
 
 const after = (items: MessageJson[], line: number) => items.filter((m) => (m.line ?? -1) > line);
 

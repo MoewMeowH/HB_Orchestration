@@ -126,11 +126,15 @@ function Unity({ data, setData, reload }: PartProps) {
     const unity = data.unity.map((x) => (x.name === u.name ? { ...x, measure: on } : x));
     void saveShown(save, setData, { unity: data.unity }, { unity }, "MeasureUnity", { name: u.name, on: String(on) });
   };
+  const check = (on: boolean) => void saveShown(save, setData, { unityCheck: data.unityCheck }, { unityCheck: on }, "UnityCheck", { on: String(on) });
   return (
     <Section title="Unity 프로젝트" save={save}>
       <p className="muted note">명령 · 앱 단계 방의 곁칸 → 연결에서 골라요. {unityRule} Unity CLI: <span className="mono wrap">{data.unityCli ?? "찾지 못함 — 연결 탭의 경로에서 고를 수 있어요"}</span></p>
       {data.unityError && <Warn>unity-projects.json을 읽지 못해 더하기 · 지우기를 막았어요 (덮어쓰지 않음): {data.unityError}</Warn>}
       {data.unityWarnings.map((w) => <Warn key={w}>쓰지 않는 앱 항목 — {w}</Warn>)}
+      <label className="toggle"><input type="checkbox" role="switch" className="switch" checked={data.unityCheck} disabled={!!data.unityCheckError} onChange={(e) => check(e.target.checked)} /> 코드를 고친 답 뒤에 컴파일 확인</label>
+      {data.unityCheckError && <Warn>unity-check.json을 읽지 못해 확인하지 않아요 (덮어쓰지 않음): {data.unityCheckError}</Warn>}
+      <More>연결한 프로젝트의 .cs를 고친 답이 끝나면, 열려 있는 에디터에서 다시 컴파일해 오류를 대화 끝에 보여요. 에디터가 꺼져 있거나 플레이 중이면 하지 않아요. 명령으로만 고친 답은 알 수 없어 확인하지 않아요.</More>
       {data.unity.length === 0 && <p className="muted note">아직 없어요.</p>}
       <ul className="set-rows">
         {data.unity.map((u) => (
