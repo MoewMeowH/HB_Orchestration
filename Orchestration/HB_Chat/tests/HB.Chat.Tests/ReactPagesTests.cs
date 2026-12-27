@@ -25,6 +25,16 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         return await _client.SendAsync(req);
     }
 
+    /// <summary>휴지통에 넣으면 예약이 없어진다 — 30일 뒤에라도 저절로 이어지지 않게. 되살리면 줄은 남아 있다.</summary>
+    [Fact]
+    public async Task Trash_CancelsTheReservation()
+    {
+        var room = app.Store.Create("ws", PermissionLevel.Read, "opus", "예약한 방",
+            shape: r => r with { Cut = new RoomCut("cut", CutReason.Limit, DateTimeOffset.Now) { ReserveAt = DateTimeOffset.Now.AddHours(1) } });
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{room.Id}?handler=Trash")).StatusCode);
+        Assert.Equal(("cut", null), (app.Store.Get(room.Id)!.Cut!.Id, app.Store.Get(room.Id)!.Cut!.ReserveAt));
+    }
+
     [Fact]
     public async Task Post_GivesResultOrWhy()
     {

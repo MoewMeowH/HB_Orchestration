@@ -235,7 +235,7 @@ public sealed partial class RoomHub
                 return r with
                 {
                     SessionId = session, KnownSize = cut.HasTalk ? transcripts.Size(session) : null, ReadUpTo = Math.Min(r.ReadUpTo ?? cut.Kept, cut.Kept),
-                    Status = null, LastError = null, ContextTokens = null, RulesHash = null, RunStartedAt = null,
+                    Status = null, LastError = null, ContextTokens = null, RulesHash = null, RunStartedAt = null, Cut = null,
                     Hidden = [.. r.Hidden ?? [], span], PastSessions = [.. r.PastSessions ?? [], r.SessionId],
                     Undone =
                     [
@@ -244,6 +244,7 @@ public sealed partial class RoomHub
                         {
                             Restored = result?.Back, Skipped = result is { } n ? n.Skipped.Count + n.Stuck.Count : null, ReadUpTo = r.ReadUpTo, Status = r.Status,
                             LastError = r.LastError, ContextTokens = r.ContextTokens, RulesHash = r.RulesHash, RunStartedAt = r.RunStartedAt,
+                            Cut = r.Cut is { } broken ? broken with { ReserveAt = null } : null,
                         },
                     ],
                 };
@@ -353,7 +354,7 @@ public sealed partial class RoomHub
         store.Update(roomId, r => r with
         {
             SessionId = last.SessionId, KnownSize = last.KnownSize, ReadUpTo = last.ReadUpTo, Status = last.Status, LastError = last.LastError,
-            ContextTokens = last.ContextTokens, RulesHash = last.RulesHash, RunStartedAt = last.RunStartedAt,
+            ContextTokens = last.ContextTokens, RulesHash = last.RulesHash, RunStartedAt = last.RunStartedAt, Cut = last.Cut,
             Undone = r.Undone is { Count: > 1 } more ? [.. more.SkipLast(1)] : null,
             Hidden = r.Hidden?.Where(h => h != last.Span).ToList() is { Count: > 0 } spans ? spans : null,
             PastSessions = r.PastSessions?.Where(s => s != last.SessionId).ToList() is { Count: > 0 } past ? past : null,

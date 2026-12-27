@@ -268,6 +268,14 @@ export interface ConnectionsJson {
   unityProjects: OptionJson[];
 }
 
+export interface CutJson {
+  id: string;
+  text: string;
+  resetsAt?: string | null;
+  reserveAt?: string | null;
+  note?: string | null;
+}
+
 export interface DataJson {
   files: number;
   sessions: number;
@@ -563,6 +571,7 @@ export interface MessagesJson {
   session: string;
   undoLine?: number | null;
   undone?: UndoneJson | null;
+  cut?: CutJson | null;
 }
 
 export interface ModeAgent {

@@ -100,6 +100,11 @@ public sealed record UsageEvent(long ContextTokens) : StreamEvent
 
     /// <summary>그 메시지의 글 블록 (message.content의 text). 블록마다 assistant 줄이 따로 온다 (2.1.312 실측).</summary>
     public IReadOnlyList<string> Texts { get; init; } = [];
+
+    /// <summary>
+    /// 이 요청을 막은 구독 한도 창 (오류 줄의 api_error_params). rate_limit_event는 한 프로세스에서 처음 걸릴 때만 오지만 이 값은 걸릴 때마다 온다 (2.1.358 실측).
+    /// </summary>
+    public LimitWindow? Limit { get; init; }
 }
 
 /// <summary>도구 호출 하나: 이름 · 화면에 보일 짧은 대상(파일 이름 · 명령 첫 줄 · 검색어 · 모드 — 없으면 null, 3차 b).</summary>
@@ -164,6 +169,9 @@ public sealed record ResultEvent(bool Ok, string? Text, string? Subtype, double?
 {
     public IReadOnlyList<ModelWindow> Models { get; init; } = [];
 
+    /// <summary>구독 한도에 걸려 끝났다 (api_error — 2.1.358 실측, 이때도 subtype은 success다).</summary>
+    public bool LimitReached { get; init; }
+
     /// <summary>
     /// 컨텍스트 창: 마지막 assistant 메시지의 모델과 같은 항목, 없으면 입력이 가장 많은 모델 (/self-review 83b453653b C2 —
     /// 가장 큰 창을 고르면 보조 모델(예 1M)이 섞일 때 막대가 실제보다 여유 있어 보인다). 항목이 없으면 null.
@@ -189,7 +197,10 @@ public sealed record ControlCancelEvent(string RequestId) : StreamEvent;
 /// rate_limit_event: 구독 한도 창별 사용률 (2026-10-29 실측 — <c>rate_limit_info.unifiedWindows.{five_hour|seven_day}.{utilization 0~1, resetsAt 유닉스 초, status}</c>,
 /// 그 밖에 status · isUsingOverage).
 /// </summary>
-public sealed record RateLimitEvent(IReadOnlyList<LimitWindow> Windows, string? Status, bool? UsingOverage) : StreamEvent;
+public sealed record RateLimitEvent(IReadOnlyList<LimitWindow> Windows, string? Status, bool? UsingOverage) : StreamEvent
+{
+    public static bool IsBlocked(LimitWindow window) => window.Status == "rejected";
+}
 
 /// <summary>
 /// control_response: 앱이 보낸 제어 요청(set_model · apply_flag_settings · stop_task …)의 답. Ok는 subtype success.
@@ -274,6 +285,7 @@ public static class StreamParser
                     Denials: e.TryGetProperty("permission_denials", out var d) && d.ValueKind == JsonValueKind.Array ? d.GetArrayLength() : 0)
                 {
                     Models = ModelWindows(e),
+                    LimitReached = Str(e, "api_error") == "usage_limit_reached",
                 },
                 _ => new OtherEvent(subtype is null ? type : $"{type}/{subtype}"),
             };
@@ -370,9 +382,15 @@ public static class StreamParser
         var said = Narrations(message);
         var texts = Texts(message);
         return total > 0 || tools.Count > 0 || said.Count > 0 || texts.Count > 0
-            ? new UsageEvent(total) { Model = Str(message, "model"), Tools = tools, Narrations = said, Texts = texts }
+            ? new UsageEvent(total) { Model = Str(message, "model"), Tools = tools, Narrations = said, Texts = texts, Limit = LimitOf(e) }
             : new OtherEvent("assistant");
     }
+
+    private static LimitWindow? LimitOf(JsonElement e) =>
+        e.TryGetProperty("api_error_params", out var p) && p.ValueKind == JsonValueKind.Object
+        && p.TryGetProperty("rate_limit_info", out var info) && info.ValueKind == JsonValueKind.Object && Str(info, "rateLimitType") is { Length: > 0 } kind
+            ? new LimitWindow(Cap(kind, 40)!, null, UnixSeconds(Long(info, "resetsAt")), Cap(Str(info, "status"), 40))
+            : null;
 
     /// <summary>서브에이전트 메시지 안 SubagentHandback tool_use의 input.message (없으면 null).</summary>
     private static string? HandbackOf(JsonElement message)

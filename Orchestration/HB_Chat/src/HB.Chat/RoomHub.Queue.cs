@@ -3,6 +3,7 @@ namespace HB.Chat;
 /// <summary>
 /// 기다리는 말 남기기: 큐가 바뀔 때마다 파일에 적고, 앱을 다시 켜면 "보내지 못한 말"로 보인다. 저절로 보내지 않는다 — 사용자가 보내기 · 지우기를 고른다.
 /// 하위 방 보고(Reports)는 적지 않는다 — 하위 방에 따로 남아 있어 켤 때 다시 전해진다 (<see cref="DeliverAllReports"/>).
+/// "이어서 하기"도 적지 않는다 — 그 줄이 방에 남아 있어 다시 누를 수 있다 (<see cref="Room.Cut"/>).
 /// </summary>
 public sealed partial class RoomHub
 {
@@ -14,7 +15,7 @@ public sealed partial class RoomHub
     {
         if (live.UnsentLoaded || Queues is null) return true;
         if (Queues.Read(live.Id) is not { } left) return false;
-        live.Unsent.AddRange(left);
+        live.Unsent.AddRange(left.Select(m => m with { Running = false }));
         return live.UnsentLoaded = true;
     }
 
@@ -28,8 +29,8 @@ public sealed partial class RoomHub
         var error = !LoadUnsent(live) ? "앞서 남은 말의 파일을 읽지 못했어요" : Queues.Save(live.Id,
         [
             .. live.Unsent,
-            .. live.Running is { } running ? [running with { Unsure = true }] : Array.Empty<QueuedMessage>(),
-            .. live.Pending.Where(p => p.Reports is null),
+            .. live.Running is { } running ? [running with { Unsure = true, Running = true }] : Array.Empty<QueuedMessage>(),
+            .. live.Pending.Where(p => p.Kept),
         ]);
         if (error is not null)
             Notice(live, (removing ? "기다리는 말 파일을 고치지 못했어요 — 앱을 다시 켜면 이미 보냈거나 지운 말이 다시 보일 수 있어요: "

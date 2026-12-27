@@ -366,7 +366,7 @@ public sealed partial class RoomModel(
         hub.StopShell(id); // 도는 '!' 명령도 (결과는 휴지통 방이라 지휘자에게 가지 않는다)
         browser.Close(id, "방 삭제");
         probe.Forget(id); // 연결 탭 확인 결과
-        return Change(id, r => r with { DeletedAt = DateTimeOffset.Now }, "휴지통에 넣지 못했어요");
+        return Change(id, r => r with { DeletedAt = DateTimeOffset.Now, Cut = r.Cut is { } cut ? cut with { ReserveAt = null } : null }, "휴지통에 넣지 못했어요");
     }
 
     public IActionResult OnPostRestore(string id)

@@ -6,6 +6,7 @@ import { post } from "../shared/api";
 import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
+import { CutLine } from "./Cut";
 import { clearOffered, offerDraft, type Quote } from "./draft";
 import { preparing, withSource } from "./enrich";
 import { MovedContext } from "./DocCard";
@@ -224,6 +225,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         </MovedContext>
         {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}
+        {s.cut && !s.busy && <CutLine key={s.cut.id} room={room} cut={s.cut} />}
         {undoWarning && <div className="banner warn undo-warning" role="alert">{undoWarning} <button type="button" className="btn" onClick={() => setUndoWarning(null)}>닫기</button></div>}
         {trust && <TrustLine room={room} />}
         {s.background.length > 0 && <BackgroundLine room={room} tasks={s.background} />}

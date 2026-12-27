@@ -12,7 +12,7 @@ public sealed class RoomQueues(Func<string> dataFolder)
 
     private sealed record SavedQueue(int Version, List<SavedMessage> Items);
 
-    private sealed record SavedMessage(string Id, string Text, ModePick? Pick, bool FromLead, bool Unsure);
+    private sealed record SavedMessage(string Id, string Text, ModePick? Pick, bool FromLead, bool Unsure, bool Running = false);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -32,14 +32,14 @@ public sealed class RoomQueues(Func<string> dataFolder)
         }
         else if (read.Error is not null) return null;
         return [.. (read.Value?.Items ?? []).Where(m => m is { Id.Length: > 0, Text.Length: > 0 })
-            .Select(m => new QueuedMessage(m.Id, m.Text) { Pick = m.Pick, FromLead = m.FromLead, Unsure = m.Unsure ? true : null })];
+            .Select(m => new QueuedMessage(m.Id, m.Text) { Pick = m.Pick, FromLead = m.FromLead, Unsure = m.Unsure ? true : null, Running = m.Running })];
     }
 
     /// <summary>통째로 바꿔 쓴다. 까닭, 되면 null.</summary>
     internal string? Save(string roomId, IReadOnlyList<QueuedMessage> items)
     {
         if (items.Count > 0)
-            return Open(roomId).TryWrite(new(Version, [.. items.Select(m => new SavedMessage(m.Id, m.Text, m.Pick, m.FromLead, m.Unsure is true))]));
+            return Open(roomId).TryWrite(new(Version, [.. items.Select(m => new SavedMessage(m.Id, m.Text, m.Pick, m.FromLead, m.Unsure is true, m.Running))]));
         try
         {
             if (File.Exists(FilePath(roomId))) File.Delete(FilePath(roomId));

@@ -54,13 +54,13 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Index Get HomeJson", "/Index Get SubPickJson", "/Index Get TrashJson",
         "/Index Post Create", "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Restore",
         "/Room Get Terminal", "/Room Get Modes", "/Room Get Export",
-        "/Room Post Approve", "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
-        "/Room Post EndRest", "/Room Post Fork", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
-        "/Room Post Peers", "/Room Post PlanNext", "/Room Post Redo", "/Room Post Rename", "/Room Post Restore", "/Room Post Settings",
+        "/Room Post Approve", "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post Continue", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
+        "/Room Post DismissCut", "/Room Post EndRest", "/Room Post Fork", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
+        "/Room Post Peers", "/Room Post PlanNext", "/Room Post Redo", "/Room Post Rename", "/Room Post Reserve", "/Room Post Restore", "/Room Post Settings",
         "/Room Post Shell", "/Room Post ShellStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash", "/Room Post TrustOff",
-        "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity",
+        "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post Unreserve",
     ];
     private static readonly string[] BlockedPages = ["/Settings", "/House"];
 
