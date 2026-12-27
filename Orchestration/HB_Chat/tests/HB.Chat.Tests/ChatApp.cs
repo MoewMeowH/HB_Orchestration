@@ -125,6 +125,7 @@ public sealed class ChatApp : IDisposable
             Factory.StartServer();
             BaseAddress = new Uri(Addresses[0]); // 주소가 둘이면(폰 입구) ClientOptions.BaseAddress는 뒤의 것이다
             CheckIsolated();
+            Services.GetRequiredService<RemoteLink>().Exe = () => null; // 이 PC의 진짜 tailscale을 부르지 않게 — 쓰는 시험이 가짜로 바꾼다
         }
         catch
         {

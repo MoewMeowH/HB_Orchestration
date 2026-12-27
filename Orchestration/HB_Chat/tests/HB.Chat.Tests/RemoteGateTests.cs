@@ -39,7 +39,7 @@ public sealed class RemoteApp : IDisposable
         new(("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login));
 
     /// <summary>비어 있는 포트. Windows가 연결마다 나눠 주는 범위(49152~) 밖에서 고른다 — 안이면 앱이 열기 전에 다른 시험의 연결이 가져갈 수 있다.</summary>
-    private static int FreePort()
+    internal static int FreePort()
     {
         while (true)
         {
@@ -360,7 +360,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms", cookie: cookie)).Code); // 로그인은 그대로
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRemove", ("id", id))).Code);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
-        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff" })
+        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff", "RemotePlanJson", "RemoteLink", "RemoteUnlink" })
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
                 Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone("/Settings?handler=" + handler, method));
         using var pc = await http.Http.GetAsync("/remote/state");
@@ -592,6 +592,27 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal("폰", Assert.Single(devices.All()).Name);
         // 입구를 못 열었어도 폰 주소는 지휘자에게 막는다 — 같은 설정으로 먼저 켠 앱이 받고 있을 수 있다
         Assert.True(app.Services.GetRequiredService<AgentBrowser>().IsForbidden(new Uri($"https://{RemoteApp.Host}/")));
+    }
+
+    /// <summary>설정 화면에서 연동해 둔 값으로 입구가 열린다. 손으로 적은 값이 하나라도 있으면 그쪽만 쓴다. 못 읽으면 열지 않고 말한다.</summary>
+    [Fact]
+    public async Task LinkedFile_OpensEntrance_ButHandWrittenWins()
+    {
+        static Action<string> Write(string text) => data => File.WriteAllText(Path.Combine(data, "remote.json"), text);
+        var saved = Write($$"""{"version":1,"link":{"port":{{RemoteApp.FreePort()}},"address":"https://{{RemoteApp.Host}}","login":"{{RemoteApp.Login}}","served":true} }""");
+        using (var app = new ChatApp(saved))
+        {
+            Assert.Equal(2, app.Addresses.Count);
+            using var http = new AppClient(app);
+            var shown = (await http.GetAsync<JsonNode>("/Settings?handler=RemoteJson"))!;
+            Assert.Equal(("https://" + RemoteApp.Host, false, true, false), ((string?)shown["address"], (bool)shown["byHand"]!, (bool)shown["linked"]!, (bool)shown["needsRestart"]!));
+        }
+        using (var app = new ChatApp(saved, ("Chat:Remote:Login", "other@example.com"))) await AssertNoEntrance(app); // 섞지 않는다
+        using (var app = new ChatApp(Write("{")))
+        {
+            Assert.Single(app.Addresses);
+            Assert.Contains("remote.json", app.Services.GetRequiredService<RemoteEntrance>().Closed);
+        }
     }
 
     [Fact]

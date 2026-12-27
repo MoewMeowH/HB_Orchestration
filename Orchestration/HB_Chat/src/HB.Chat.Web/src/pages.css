@@ -100,6 +100,9 @@
     .s-card { scroll-margin-top: 4px; }
   }
 }
+.link-plan { margin: 8px 0; padding: 11px 13px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-canvas); }
+.link-plan dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0 0 8px; font-size: 13px; } .link-plan dt { color: var(--text-secondary); } .link-plan dd { margin: 0; } .link-plan .add-form { margin: 10px 0 0; }
+@container (max-width: 460px) { .link-plan dl { grid-template-columns: minmax(0, 1fr); gap: 1px; } .link-plan dd + dt { margin-top: 6px; } }
 .add-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .add-form .grow, .set-rows textarea.grow { flex: 1 1 260px; } .add-form .full, .add-form > .check { flex: 1 1 100%; }
 .picker { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); }

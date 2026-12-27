@@ -827,6 +827,18 @@ export interface RemoteJson {
   codeUntil?: string | null;
   maxName: number;
   devices: RemoteDeviceJson[];
+  byHand: boolean;
+  linked: boolean;
+  needsRestart: boolean;
+}
+
+export interface RemotePlanJson {
+  why?: string | null;
+  address?: string | null;
+  login?: string | null;
+  port: number;
+  serve: boolean;
+  devices: number;
 }
 
 export interface RemotePushJson {

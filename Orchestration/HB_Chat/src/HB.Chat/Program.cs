@@ -19,8 +19,11 @@ builder.Configuration.Sources.Insert(commandLineIndex < 0 ? builder.Configuratio
 if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.FileConfigurationSource>().FirstOrDefault(s => s.ReloadOnChange) is { } reloading)
     throw new InvalidOperationException($"설정 파일 다시 읽기가 켜져 있어요: {reloading.Path}");
 
-// 폰 전용 입구: 설정(Chat:Remote)이 있을 때만
+// 폰 전용 입구: 설정(Chat:Remote)이나 설정 화면에서 연동한 것이 있을 때만
+var remoteLink = RemoteLink.Load(builder);
+builder.Services.AddSingleton(remoteLink);
 var remote = RemoteGate.Open(builder, out var remoteClosed);
+if (!remoteLink.ByHand && remoteLink.LoadError is { } linkError) remoteClosed = $"remote.json을 읽지 못했어요 (덮어쓰지 않음): {linkError}";
 builder.Services.AddSingleton(new RemoteEntrance(remote?.Address.GetLeftPart(UriPartial.Authority), remoteClosed));
 if (remote is not null) builder.Services.AddSingleton(remote);
 builder.Services.AddRemoteLogin(remote);
