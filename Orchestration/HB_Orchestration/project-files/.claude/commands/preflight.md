@@ -28,7 +28,7 @@ disable-model-invocation: true
 - 시작 전에 사용자에게 알린다: 단계 다섯에서 외부 호출 아홉 번(sol 5 · neon 4), 약 37만 토큰 (2026-10-18 실측, 그때 모델 기준)이고 구독 한도에서 나간다. neon 단계(P1 B · P2 B · P3 B · P5a)는 agy를 켠 HB_Chat 방에서만 돈다 — 그런 방이 아니면 시작하지 말고 알린다.
 - 모든 `run_mode` 호출에 `reason`을 쓴다. `ownReview`가 필수인 단계(P1, P5)는 결과를 보기 전에 ownReview를 작업 로그에 다 쓴 뒤 호출한다.
 - 모델에게 넘기는 원문은 손으로 옮겨 적지 않는다. 산출물을 파일로 저장하고 `context`에 경로로 붙인다. 에이전트 응답은 `save_result`로 저장한다.
-- 각 단계 산출물은 `docs/preflight/<날짜>_<주제>/` 아래에 `request.md`(요청 원문), `attachments/`, `p1_A.md`, `p1_B.md`, `p1_Perf.md`, `p2_A.md`, `p2_B.md`, `p3_A.md`, `p3_B.md`, `p4_report.md`, `final_code/`, `p5_diff/`, `p5a_check.md`, `p5b_perf.md`로 저장한다.
+- 각 단계 산출물은 `docs/preflight/<날짜>_<주제>/` 아래에 `request.md`(요청 원문), `attachments/`, `confirmed.md`(확정 사항), `p1_A.md`, `p1_B.md`, `p1_Perf.md`, `p2_A.md`, `p2_B.md`, `p3_A.md`, `p3_B.md`, `p4_report.md`, `final_code/`, `p5_diff/`, `p5a_check.md`, `p5b_perf.md`로 저장한다.
 - `context`는 폴더를 받지 않는다. 파일마다 `{path, startLine: 1, endLine: <끝 줄>}`로 넘긴다 (끝 줄은 직접 센다).
 - 결과가 마음에 들지 않는다고 다시 돌리지 않는다. 인프라 실패(타임아웃, 응답 없음)만 예외로 하고, 그때는 첫 시도도 `_run1`로 보관한다. 재시도는 단계마다 1회까지다 (서버는 횟수를 막지 않으므로 지휘자가 지킨다).
 - 모델끼리 합의했다는 사실은 증거가 아니다. 판정은 근거로만 한다.

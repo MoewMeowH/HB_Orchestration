@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 인자: $ARGUMENTS
 - 모드는 `review_main`이다. 첫 단어가 `high`면 `second: true`를 함께 넣는다 (sol · neon(agy) 동시 — agy 단계는 HB_Chat에서 agy를 켠 방에서만). `main`이거나 없으면 sol만.
-- sol은 Codex CLI(ChatGPT 구독, gpt-6.1-sol)로, 서버가 만든 저장소 사본에서 직접 찾아 읽는다 — context의 diff 본문만 프롬프트에 붙고 나머지 context는 "중심" 목록이 된다. 구독 한도 소진이면 대체 없이 `[실패] Quota`로 끝난다 — 사용자에게 알린다. 판정은 결과 맨 위 runId에 단다.
+- sol은 Codex CLI(ChatGPT 구독)로, 서버가 만든 저장소 사본에서 직접 찾아 읽는다 — context의 diff 본문만 프롬프트에 붙고 나머지 context는 "중심" 목록이 된다. 구독 한도 소진이면 대체 없이 `[실패] Quota`로 끝난다 — 사용자에게 알린다. 판정은 결과 맨 위 runId에 단다.
 - 나머지가 대상. 비어 있으면 `git diff HEAD`의 미커밋 변경.
 
 1. 대상 diff와 변경 의도를 파악한다. 의도가 불분명하면 커밋 메시지·주변 코드로 추론하고, 그래도 모르면 한 줄로 질문한다. / diff가 없으면(기존 코드 점검) 변경 의도 대신 "이 코드의 역할과 점검 목적"을 쓰고, 파일 전체가 아니라 핵심 클래스·메서드 위주로 추려서 넘긴다.
