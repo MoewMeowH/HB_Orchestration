@@ -24,6 +24,20 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
     private static Task<string> Texts(ChatPage page, string selector) =>
         page.EvalAsync<string>($"[...document.querySelectorAll({ReactScreenTests.Js(selector)})].filter(e => e.checkVisibility()).map(e => e.textContent.trim()).join('|')");
 
+    /// <summary>그 처리기의 답(d)을 고쳐서 준다.</summary>
+    private static Task AnswerAsync(ChatPage page, string handler, string change) => page.EvalAsync($$"""
+        (() => {
+          const real = window.fetch;
+          window.fetch = async (url, init) => {
+            const res = await real(url, init);
+            if (!String(url).includes("handler={{handler}}")) return res;
+            const d = await res.json();
+            {{change}};
+            return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
+          };
+        })()
+        """);
+
     /// <summary>편 메뉴가 창 밖으로 잘리지 않는다.</summary>
     internal static async Task AssertMenuFits(ChatPage page, string menu) =>
         Assert.True(await page.EvalAsync<bool>($"(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector({ReactScreenTests.Js(menu)}).getBoundingClientRect())"), menu);
@@ -89,8 +103,14 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await phone.WaitForAsync($"document.querySelector('{List}').checkVisibility() && document.querySelector('.shade.list')", "목록이 겹쳐 열림");
         await phone.EvalAsync("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
         Assert.False(await phone.EvalAsync<bool>("document.activeElement.matches('input')")); // 화면 키보드가 목록을 가리지 않게
+        await AnswerAsync(phone, "HomeJson", "d.brokenRooms = 'rooms.json.bad'; d.listLost = true");
         await Click(phone, ".brand");
         await phone.WaitForAsync($"document.querySelector('{List}').getBoundingClientRect().width === 384 && !document.querySelector('.shade, .hdr')", "첫 화면은 방 목록");
+        await phone.WaitForAsync("document.querySelector('.banner.warn')?.textContent.includes('빈 목록으로 시작했어요')", "방 목록을 잃었다는 알림");
+        Assert.True(await phone.EvalAsync<bool>($"(b => b.top >= 0 && b.right <= innerWidth && b.bottom <= document.querySelector('{List}').getBoundingClientRect().top)(document.querySelector('.banner').getBoundingClientRect()) && document.querySelector('.side-foot').getBoundingClientRect().bottom <= innerHeight"));
+        await phone.EvalAsync("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }))");
+        await phone.WaitForAsync("document.querySelector('.palette-row')", "명령 창");
+        Assert.DoesNotContain("방 목록", await Texts(phone, ".palette-row")); // 목록이 이미 창을 채웠다
         phone.AssertNoErrors();
 
         // 폰 주소로 연 큰 화면 (회사 PC)에서는 PC처럼 목록 옆에 새 방
@@ -98,6 +118,35 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         Assert.True(await Seen(wide, List));
         Assert.Equal("회사", await Texts(wide, ".side-foot > *"));
         wide.AssertNoErrors();
+    }
+
+    /// <summary>폰에서 못 하는 일을 시키지 않고, 가로로 든 폰에서 화면 키보드가 올라와도 보낼 수 있다.</summary>
+    [ReactFact]
+    public async Task Room_OffersOnlyWhatWorks_AndSendFitsAboveKeyboard()
+    {
+        var room = App.Room("입력칸 보는 방", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
+        await using var phone = await PhoneAsync("/", $"[data-room='{room.Id}']");
+        await AnswerAsync(phone, "Commands", "d.commands = ['clear', 'compact', 'effort', 'model', 'new', 'reset'].map(name => ({ name, kind: 'builtin' }))");
+        await Click(phone, $"[data-room='{room.Id}']");
+        await phone.WaitForAsync("document.querySelector('#text')", "방");
+        await ReactScreenTests.TypeAsync(phone, "#text", "/");
+        await phone.WaitForAsync("document.querySelector('.cmd-item')", "명령 목록");
+        Assert.Equal("/compact", await Texts(phone, ".cmd-item .mono")); // 나머지는 앱이 처리하는 명령이라 폰에서 막혔다
+        await ReactScreenTests.TypeAsync(phone, "#text", "쓰는 말");
+
+        await Click(phone, ".dock-btn");
+        await Click(phone, "[data-tab=subs]");
+        await phone.WaitForAsync("document.querySelector('.dock-host').textContent.includes('하위 방이 없어요. 하위 방은 PC에서 더해요')", "하위 방 안내");
+        await Click(phone, ".dock-btn");
+
+        foreach (var (width, height) in new[] { (820, 130), (384, 420) })
+        {
+            await phone.ResizeAsync(width, height);
+            await phone.WaitForAsync($"innerHeight === {height}", "높이");
+            Assert.True(await phone.EvalAsync<bool>("(b => b.top >= 0 && b.bottom <= innerHeight)([...document.querySelectorAll('.island .btn')].find(b => b.textContent === '보내기').getBoundingClientRect())"), $"{width}×{height}: 보내기가 창 밖");
+        }
+        Assert.True(await Seen(phone, ".hdr"));
+        phone.AssertNoErrors();
     }
 
     /// <summary>긴 명령의 뒤쪽을 못 보고 허용하지 않게 — 폰에서는 끝까지 내려야 단추가 열린다.</summary>

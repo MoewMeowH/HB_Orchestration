@@ -38,7 +38,7 @@ export function SubRooms({ room, shown, refresh, rows, inWorktree, subscribe, on
       {!data && !error && <p className="muted">받는 중…</p>}
       {data && (
         <>
-          {data.rooms.length === 0 && <p className="muted">하위 방이 없어요. 큰 일을 나눠 맡길 방을 더하면 이 방이 총괄 방이 돼요. 하위 방은 끝나거나 막히면 이 방에 보고해요.</p>}
+          {data.rooms.length === 0 && <p className="muted">하위 방이 없어요. {phone ? "하위 방은 PC에서 더해요." : "큰 일을 나눠 맡길 방을 더하면 이 방이 총괄 방이 돼요. 하위 방은 끝나거나 막히면 이 방에 보고해요."}</p>}
           {data.rooms.length > 0 && <label className="dock-tools" title="끄면 보고가 와도 저절로 답하지 않아요. [지금 전하기]로 보내요">
             <span>보고가 오면 이 방이 이어서 답함</span>
             <input type="checkbox" role="switch" className="switch" checked={data.wake} disabled={act.busy || phone} onChange={(e) => void send("SubWake", { on: String(e.target.checked) })} />

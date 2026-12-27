@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import type { HomeJson } from "./api-types";
 import { RoomView } from "./chat/RoomView";
-import { NewRoom } from "./home/NewRoom";
+import { NewRoom, StoreNotice } from "./home/NewRoom";
 import { Trash } from "./home/Trash";
 import { Palette, type Command } from "./rooms/Palette";
 import { pinRoom } from "./rooms/actions";
@@ -13,6 +14,7 @@ import { mini, newRoomPage, phone, roomPage, type Go } from "./shared/nav";
 import { hears, isKey, shortcuts } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
+import { useJson } from "./shared/useRoomJson";
 
 type Place = { view: "home" | "trash" | "settings"; room: null; hash: string; workspace: string | null } | { view: "room"; room: string; hash: string };
 
@@ -105,7 +107,7 @@ export function App() {
   // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
     { id: "new", name: "새 방", icon: "plus", run: () => leave(newRoomPage) },
-    { id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) },
+    ...(listFirst ? [] : [{ id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar" as const, keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) }]),
     ...(canPin ? [{ id: row.pinned ? "unpin" : "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
     ...(roomCommands.current?.() ?? []),
     ...(phone ? [] : [
@@ -155,10 +157,11 @@ function usePage(title: string, { onRooms, onTheme }: PageProps) {
   useEffect(() => { document.title = `${title} · HB Chat`; }, [title]);
 }
 
-/** 폰의 첫 화면: 방 목록이 창을 채워 본문이 없다. */
+/** 폰의 첫 화면: 방 목록이 창을 채우고, 본문은 방 색인이 깨졌다는 알림뿐이다. */
 function ListHome(p: PageProps) {
   usePage("방 목록", p);
-  return null;
+  const { data } = useJson<HomeJson>("/?handler=HomeJson", true, 0);
+  return data && <StoreNotice data={data} />;
 }
 
 /** 방이 아닌 화면의 틀. */

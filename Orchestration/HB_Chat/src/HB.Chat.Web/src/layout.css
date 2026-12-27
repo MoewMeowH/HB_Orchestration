@@ -31,7 +31,9 @@
   .shade.list { display: block; }
   .btn.list-btn { display: inline-flex; }
   .hide-btn { display: none; }
-  .phone-home .sidebar { display: flex; position: static; width: 100%; border-right: 0; }
+  .phone-home { flex-direction: column-reverse; }
+  .phone-home .sidebar { display: flex; position: static; width: 100%; flex: 1; border-right: 0; }
+  .phone-home > .banner { margin: 8px; }
 }
 /* 배지 둘(기다림 · 다른 방)까지 한 줄에 들어가지 않는 너비 — 제목을 윗줄로 */
 @media (max-width: 560px) {
@@ -50,6 +52,7 @@
 @container (max-width: 900px) { .hdr-facts > :not(.badge) { display: none; } }
 @container (max-width: 620px) { .hdr-facts { display: none; } }
 @container (max-width: 560px) { .hdr .btn-text { display: none; } }
+@media (max-height: 240px) { [data-remote] .hdr { display: none; } } /* 가로로 든 폰에서 화면 키보드가 올라온 높이 — 보내기 단추가 잘리지 않게 */
 
 /* 데스크톱 미니 창 (안쪽 최소 284×251): 머리 한 줄, 입력칸과 단추도 한 줄 */
 .mini .hdr { flex-wrap: nowrap; min-height: 34px; padding: 4px 10px; gap: 8px; }

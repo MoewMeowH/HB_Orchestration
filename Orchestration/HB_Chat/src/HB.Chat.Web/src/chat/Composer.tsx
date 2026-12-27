@@ -311,7 +311,8 @@ function useCommandList(room: string, refresh: number, text: string, onInsert: (
   const { data } = useRoomJson<{ commands: Command[]; snippets: Snippet[] }>(room, "Commands", true, refresh);
   const [index, setIndex] = useState(0);
   const [closed, setClosed] = useState(false); // 고른 뒤 · Esc · 입력칸을 떠난 뒤 — 다시 고칠 때까지
-  const shown = closed || !data ? [] : choicesFor(text, data.commands, data.snippets);
+  const usable = (c: Command) => !phone || !/^(clear|reset|new|model|effort)$/.test(c.name); // 앱이 처리하는 명령은 폰에서 막혔다
+  const shown = closed || !data ? [] : choicesFor(text, data.commands.filter(usable), data.snippets);
   const at = Math.min(index, shown.length - 1);
   const chosen = useRef<HTMLDivElement>(null);
   useEffect(() => { chosen.current?.scrollIntoView({ block: "nearest" }); }, [at]);

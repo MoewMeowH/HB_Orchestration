@@ -33,7 +33,8 @@ function useReadToEnd() {
   const look = useCallback((el: Element) => { if (el.clientHeight > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setDone(true); }, []);
   const ref = useCallback((el: HTMLElement | null) => {
     if (!phone || !el) return;
-    const watch = new ResizeObserver(() => look(el)); // 다 보이는 짧은 글은 그려지자마자 본 것이 된다
+    look(el); // 다 보이는 짧은 글은 그리기 전에 본 것이 된다
+    const watch = new ResizeObserver(() => look(el));
     watch.observe(el);
     return () => watch.disconnect();
   }, [look]);
