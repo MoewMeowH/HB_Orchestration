@@ -43,6 +43,69 @@ public sealed class MiniTests
         Assert.Null(MiniRoom.KeepPin([R("x", "Idle")], null));
     }
 
+    /// <summary>Ctrl+K로 옮긴 방은 창을 떠나도 그대로 — 두고 온 기다리는 방 · 도는 방으로 되돌아가지 않는다.</summary>
+    [Fact]
+    public void Move_StaysWhenAutomatic()
+    {
+        RoomState[] rooms = [R("busy", "Busy"), R("ask", "Approval"), R("mine", "Idle")];
+        var choice = new MiniChoice();
+        Assert.Equal("ask", choice.Next(rooms, null, true));
+        choice.Move("mine", rooms);
+        Assert.Null(choice.Next(rooms, "mine", true));
+        Assert.Null(choice.Next(rooms, "mine", false));
+        Assert.Null(choice.Next([], "mine", true)); // 다시 켜는 중
+        Assert.Null(choice.Next(rooms, "mine", true));
+    }
+
+    [Fact]
+    public void Move_GivesWayToNewlyWaitingRoom()
+    {
+        RoomState[] rooms = [R("ask", "Approval"), R("b", "Idle"), R("mine", "Idle")];
+        var choice = new MiniChoice();
+        choice.Move("mine", rooms);
+        Assert.Equal("b", choice.Next([R("ask", "Approval"), R("b", "Approval"), R("mine", "Idle")], "mine", true)); // 두고 온 ask가 아니라 새 b
+
+        choice.Move("mine", rooms);
+        Assert.Null(choice.Next([R("ask", "Busy"), R("mine", "Idle")], "mine", true));       // 답했다
+        Assert.Equal("ask", choice.Next([R("ask", "Approval"), R("mine", "Idle")], "mine", true)); // 또 기다린다
+
+        choice.Move("mine", rooms);
+        Assert.Null(choice.Next([R("b", "Approval"), R("mine", "Approval")], "mine", true)); // 옮긴 방도 기다리면 머문다
+        Assert.Equal("b", choice.Next([R("b", "Approval"), R("mine", "Idle")], "mine", true));
+    }
+
+    [Fact]
+    public void Move_ReturnsToAutomaticWhenRoomGone()
+    {
+        var choice = new MiniChoice();
+        choice.Move("mine", [R("a", "Idle"), R("mine", "Idle")]);
+        Assert.Equal("a", choice.Next([R("a", "Idle")], "mine", true));
+        Assert.Equal("b", choice.Next([R("b", "Busy"), R("a", "Idle")], "a", true)); // 원래 규칙
+    }
+
+    [Fact]
+    public void Move_CarriesPinAndHold()
+    {
+        RoomState[] rooms = [R("ask", "Approval"), R("pin", "Idle"), R("pet", "Idle"), R("mine", "Idle")];
+        var choice = new MiniChoice();
+        choice.Pin("pin");
+        choice.Move("mine", rooms);
+        Assert.Equal("mine", choice.Pinned);
+        Assert.Null(choice.Next(rooms, "mine", true));
+
+        choice.Pin("pin");
+        choice.Held = "pet";
+        choice.Move("mine", rooms);
+        Assert.Null(choice.Next(rooms, "mine", true));       // 숨길 때까지 붙잡는다
+        choice.Held = null;
+        Assert.Equal("pin", choice.Next(rooms, "mine", false)); // 고정은 그대로였다
+
+        choice.Pin(null);
+        choice.Move("mine", rooms);
+        choice.Pin(null); // 위 줄에서 자동을 고름
+        Assert.Equal("ask", choice.Next(rooms, "mine", true));
+    }
+
     [Theory]
     [InlineData("Ctrl+Alt+Space", Hotkey.Control | Hotkey.Alt, Keys.Space)]
     [InlineData(" ctrl + shift + h ", Hotkey.Control | Hotkey.Shift, Keys.H)]

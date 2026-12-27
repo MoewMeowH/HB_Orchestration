@@ -31,6 +31,52 @@ public static class MiniRoom
         pinned is null || rooms.Count == 0 || rooms.Any(r => r.Id == pinned) ? pinned : null;
 }
 
+/// <summary>
+/// 사용자가 고른 방의 기억. 위 줄에서 고정한 방 · 펫을 눌러 연 방 · 미니 화면 안에서 옮겨 간 방(Ctrl+K, 다른 방 배지)을 가려, 창을 떠날 때 앞서 고른 방으로 되돌아가지 않게 한다.
+/// </summary>
+public sealed class MiniChoice
+{
+    private string? _moved; // 자동일 때 옮겨 간 방
+    private readonly HashSet<string> _seen = []; // 옮길 때 이미 기다리던 방 — 두고 온 것이라 되돌아가지 않는다
+
+    /// <summary>고정한 방 (null = 자동).</summary>
+    public string? Pinned { get; private set; }
+
+    /// <summary>펫을 눌러 연 방 — 숨길 때까지 자동 전환하지 않는다. 숨기거나 위 줄에서 고르면 null.</summary>
+    public string? Held { get; set; }
+
+    /// <summary>위 줄에서 고름 (null = 자동).</summary>
+    public void Pin(string? id) => (Pinned, Held, _moved) = (id, null, null);
+
+    public void KeepPin(IReadOnlyList<RoomState> rooms) => Pinned = MiniRoom.KeepPin(rooms, Pinned);
+
+    /// <summary>미니 화면 안에서 다른 방으로 옮김: 펫으로 열었으면 그 방을 붙잡고, 고정했으면 고정을 옮기고, 자동이면 새로 기다리는 방이 생길 때까지 머문다.</summary>
+    public void Move(string id, IReadOnlyList<RoomState> rooms)
+    {
+        if (Held is not null) Held = id;
+        else if (Pinned is not null) Pinned = id;
+        else
+        {
+            _moved = id;
+            _seen.Clear();
+            _seen.UnionWith(rooms.Where(r => r.IsApproval).Select(r => r.Id));
+        }
+    }
+
+    /// <summary>지금 방에서 바꿀 방, 바꾸지 않으면 null.</summary>
+    public string? Next(IReadOnlyList<RoomState> rooms, string? current, bool visible)
+    {
+        if (Held is not null && visible) return null;
+        if (_moved is not { } moved) return MiniRoom.Next(rooms, Pinned, current);
+        if (rooms.Count == 0) return null; // 서버를 다시 켜는 중
+        _seen.IntersectWith(rooms.Where(r => r.IsApproval).Select(r => r.Id)); // 답한 방이 또 기다리면 새것
+        if (rooms.FirstOrDefault(r => r.Id == moved) is { } room && (room.IsApproval || rooms.All(r => !r.IsApproval || _seen.Contains(r.Id))))
+            return moved == current ? null : moved;
+        _moved = null;
+        return (rooms.FirstOrDefault(r => r.IsApproval && !_seen.Contains(r.Id)) is { } fresh ? fresh.Id : MiniRoom.Next(rooms, null, current)) is { } to && to != current ? to : null;
+    }
+}
+
 /// <summary>전역 단축키 (물을 것 2, 설정 Hotkey — 기본 Ctrl+Alt+Space). RegisterHotKey의 수정 키 · 가상 키.</summary>
 public readonly record struct Hotkey(uint Modifiers, Keys Key)
 {
