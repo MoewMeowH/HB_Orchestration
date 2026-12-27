@@ -7,6 +7,7 @@ import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import { clearOffered, offerDraft, type Quote } from "./draft";
+import { withSource } from "./enrich";
 import { MovedContext } from "./DocCard";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
@@ -248,7 +249,7 @@ function quoteOf(msg: Element): Quote | null {
   if (!body) return null;
   const folded = [...body.querySelectorAll<HTMLDetailsElement>("details.widget-code:not([open])")]; // 접힌 위젯 원문도 읽게 잠깐 편다
   folded.forEach((d) => { d.open = true; });
-  const text = body.innerText.trim();
+  const text = withSource(body, () => body.innerText.trim());
   folded.forEach((d) => { d.open = false; });
   return {
     who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : "지휘자", when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),

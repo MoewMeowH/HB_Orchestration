@@ -619,11 +619,47 @@ public sealed class ChatRoomTests : IDisposable
         Assert.StartsWith("<pre class=\"plain\">&gt;", SafeMarkdown.ToHtml(deep, SafeMarkdown.KeepLineBreaks));
     }
 
+    [Theory]
+    [InlineData("NOTE", "note", "참고")]
+    [InlineData("tip", "tip", "팁")]
+    [InlineData("IMPORTANT", "important", "중요")]
+    [InlineData("WARNING", "warning", "주의")]
+    [InlineData("CAUTION", "caution", "위험")]
+    [InlineData("Todo", "todo", "Todo")]
+    public void SafeMarkdown_AlertTitles(string kind, string css, string title) => Assert.Equal(
+        $"<div class=\"markdown-alert markdown-alert-{css}\">\n<p class=\"markdown-alert-title\">{title}</p>\n<p>글</p>\n</div>\n", SafeMarkdown.ToHtml($"> [!{kind}]\n> 글"));
+
+    /// <summary>수식은 쓴 글 그대로 표시만 단다 — 한글이 바로 붙어도. 돈 · 셸 변수는 글자다.</summary>
+    [Theory]
+    [InlineData("식 $x^2$는 a < b", "식 <m>$x^2$</m>는 a &lt; b")]
+    [InlineData("식은$a < b$", "식은<m>$a &lt; b$</m>")]
+    [InlineData("**$x$는** ($y$), $ z $.", "<strong><m>$x$</m>는</strong> (<m>$y$</m>), <m>$ z $</m>.")]
+    [InlineData("$a_1 * b_1 * c$", "<m>$a_1 * b_1 * c$</m>")]
+    [InlineData("$a \\$ b$", "<m>$a \\$ b$</m>")]
+    [InlineData("앞 $$x$$ 뒤", "앞 <m>$$x$$</m> 뒤")]
+    [InlineData("$$x = 1$$", "<d>$$x = 1$$</m>")]
+    [InlineData("앞\n$$x\n= 1$$\n뒤", "앞\n<d>$$x\n= 1$$</m>\n뒤")]
+    [InlineData("$100과 $200, US$5와 6$", "$100과 $200, US$5와 6$")]
+    [InlineData("$HOME과 $PATH를, $A$B", "$HOME과 $PATH를, $A$B")]
+    [InlineData("$HOME은 `a$` 뒤", "$HOME은 <code>a$</code> 뒤")]
+    [InlineData("\\$x\\$ $$ $$ $ $ $$$x$$$", "$x$ $$ $$ $ $ $$$x$$$")]
+    [InlineData("$열고\n닫고$", "$열고\n닫고$")]
+    public void SafeMarkdown_Math(string markdown, string want) => Assert.Equal(
+        $"<p>{want.Replace("<m>", "<span class=\"math\">").Replace("<d>", "<span class=\"math display\">").Replace("</m>", "</span>")}</p>\n", SafeMarkdown.ToHtml(markdown));
+
+    [Fact]
+    public void SafeMarkdown_MathBlock()
+    {
+        Assert.Equal("<div class=\"math\">$$\na &lt; b\n$$</div>\n", SafeMarkdown.ToHtml("$$\na < b\n$$"));
+        Assert.Equal("<div class=\"math\">$$\na\n</div>\n", SafeMarkdown.ToHtml("$$\na")); // 안 닫힘 — 화면이 그리지 않는다
+    }
+
     [Fact]
     public void SafeMarkdown_KeepLineBreaks_ForUserText()
     {
         Assert.Contains("<br />", SafeMarkdown.ToHtml("줄 1\n줄 2", SafeMarkdown.KeepLineBreaks));
         Assert.DoesNotContain("<br />", SafeMarkdown.ToHtml("줄 1\n줄 2"));
+        Assert.Equal("<p>$a + $b$ $$c$$</p>\n", SafeMarkdown.ToHtml("$a + $b$ $$c$$", SafeMarkdown.KeepLineBreaks)); // 붙여넣은 셸 글의 $는 글자
     }
 
     // ── 말풍선 엮기 ──

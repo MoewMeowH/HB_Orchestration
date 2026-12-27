@@ -678,6 +678,31 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         }
     }
 
+    /// <summary>답하는 중에도 코드 색 · 수식이 끝난 답과 같게 나온다. 덜 온 식의 기호는 안 보이고, 식은 하나씩 통째로 나온다.</summary>
+    [ReactFact]
+    public async Task Flow_ColorsAndMath_SameAsFinal()
+    {
+        const string Html = "(e => { const c = e.cloneNode(true); c.querySelectorAll('.copy').forEach(b => b.remove()); return c.innerHTML.replace(/ (?:hidden|style)=\"\"/g, '').replace(/\\s+$/gm, ''); })";
+        string[] text = ["식 $x_1 +", " y$는 **크", "기**예요.\n\n```cs\nint Hp", "Max = 10; // 체", "력\n```\n\n$$\n\\frac{a}", "{b}\n$$\n\n- `코드` $a$, $b$\n- 값은 $100이에", "요\n\n$$x = 1$$\n\n> [!TIP]\n> 끝 상", "자"];
+        var room = app.Room("흐르는 수식", ChatApp.User("q", 0));
+        await using var page = await StartFlowAsync(room, "처음\n\n");
+        await page.EvalAsync($"window.marks = []; new MutationObserver(() => {{ const t = (document.querySelector({Js(Live)})?.innerText ?? '').replace(/값은 \\$\\d*/, ''); if (/[$*\\\\]|\\[!/.test(t)) marks.push(t); }}).observe(document.body, {{ childList: true, subtree: true, characterData: true, attributes: true }}); 0");
+        foreach (var piece in text)
+        {
+            Feed(room, piece);
+            await Task.Delay(150);
+        }
+        await page.WaitForAsync(Has(Live + " .markdown-alert > p:last-child", "끝 상자") + " && " + Count(Live + " .math .katex", 5) + " && " + Count(Live + " [hidden]:not(.tex)", 0), "다 풀린 글");
+        Assert.Equal("[]", await page.EvalAsync<string>("JSON.stringify(marks)"));
+        Assert.True(await page.EvalAsync<bool>($"document.querySelector({Js(Live + " .hljs-comment")}).textContent === '// 체력'"));
+        var flowed = await page.EvalAsync<string>($"{Html}(document.querySelector({Js(Live)}))");
+        EndFlow(room);
+        await page.WaitForAsync(Has(Said + " .markdown-alert > p:last-child", "끝 상자"), "기록의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(await page.EvalAsync<string>($"{Html}(document.querySelector({Js(Said)}))"), flowed);
+        page.AssertNoErrors();
+    }
+
     /// <summary>글이 왔는데 아직 그려진 것이 없으면 빈 말풍선 대신 입력 중 점이 남고, 첫 글자가 보이면 사라진다. 중간 설명은 끝까지 보인다.</summary>
     [ReactFact]
     public async Task Flow_DotsUntilFirstWord_NarrationShownWhole()

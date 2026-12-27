@@ -104,6 +104,14 @@ public sealed class WidgetTests
     [Fact]
     public void RoomRules_TellMermaidFormat() => Assert.Contains("```mermaid", RoomRules.For(PermissionLevel.Read));
 
+    [Fact]
+    public void RoomRules_TellAlertAndMathFormat()
+    {
+        var rules = RoomRules.For(PermissionLevel.Read);
+        Assert.Contains("> [!WARNING]", rules);
+        Assert.Contains("$$…$$", rules);
+    }
+
     // 앱이 내주는 라이브러리 (npm 배포 파일 그대로, 슬라이드-시안) — 바뀌면 SHA를 같이 갱신
     [Theory]
     [InlineData("chart.umd.min.js", "87364cc2b2a76a6684929e7d6b80b18a897794db38400caff1fcf1791c6925d2", "chart.js.LICENSE.md", "MIT License")]
@@ -112,6 +120,12 @@ public sealed class WidgetTests
     [InlineData("marked.umd.js", "9eb730d2362ae1a8c6201698f17009e16671be6946d3d06503ddc0575283db7c", "marked.LICENSE", "Permission is hereby granted")]
     [InlineData("purify.min.js", "cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31", "dompurify.LICENSE", "Apache License")]
     [InlineData("mermaid.min.js", "336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3", "mermaid.LICENSE", "The MIT License")]
+    [InlineData("highlight/highlight.min.js", "06304a5de1d3fa5b5d4029e6036b083d061e9f023f27e1ee9cc03a504fa92aba", "highlight/LICENSE", "BSD 3-Clause License")]
+    [InlineData("highlight/powershell.min.js", "9cbc247af8062287355b03bb73add0d09079d5f639d0e074bbc0eecdf1445b7b", "highlight/LICENSE", "BSD 3-Clause License")]
+    [InlineData("highlight/dos.min.js", "d0bc09becffd5af69305dde85a802b542a54792f8da926b7a173d919f18ff863", "highlight/LICENSE", "BSD 3-Clause License")]
+    [InlineData("highlight/glsl.min.js", "d8e229f0359387beff8ffc5325aad55ceeed68ee1b383558795a1d22a5f1503c", "highlight/LICENSE", "BSD 3-Clause License")]
+    [InlineData("katex/katex.min.js", "fa140498b8cfc8302cbe5e7cb1bdbc1f952bc38b3fa258ede09e73edbf9a74bc", "katex/LICENSE", "The MIT License")]
+    [InlineData("katex/katex.min.css", "00e0b094171b07f58422075f469b4feac2b2f7bce1aeec943c08da4d697f4dcf", "katex/LICENSE", "The MIT License")]
     public void Library_IsBundledWithLicense(string file, string sha256, string license, string licenseText)
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Chat", "wwwroot", "lib"));

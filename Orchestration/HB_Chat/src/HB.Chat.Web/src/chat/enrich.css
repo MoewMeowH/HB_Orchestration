@@ -1,0 +1,18 @@
+/* 강조 상자 (> [!NOTE] …) — 제목 글자는 서버가 한글로 넣는다 */
+.markdown-alert { --c: var(--text-muted); --c-soft: var(--bg-elevated); margin: 10px 0; padding: 7px 12px 9px; border-left: 3px solid var(--c); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--c-soft); }
+.body .markdown-alert > .markdown-alert-title { margin: 0 0 2px; color: var(--c); font-size: 12.5px; font-weight: 700; }
+.body .markdown-alert > .markdown-alert-title + * { margin-top: 0; } .body .markdown-alert > :last-child { margin-bottom: 0; }
+.markdown-alert-note { --c: var(--sky); --c-soft: var(--sky-soft); } .markdown-alert-tip { --c: var(--sage); --c-soft: var(--sage-soft); }
+.markdown-alert-important { --c: var(--accent); --c-soft: color-mix(in srgb, var(--accent) 13%, transparent); }
+.markdown-alert-warning { --c: var(--ochre); --c-soft: var(--ochre-soft); } .markdown-alert-caution { --c: var(--rose); --c-soft: var(--rose-soft); }
+
+/* 코드 색칠 (highlight.js) — 테마 변수라 테마를 바꾸면 바로 따라간다 */
+.hljs-comment, .hljs-quote { color: var(--text-muted); }
+.hljs-keyword, .hljs-selector-tag, .hljs-name, .hljs-section { color: var(--accent); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: var(--sage); } .hljs-deletion { color: var(--rose); }
+.hljs-number, .hljs-literal, .hljs-meta, .hljs-attr, .hljs-attribute, .hljs-symbol { color: var(--ochre); }
+.hljs-title, .hljs-type, .hljs-built_in, .hljs-variable, .hljs-template-variable { color: var(--sky); } .hljs-subst { color: var(--text-primary); }
+
+/* 수식 (KaTeX) — 크기를 억지로 키운 식이 말풍선 밖의 단추를 덮지 못하게 자른다. 긴 가운데 식은 그 안에서 굴린다 */
+.math { display: inline-block; max-width: 100%; overflow: clip; white-space: pre-wrap; }
+div.math, .math.display { display: block; margin: 10px 0; overflow: auto hidden; }
