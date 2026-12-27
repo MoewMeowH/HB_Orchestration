@@ -180,11 +180,20 @@ public sealed class ChatPage : IAsyncDisposable
     public Task PressEscapeAsync() => PressAsync("Escape", 27);
     /// <summary>진짜 Tab 누름 — 초점이 다음 자리로 옮겨 간다.</summary>
     public Task PressTabAsync() => PressAsync("Tab", 9);
+    /// <summary>진짜 Enter 누름 — 화면이 막지 않으면 입력칸에 줄이 바뀐다.</summary>
+    public Task PressEnterAsync() => PressAsync("Enter", 13, "\r");
 
-    private async Task PressAsync(string key, int code)
+    private async Task PressAsync(string key, int code, string text = "")
     {
         foreach (var type in new[] { "keyDown", "keyUp" })
-            await _cdp.CallAsync("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = key, ["code"] = key, ["windowsVirtualKeyCode"] = code, ["nativeVirtualKeyCode"] = code });
+            await _cdp.CallAsync("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = key, ["code"] = key, ["text"] = type == "keyDown" ? text : "", ["windowsVirtualKeyCode"] = code, ["nativeVirtualKeyCode"] = code });
+    }
+
+    /// <summary>폰처럼 손가락으로 쓰는 화면으로 바꾼다.</summary>
+    public async Task TouchAsync()
+    {
+        await _cdp.CallAsync("Emulation.setTouchEmulationEnabled", new JsonObject { ["enabled"] = true });
+        await WaitForAsync("matchMedia('(pointer: coarse)').matches", "손가락 화면");
     }
 
     /// <summary>조건 식이 참이 될 때까지 (고정 대기 없이). 시간이 넘으면 방 칸 HTML 앞부분을 실패 메시지에 붙인다.</summary>

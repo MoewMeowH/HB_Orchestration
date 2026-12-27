@@ -6,6 +6,7 @@ export type Connection = "connecting" | "open" | "lost";
 /**
  * SSE 하나에 붙는다 (탭마다 하나만 — 브라우저는 한 서버에 6개까지만 붙는다). 방 SSE는 방 목록 신호(rooms)도 같이 싣는다.
  * 끊기면 브라우저가 스스로 다시 붙고, 브라우저가 포기한 경우(200이 아닌 답)만 여기서 다시 연다.
+ * 끊긴 채 가려졌던 화면이 다시 보이면 브라우저가 쉬는 몇 초를 기다리지 않고 여기서 바로 붙는다.
  */
 export function useLive(url: string | null, onEvent: (ev: LiveEvent) => void): Connection {
   const [state, setState] = useState<Connection>("connecting");
@@ -25,7 +26,19 @@ export function useLive(url: string | null, onEvent: (ev: LiveEvent) => void): C
       };
     };
     open();
+    let hiddenAt = Date.now();
+    const onVisible = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      // 폰은 오래 꺼진 사이 조용히 끊긴 것을 모른다. PC는 그럴 일이 없고, 새로 붙으면 터미널을 처음부터 그려 보던 자리를 잃는다
+      const doubtful = matchMedia("(pointer: coarse)").matches && Date.now() - hiddenAt > 30_000;
+      if (source.readyState === EventSource.OPEN && !doubtful) return;
+      clearTimeout(timer);
+      source.close();
+      open();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(timer);
       source.close();
     };

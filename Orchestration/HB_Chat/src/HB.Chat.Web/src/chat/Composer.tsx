@@ -5,6 +5,7 @@ import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { mini } from "../shared/nav";
 import { useAction } from "../shared/useAction";
+import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
 import { boxOf, changeDraft, countUpload, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
@@ -111,10 +112,11 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   };
 
   const list = useCommandList(room, refresh, draft.text, (text) => { change(() => ({ text })); focusEnd(); });
+  const touch = useMedia("(pointer: coarse)"); // 폰 키보드에는 Shift+Enter가 없다 — Enter는 줄바꿈, 보내기는 단추로
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return; // 한글 조합 중 Enter는 글자 확정이다
     if (list.onKey(e)) return;
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(false); }
+    if (e.key === "Enter" && !e.shiftKey && !touch) { e.preventDefault(); void send(false); }
   };
   const onPaste = (e: ClipboardEvent) => {
     const { files, types } = e.clipboardData;
@@ -147,7 +149,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
             {uploading > 0 && <span className="muted">올리는 중 {uploading}개…</span>}
           </div>
         )}
-        <textarea id="text" ref={box} rows={1} aria-label="지휘자에게 말하기" placeholder={mini ? "지휘자에게 말하기" : "지휘자에게 말하기 (Enter 보내기 · Shift+Enter 줄바꿈)"} maxLength={chat?.maxPromptChars}
+        <textarea id="text" ref={box} rows={1} aria-label="지휘자에게 말하기" placeholder={mini || touch ? "지휘자에게 말하기" : "지휘자에게 말하기 (Enter 보내기 · Shift+Enter 줄바꿈)"} maxLength={chat?.maxPromptChars}
           value={draft.text} onChange={(e) => { list.reopen(); change(() => ({ text: e.target.value })); }} onKeyDown={onKeyDown} onPaste={onPaste} onBlur={list.close} {...list.aria} />
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">

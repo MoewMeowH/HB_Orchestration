@@ -332,6 +332,26 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>폰 키보드에는 Shift+Enter가 없다 — Enter는 줄을 바꾸고 보내기는 단추로.</summary>
+    [ReactFact]
+    public async Task Enter_OnTouchScreen_BreaksLine_ButtonSends()
+    {
+        var room = app.Room("폰 엔터", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room, width: 400);
+        await page.TouchAsync();
+        await page.WaitForAsync("!document.querySelector('#text').placeholder.includes('Enter')", "폰 안내 글");
+        await TypeAsync(page, "#text", "say 1");
+        await page.EvalAsync("document.querySelector('#text').focus()");
+        await page.PressEnterAsync();
+        await page.WaitForAsync("document.querySelector('#text').value === 'say 1\\n'", "줄바꿈");
+        Assert.False(Hub.IsBusy(room.Id));
+        await ClickAsync(page, ".island-acts .btn", "보내기");
+        await page.WaitForAsync(Has(Said, "say-1"), "답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "say 1"], await TextsAsync(page, ".msg.user .body"));
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Quote_GoesWithNextMessage()
     {
@@ -603,6 +623,45 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Hub.Stop(room.Id);
         await OverAsync(page);
         Assert.Equal(["q", "say 2", "say-1", "say-2", "sleep", "wait"], await TextsAsync(page, ".msg .body"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>화면이 다시 보일 때: 끊겼으면 기다리지 않고 바로 붙고, 폰은 오래(30초) 꺼져 있었으면 멀쩡해 보여도 새로 붙는다. PC는 그대로 둔다.</summary>
+    [ReactFact]
+    public async Task Reconnect_AtOnce_WhenScreenComesBack()
+    {
+        var room = app.Room("껐다 켜기", ChatApp.User("q", 0));
+        await using var page = await OpenDroppableAsync(room);
+        // 가려졌다가 seconds초 뒤 다시 보인다. 새로 붙었는지는 그 자리에서 본다
+        await page.EvalAsync("""
+            (() => {
+              const now = Date.now.bind(Date);
+              let hidden = false, late = 0;
+              Object.defineProperty(document, 'hidden', { get: () => hidden });
+              Date.now = () => now() + late;
+              window.away = (seconds, meanwhile) => {
+                const before = es;
+                hidden = true; document.dispatchEvent(new Event('visibilitychange'));
+                meanwhile?.();
+                late += seconds * 1000;
+                hidden = false; document.dispatchEvent(new Event('visibilitychange'));
+                return es !== before && before.readyState === 2;
+              };
+            })()
+            """);
+        const string open = "es.readyState === 1 && !document.querySelector('.hdr-sub.err')";
+        Assert.False(await page.EvalAsync<bool>("away(31)")); // PC
+        Assert.True(await page.EvalAsync<bool>("away(5, () => { es.close(); es.onerror(); })"));
+        await page.WaitForAsync(open, "끊긴 뒤 다시 붙음");
+        await page.TouchAsync();
+        Assert.False(await page.EvalAsync<bool>("away(5)"));
+        Assert.True(await page.EvalAsync<bool>("away(31)"));
+        await page.WaitForAsync(open, "오래 가려진 뒤 다시 붙음");
+
+        Assert.Null(Hub.Send(room.Id, "say 1"));
+        await page.WaitForAsync(Has(Said, "say-1"), "새 연결로 온 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "say 1", "say-1"], await TextsAsync(page, ".msg .body"));
         page.AssertNoErrors();
     }
 
