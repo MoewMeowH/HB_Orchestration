@@ -123,7 +123,7 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
       ) : (
         <>
           <Fact name="세션" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요"><span className="mono">{info.session}</span></Fact>
-          <Fact name="컨텍스트">{info.contextTokens == null ? "—" : tokens(info.contextTokens)}{info.contextTokens != null && !!info.contextWindow && ` / ${tokens(info.contextWindow)}`}</Fact>
+          <Fact name="컨텍스트" title={`쓴 양 / 자동으로 압축되는 곳 (토큰, 어림)${info.contextWindow ? `\n모델 최대 ${tokens(info.contextWindow)}` : ""}`}>{info.contextTokens == null ? "—" : tokens(info.contextTokens)}{info.contextTokens != null && !!info.compactAt && ` / ${tokens(info.compactAt)}`}</Fact>
           <Fact name="비용" title="이 방 누적 예상 비용 (claude 추정)">{info.costUsd == null ? "—" : `≈$${info.costUsd.toFixed(3)}`}</Fact>
         </>
       )}

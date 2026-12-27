@@ -26,7 +26,7 @@ public sealed class UsageSharesTests : IDisposable
         },
     }.ToJsonString() + "\n";
 
-    private static string Codex(DateTimeOffset at, int total, int input, int cached, int output) => new JsonObject
+    internal static string Codex(DateTimeOffset at, int total, int input, int cached, int output) => new JsonObject
     {
         ["timestamp"] = at.UtcDateTime.ToString("O"), ["type"] = "event_msg",
         ["payload"] = new JsonObject

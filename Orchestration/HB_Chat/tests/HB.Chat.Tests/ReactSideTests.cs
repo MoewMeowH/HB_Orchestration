@@ -468,14 +468,16 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>큰 토큰 수는 끊어 읽히게 — 999,500은 "1000K"가 아니라 "1M".</summary>
+    /// <summary>큰 토큰 수는 끊어 읽히게 — 999,500은 "1000K"가 아니라 "1M". 뒤 숫자는 자동으로 압축되는 곳이고 모델 최대는 도움말에만.</summary>
     [ReactFact]
     public async Task Info_RoundsTokensUpToMillion()
     {
         var room = app.Room("토큰");
         app.Store.Update(room.Id, r => r with { ContextTokens = 999_500, ContextWindow = 1_000_000 });
         await using var page = await OpenAsync(room, "info");
-        await page.WaitForAsync("document.querySelector('#panel-info')?.textContent.includes('1M / 1M')", "컨텍스트");
+        await page.WaitForAsync("document.querySelector('#panel-info')?.textContent.includes('1M / 250K')", "컨텍스트");
+        await page.WaitForAsync("document.querySelector('.ctx')?.textContent.includes('1M / 250K')", "방 머리");
+        Assert.Contains("모델 최대 1M", await page.EvalAsync<string>("document.querySelector('.ctx').title"));
         page.AssertNoErrors();
     }
 

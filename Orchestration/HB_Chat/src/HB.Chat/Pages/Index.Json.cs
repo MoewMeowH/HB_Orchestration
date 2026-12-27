@@ -16,8 +16,11 @@ public sealed record LimitSourceJson(string Name, string? Plan, bool UsingOverag
 
 public sealed record LimitAlertJson(string Id, string Title, string Text, string? Level);
 
-/// <summary>구독 한도 (JSON).</summary>
-public sealed record LimitsJson(IReadOnlyList<LimitSourceJson> Sources, IReadOnlyList<LimitAlertJson> Alerts);
+/// <summary>방 하나의 컨텍스트 — CompactAt은 자동으로 압축되는 곳(어림), Percent는 거기까지 찬 정도.</summary>
+public sealed record RoomContextJson(string Room, string Title, long Tokens, long CompactAt, double Percent, DateTimeOffset? At);
+
+/// <summary>구독 한도 (JSON). Contexts는 방마다 컨텍스트, 압축에 가까운 차례로.</summary>
+public sealed record LimitsJson(IReadOnlyList<LimitSourceJson> Sources, IReadOnlyList<LimitAlertJson> Alerts, IReadOnlyList<RoomContextJson> Contexts);
 
 /// <summary>새 방을 만들 수 있는 작업 폴더 — Codex는 Codex 방도 되는지.</summary>
 public sealed record HomeWorkspaceJson(string Name, string Path, bool Codex);
@@ -58,8 +61,18 @@ public sealed partial class IndexModel
         var sources = new (string Name, LimitSnapshot? Value)[] { ("Claude", limits.Claude()), ("Codex", limits.Codex(now)), ("AGY", limits.Agy()) };
         limits.CheckAlerts([.. sources.Select(s => s.Value)]);
         return Json(new LimitsJson([.. sources.Select(s => Source(s.Name, s.Value, now))],
-            [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))]));
+            [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))], Contexts()));
     }
+
+    /// <summary>방마다 컨텍스트. 휴지통 방과 값을 모르는 방(Codex · 아직 안 돈 방)은 뺀다.</summary>
+    private IReadOnlyList<RoomContextJson> Contexts() =>
+        [.. from r in store.All()
+            where r.DeletedAt is null && r.ContextTokens is > 0
+            let at = ContextUse.CompactAt(r, options.Value.AutoCompactWindow)
+            where at is > 0
+            let percent = r.ContextTokens!.Value * 100.0 / at.Value
+            orderby percent descending
+            select new RoomContextJson(r.Id, TitleOf(r), r.ContextTokens!.Value, at.Value, Math.Min(100, percent), r.LastRunAt)];
 
     private LimitSourceJson Source(string name, LimitSnapshot? s, DateTimeOffset now)
     {
