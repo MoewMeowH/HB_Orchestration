@@ -162,10 +162,12 @@ public sealed partial class RoomModel(
     /// <summary>
     /// 읽음 표시: 화면이 맨 아래를 보고 있을 때 마지막 말의 줄 번호를 보낸다. 세션 기록 마지막 줄로 자르고 앞으로만 간다
     /// (늦게 온 작은 값이 되돌리지 않게). 바뀌었을 때만 저장하고 목록 알림을 낸다 (<see cref="RoomList.NextReadUpTo"/>).
+    /// 턴이 끝나면 새 줄이 없어도 한 번 온다 — 글 없이 실패한 턴도 본 것으로 치게.
     /// </summary>
     public IActionResult OnPostMarkRead(string id, int line)
     {
         if (!RoomStore.IsRoomId(id) || line < 0 || store.Get(id) is not { } current) return NotFound();
+        hub.MarkSeen(id);
         // 아직 갈라지지 않은 갈래 방은 읽음을 적지 않는다 — 빈 방의 0이 남으면 이어받은 말이 전부 안 읽음이 된다
         if (current.ForkOf is not null) return new JsonResult(new { ok = true });
         if (RoomList.NextReadUpTo(current.ReadUpTo, line, RoomList.LastLine(transcripts.Read(current.SessionId))) is not { } next)

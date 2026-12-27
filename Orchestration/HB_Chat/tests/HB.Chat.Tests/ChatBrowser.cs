@@ -239,8 +239,8 @@ public sealed class ChatPage : IAsyncDisposable
     public Task AllowNoticesAsync(string origin) =>
         _cdp.CallAsync("Browser.grantPermissions", new JsonObject { ["origin"] = origin, ["permissions"] = new JsonArray("notifications") });
 
-    /// <summary>서비스 워커에 내용 없는 푸시 신호를 준다 — 푸시 서버를 거치지 않고.</summary>
-    public async Task PushAsync(string origin)
+    /// <summary>서비스 워커에 내용 없는 푸시 신호를 times번 잇달아 준다 — 푸시 서버를 거치지 않고.</summary>
+    public async Task PushAsync(string origin, int times = 1)
     {
         var found = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         void See(string method, JsonNode? p)
@@ -253,7 +253,8 @@ public sealed class ChatPage : IAsyncDisposable
         try
         {
             await _cdp.CallAsync("ServiceWorker.enable");
-            await _cdp.CallAsync("ServiceWorker.deliverPushMessage", new JsonObject { ["origin"] = origin, ["registrationId"] = await found.Task.WaitAsync(DefaultWait), ["data"] = "" });
+            var id = await found.Task.WaitAsync(DefaultWait);
+            await Task.WhenAll(Enumerable.Range(0, times).Select(_ => _cdp.CallAsync("ServiceWorker.deliverPushMessage", new JsonObject { ["origin"] = origin, ["registrationId"] = id, ["data"] = "" })));
             await _cdp.CallAsync("ServiceWorker.disable");
         }
         finally { _cdp.Event -= See; }

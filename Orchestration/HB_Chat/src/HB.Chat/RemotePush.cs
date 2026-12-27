@@ -21,7 +21,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
     internal const int MaxTries = 3;
-    /// <summary>아직 받아 가지 않은 알림을 갖고 있는 수 — 넘으면 오래된 것부터 버린다.</summary>
+    /// <summary>아직 띄우지 않은 알림을 갖고 있는 수 — 넘으면 오래된 것부터 버린다.</summary>
     internal const int MaxKept = 20;
     /// <summary>답 끝 신호를 꺼진 폰에 전하려고 푸시 회사가 갖고 있는 시간. 카드는 카드가 끝날 때까지다.</summary>
     private static readonly TimeSpan EndLife = TimeSpan.FromDays(1);
@@ -68,41 +68,45 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         }
         if (on.Count == 0) return;
 
-        var news = FindNews(devices.Clock());
-        foreach (var push in on)
-        {
-            foreach (var n in news.Where(n => n.At >= push.Since && (n.Card is not null || push.Ends))) Keep(push, n);
-            await SignalAsync(push, ct);
-        }
-    }
-
-    private List<News> FindNews(DateTimeOffset now)
-    {
-        var news = new List<News>();
-        var open = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var room in store.All().Where(r => r.DeletedAt is null))
-        {
-            foreach (var card in hub.CardsOf(room.Id))
+        var now = devices.Clock();
+        var rooms = store.All().Where(r => r.DeletedAt is null).ToList();
+        foreach (var room in rooms)
+            try
             {
-                open.Add(card.Id);
-                if (now - card.At >= Wait && _seenCards.Add(card.Id)) news.Add(new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id));
+                foreach (var n in FindNews(room, now))
+                    foreach (var push in on.Where(p => n.At >= p.Since && (n.Card is not null || p.Ends))) Keep(push, n);
             }
-            if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end } || now - end.At < Wait
-                || _seenEnds.TryGetValue(room.Id, out var seen) && seen == end.At) continue;
-            _seenEnds[room.Id] = end.At;
-            if (IsUnread(room)) news.Add(new(room.Id, end.Outcome == TurnOutcome.Ok ? "답 끝" : "실패", end.At, end.At + EndLife, null));
-        }
-        _seenCards.IntersectWith(open);
-        return news;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning("폰 알림에서 방 {Room}을 보지 못했습니다: {Error}", room.Id, ex.Message); } // 다음 차례에 다시 본다
+        _seenCards.IntersectWith(rooms.SelectMany(r => hub.CardsOf(r.Id)).Select(c => c.Id));
+        await Task.WhenAll(on.Select(p => SignalAsync(p, ct)));
     }
 
-    /// <summary>읽지 않은 답이 있는지. 실패는 글 없이 끝나기도 한다 — 그때는 읽을 것이 없어 안 읽음이 0이라 실패한 것만으로 알린다.</summary>
-    private bool IsUnread(Room room) => list.Summarize(room) is var s
-        && (s.Unread > 0 || s.Failed && transcripts.Read(room.SessionId)?.Entries.LastOrDefault()?.Speaker != ChatSpeaker.Conductor);
+    /// <summary>그 방에서 처음 알릴 것들.</summary>
+    private IEnumerable<News> FindNews(Room room, DateTimeOffset now)
+    {
+        foreach (var card in hub.CardsOf(room.Id))
+            if (now - card.At >= Wait && _seenCards.Add(card.Id)) yield return new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id);
+        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end } || now - end.At < Wait
+            || _seenEnds.TryGetValue(room.Id, out var seen) && seen == end.At) yield break;
+        var unread = IsUnread(room, end);
+        _seenEnds[room.Id] = end.At;
+        if (unread) yield return new(room.Id, end.Outcome == TurnOutcome.Ok ? "답 끝" : "실패", end.At, end.At + EndLife, null);
+    }
 
-    /// <summary>아직 알릴 것인지 — 신호가 가는 사이 답했거나 읽었으면 아니다.</summary>
-    private bool StillWaits(News n) => n.RoomId is null || store.Get(n.RoomId) is { DeletedAt: null } room
-        && (n.Card is not null ? hub.CardsOf(room.Id).Any(c => c.Id == n.Card) : hub.StateOf(room.Id).LastEnd?.At == n.At && IsUnread(room));
+    /// <summary>끝난 답을 아직 보지 않았는지. 실패는 글 없이 끝나기도 해서 읽을 줄이 없어도 알린다.</summary>
+    private bool IsUnread(Room room, TurnEnd end) => end is { Outcome: TurnOutcome.Failed, Seen: false } || list.Summarize(room).Unread > 0;
+
+    /// <summary>띄울 알림. 이제 알릴 것이 아니면 null — 신호가 가는 사이 답했거나 읽었다 · 기한이 지났다 · 답 끝은 받지 않기로 했다.</summary>
+    private Notice? Show(RemoteDevices.PushTarget push, News n)
+    {
+        if (n.Until <= devices.Clock()) return null;
+        if (n.RoomId is null) return new(n.Kind, "hello", "/");
+        if (store.Get(n.RoomId) is not { DeletedAt: null } room) return null;
+        var waits = n.Card is not null ? hub.CardsOf(room.Id).Any(c => c.Id == n.Card)
+            : push.Ends && hub.StateOf(room.Id).LastEnd is { } end && end.At == n.At && IsUnread(room, end);
+        // 목록은 이름 없는 방에 첫 말을 보이지만, 알림은 로그인이 끝난 뒤에도 뜨므로 대화 글을 싣지 않는다
+        return waits ? new($"{n.Kind} · {room.Title ?? transcripts.Read(room.SessionId)?.Title ?? "이름 없는 방"}", room.Id, "/Room/" + room.Id) : null;
+    }
 
     private void Keep(RemoteDevices.PushTarget push, News n)
     {
@@ -126,7 +130,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
             box.Owed = false; // 보내는 사이 새 알림이 오면 다시 켜진다
             kept = [.. box.Kept];
         }
-        kept = [.. kept.Where(n => n.Until > now && StillWaits(n))]; // 방 잠금을 쥐므로 이 잠금 밖에서
+        kept = [.. kept.Where(n => Show(push, n) is not null)]; // 방 잠금을 쥐므로 이 잠금 밖에서
         var why = kept.Count == 0 ? null : await PostAsync(push, kept.Max(n => n.Until) - now, urgent: kept.Any(n => n.Card is not null), ct);
         lock (_lock)
         {
@@ -142,6 +146,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         ask.Headers.TryAddWithoutValidation("Authorization", Authorization(key!, new(push.Address), devices.Clock()));
         ask.Headers.Add("TTL", ((long)life.TotalSeconds).ToString(CultureInfo.InvariantCulture));
         ask.Headers.Add("Urgency", urgent ? "high" : "normal");
+        ask.Headers.Add("Topic", "news"); // 꺼진 폰에 못 전한 신호는 마지막 것 하나만 남긴다
         string why;
         try
         {
@@ -180,18 +185,23 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         && u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && u.UserInfo.Length == 0
         && (u.Host == "fcm.googleapis.com" || u.Host.EndsWith(".push.services.mozilla.com", StringComparison.Ordinal) || u.Host.EndsWith(".notify.windows.com", StringComparison.Ordinal));
 
-    /// <summary>브라우저가 받아 갈 알림 — 주고 나면 버린다. 그 사이 답했거나 읽은 것은 뺀다.</summary>
-    internal IReadOnlyList<Notice> Take(string hash)
+    /// <summary>브라우저가 받아 갈 알림. 띄웠다고 알려 올 때(<see cref="Shown"/>)까지 갖고 있는다 — 막 깨어난 폰은 답을 받기 전에 끊기기도 한다.</summary>
+    internal IReadOnlyList<Notice> Give(RemoteDevices.PushTarget push)
     {
         List<News> kept;
         lock (_lock)
         {
-            if (!_boxes.TryGetValue(hash, out var box)) return [];
-            kept = [.. box.Kept];
-            box.Kept.Clear();
+            if (!_boxes.TryGetValue(push.Hash, out var box)) return [];
+            kept = box.Given = [.. box.Kept];
         }
-        return [.. kept.Where(StillWaits).Select(n => n.RoomId is null ? new Notice(n.Kind, "hello", "/")
-            : new Notice($"{n.Kind} · {list.Summarize(store.Get(n.RoomId)!).Title}", n.RoomId, "/Room/" + n.RoomId))];
+        return [.. kept.Select(n => Show(push, n)).OfType<Notice>()];
+    }
+
+    /// <summary>브라우저가 받아 간 것을 띄웠다 — 버린다.</summary>
+    internal void Shown(RemoteDevices.PushTarget push)
+    {
+        lock (_lock)
+            if (_boxes.TryGetValue(push.Hash, out var box)) box.Kept.RemoveAll(box.Given.Contains);
     }
 
     public static void Map(WebApplication app, RemoteGate? remote)
@@ -201,14 +211,22 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         var devices = app.Services.GetRequiredService<RemoteDevices>();
         RemoteDevices.PushTarget? Mine(HttpContext ctx) => devices.ByPush(ctx.Request.Cookies[Cookie]);
         static IResult Refuse(string why, int code = StatusCodes.Status400BadRequest) => Results.Text(why, "text/plain; charset=utf-8", statusCode: code);
+        static IResult NotMine() => Refuse("알림을 켠 브라우저가 아니에요.", StatusCodes.Status401Unauthorized);
         async ValueTask<object?> PhoneOnly(EndpointFilterInvocationContext context, EndpointFilterDelegate next) => remote.IsRemote(context.HttpContext) ? await next(context) : Results.NotFound();
 
         // 신호를 받은 폰이 부른다 — 지문 로그인이 끝난 뒤에도 오므로 알림 쿠키로만 가른다
-        app.MapPost("/remote/notices", (HttpContext ctx) =>
+        var notices = app.MapGroup("/remote/notices").AddEndpointFilter(PhoneOnly);
+        notices.MapPost("", (HttpContext ctx) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            return Mine(ctx) is { } mine ? Results.Json(push.Take(mine.Hash)) : Refuse("알림을 켠 브라우저가 아니에요.", StatusCodes.Status401Unauthorized);
-        }).AddEndpointFilter(PhoneOnly);
+            return Mine(ctx) is { } mine ? Results.Json(push.Give(mine)) : NotMine();
+        });
+        notices.MapPost("/shown", (HttpContext ctx) =>
+        {
+            if (Mine(ctx) is not { } mine) return NotMine();
+            push.Shown(mine);
+            return Results.NoContent();
+        });
 
         // 아래는 지문으로 들어온 기기만 (RemoteGate)
         var group = app.MapGroup("/push").AddEndpointFilter(PhoneOnly);
@@ -250,8 +268,9 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
 
     private sealed class Box
     {
-        /// <summary>기기가 아직 받아 가지 않은 알림.</summary>
+        /// <summary>브라우저가 아직 띄우지 않은 알림 · 그 가운데 마지막으로 준 것.</summary>
         public readonly List<News> Kept = [];
+        public List<News> Given = [];
         /// <summary>보내야 할 신호가 있는지 · 못 보낸 횟수 · 다시 보낼 때.</summary>
         public bool Owed;
         public int Tries;

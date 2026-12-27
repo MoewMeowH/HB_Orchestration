@@ -93,14 +93,17 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const sent = useRef(-1);
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touched = useRef(0); // 이 화면을 마지막으로 만진 때
+  const ended = useRef(true); // 턴이 끝난 뒤 아직 보내지 않았다 — 글 없이 실패하면 새 줄이 없어도 보았다고 알려야 폰이 울리지 않는다
   const markRead = useCallback(() => {
     const line = store.snapshot().lastLine;
-    if (readUpTo === undefined || document.hidden || !stick.current || Date.now() - touched.current > AwayMs || line <= Math.max(sent.current, readUpTo)) return;
+    if (readUpTo === undefined || document.hidden || !stick.current || Date.now() - touched.current > AwayMs || line < 0 || (!ended.current && line <= Math.max(sent.current, readUpTo))) return;
     const before = sent.current;
     sent.current = line;
-    post(room, "MarkRead", { line: String(line) }).catch(() => { if (sent.current === line) sent.current = before; }); // 다음 기회에 다시
+    ended.current = false;
+    post(room, "MarkRead", { line: String(line) }).catch(() => { ended.current = true; if (sent.current === line) sent.current = before; }); // 다음 기회에 다시
   }, [store, room, readUpTo]);
   useEffect(() => { touched.current = Date.now(); }, [room]);
+  useEffect(() => { if (!s.busy) ended.current = true; }, [s.busy]);
   useEffect(() => {
     const touch = () => {
       const away = Date.now() - touched.current > AwayMs;
@@ -116,7 +119,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   useEffect(() => {
     if (s.lastLine < sent.current) sent.current = -1; // 답을 되돌렸다 — 다음 답은 앞서 보낸 줄보다 앞에 온다
     markRead();
-  }, [markRead, s.lastLine]);
+  }, [markRead, s.lastLine, s.busy]);
   const onScroll = () => {
     const box = feed.current!;
     // 스크롤 알림은 한 박자 늦게 온다 — 그 사이 글이 더 늘었을 수 있어, 위로 올렸을 때만 따라가기를 멈춘다

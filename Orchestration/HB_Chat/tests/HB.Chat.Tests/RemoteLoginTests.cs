@@ -254,8 +254,10 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         var room = screen.Remote.App.Store.Create("ws", PermissionLevel.Command, "opus", "기다리는 방");
         hub.Send(room.Id, "approve please");
         Assert.True(await signals.WaitAsync(ChatPage.TurnWait));
-        await phone.PushAsync(Origin);
+        await phone.PushAsync(Origin, times: 4); // 꺼져 있던 폰에 몰려온 신호 — 뒤의 것은 새로 띄울 것이 없다
         await NoticeAsync(phone, "승인 요청 · 기다리는 방");
+        await Task.Delay(1000);
+        Assert.DoesNotContain("그 사이", await ShownAsync(phone));
         await phone.EvalAsync($"navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {{ data: '/Room/{room.Id}' }}))"); // 알림을 누르면 서비스 워커가 보내는 것
         await phone.WaitForAsync("location.pathname.startsWith('/Room/') && document.querySelector('.approve-card')", "누르면 그 방의 카드");
         hub.Stop(room.Id);
@@ -274,7 +276,7 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         Assert.Empty(Devices.Pushes());
         phone.AssertNoErrors();
         await phone.PushAsync(Origin); // 끈 뒤 늦게 온 신호 — PC가 제목을 주지 않는다
-        await NoticeAsync(phone, "HB Chat — 새 소식");
+        await NoticeAsync(phone, "이 기기의 알림이 꺼졌어요");
     }
 
     /// <summary>이 제목의 알림이 떠 있을 때까지.</summary>
@@ -284,7 +286,11 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         for (var until = DateTime.UtcNow.AddSeconds(30); !shown.Split('|').Contains(title); await Task.Delay(50))
         {
             Assert.True(DateTime.UtcNow < until, $"\"{title}\" 알림이 뜨지 않음. 떠 있는 것: {shown}");
-            shown = await phone.EvalAsync<string>("navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((all) => all.map((n) => n.title).join('|'))");
+            shown = await ShownAsync(phone);
         }
     }
+
+    /// <summary>떠 있는 알림의 제목들.</summary>
+    private static Task<string> ShownAsync(ChatPage phone) =>
+        phone.EvalAsync<string>("navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((all) => all.map((n) => n.title).join('|'))");
 }

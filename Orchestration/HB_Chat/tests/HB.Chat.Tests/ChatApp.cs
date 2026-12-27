@@ -169,7 +169,7 @@ public sealed class ChatApp : IDisposable
     public string TranscriptPath(string sessionId) => Path.Combine(Dir, "projects", "F--ws", sessionId + ".jsonl");
 
     /// <summary>읽기 방 하나 + 세션 기록 (줄마다 <see cref="User"/> · <see cref="Conductor"/>).</summary>
-    public Room Room(string title, params string[] lines)
+    public Room Room(string? title, params string[] lines)
     {
         var room = Store.Create("ws", PermissionLevel.Read, "opus", title);
         Directory.CreateDirectory(Path.GetDirectoryName(TranscriptPath(room.SessionId))!);

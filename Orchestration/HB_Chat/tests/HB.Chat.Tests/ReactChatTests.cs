@@ -1424,6 +1424,32 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>실행이 시작도 못 하면 새 줄이 없다 — 그래도 보고 있던 화면은 보았다고 알리고, 자리를 비웠으면 돌아와 만질 때 알린다 (폰 알림).</summary>
+    [ReactFact]
+    public async Task Failure_WithoutNewLines_IsSeen_OnlyWhileWatching()
+    {
+        var room = app.Room("막힌 방", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        app.Store.Update(room.Id, r => r with { ReadUpTo = 2 });
+        await using var page = await OpenAsync(room);
+        app.Store.Update(room.Id, r => r with { Workspace = "없는 폴더" });
+        async Task<(TurnOutcome, bool Seen)> FailAsync()
+        {
+            var before = Hub.StateOf(room.Id).LastEnd?.At;
+            Hub.Send(room.Id, "hello");
+            for (var i = 0; i < 200 && (Hub.StateOf(room.Id).LastEnd is not { } end || end.At == before); i++) await Task.Delay(50);
+            await Task.Delay(1000);
+            return Hub.StateOf(room.Id).LastEnd is { } now ? (now.Outcome, now.Seen) : default;
+        }
+
+        Assert.Equal((TurnOutcome.Failed, true), await FailAsync());
+        await page.EvalAsync("(real => { Date.now = () => real() + 4 * 60000; })(Date.now.bind(Date))"); // 4분이 지났다
+        Assert.Equal((TurnOutcome.Failed, false), await FailAsync());
+        await page.MouseAsync("mouseMoved", 300, 300);
+        for (var i = 0; i < 100 && !Hub.StateOf(room.Id).LastEnd!.Seen; i++) await Task.Delay(50);
+        Assert.True(Hub.StateOf(room.Id).LastEnd!.Seen);
+        page.AssertNoErrors();
+    }
+
     /// <summary>갖가지 말풍선 · 입력칸이 어느 너비에서도 가로로 넘치지 않는다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactFact]
     public async Task Layout_FitsEveryWidth()

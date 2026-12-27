@@ -48,7 +48,7 @@ public sealed class RemoteDevices
             return;
         }
         _devices = [.. saved.Devices];
-        _pushes = [.. saved.Pushes ?? []];
+        _pushes = [.. (saved.Pushes ?? []).Where(p => _devices.Exists(d => d.Id == p.DeviceId) && RemotePush.IsPushServer(p.Address))];
         _pushKey = saved.PushKey;
         var now = Clock();
         // 너무 먼 끝은 PC 시계가 뒤로 간 것 — 다시 들어오게 한다
