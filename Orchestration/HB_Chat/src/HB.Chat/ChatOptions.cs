@@ -276,16 +276,17 @@ public sealed class ChatOptions
         return null;
     }
 
-    /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다.</summary>
+    /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다. 절대 경로만 (<see cref="ResolveAgy"/>와 같은 까닭 — 컴파일 확인이 저절로 띄운다).</summary>
     public string? ResolveUnityCli()
     {
-        if (PathSet(PathStore.Unity) is { } set) return File.Exists(set) ? set : null;
+        if (PathSet(PathStore.Unity) is { } set) return Path.IsPathFullyQualified(set) && File.Exists(set) ? set : null;
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Unity", "bin", "unity.exe");
         if (File.Exists(local)) return local;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
+                if (!Path.IsPathFullyQualified(dir.Trim())) continue;
                 var candidate = Path.Combine(dir.Trim(), "unity.exe");
                 if (File.Exists(candidate)) return candidate;
             }

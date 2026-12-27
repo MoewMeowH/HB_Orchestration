@@ -48,16 +48,20 @@ public sealed partial class UnityCheck
     /// <summary>CLI가 스스로 그만두는 120초보다 조금 길게.</summary>
     internal TimeSpan CompileLimit { get; init; } = TimeSpan.FromSeconds(130);
 
-    /// <param name="working">에디터가 준비돼 있어 컴파일을 시키기 직전에 부른다.</param>
-    /// <returns>앱을 끄는 것(ct)이 아니면 실패도 결과로 돌려준다.</returns>
-    public async Task<UnityResult> LookAsync(string cli, string project, Action working, CancellationToken ct)
+    /// <param name="go">에디터를 보기 전(false)과 컴파일을 시키기 직전(true)에 부른다. 거짓을 돌려주면 그만둔다 — 이미 시킨 컴파일은 끝까지 둔다.</param>
+    /// <returns>실패도 결과로 돌려준다. go가 그만두게 했거나 앱을 끄면(ct) OperationCanceledException.</returns>
+    public async Task<UnityResult> LookAsync(string cli, string project, Func<bool, bool> go, CancellationToken ct)
     {
         try
         {
             var until = DateTime.UtcNow + StartLimit;
+            var compiled = false;
             while (true)
             {
-                if (await TryAsync(new Asker(this, cli, project, ct), working) is { } result) return result;
+                if (!go(false)) throw new OperationCanceledException();
+                var again = compiled;
+                if (await TryAsync(new Asker(this, cli, project, ct), () => compiled = go(true) ? true : throw new OperationCanceledException()) is { } result) return result;
+                if (compiled && !again) until = DateTime.UtcNow + StartLimit; // 컴파일에 쓴 시간은 빼고, 스크립트를 다시 올리는 것을 기다린다
                 if (DateTime.UtcNow >= until) return UnityResult.Of(UnityState.Starting);
                 await Task.Delay(Poll, ct);
             }
@@ -163,7 +167,8 @@ public sealed partial class UnityCheck
         private async Task<JsonNode> AskAsync(string[] args, TimeSpan limit)
         {
             AgyProcessResult answer;
-            try { answer = await check.Run(new(cli, args, Path.GetTempPath()), limit, ct); }
+            // 작업 폴더는 CLI가 있는 곳 — 임시 폴더는 샌드박스에 갇힌 에이전트도 쓸 수 있어, 거기 둔 파일을 CLI가 집을 수 있다
+            try { answer = await check.Run(new(cli, args, Path.GetDirectoryName(cli) ?? ""), limit, ct); }
             catch (TimeoutException) { throw new Unread($"Unity CLI가 {limit.TotalSeconds:0}초 안에 답하지 않았어요"); }
             try { return JsonNode.Parse(answer.Stdout) as JsonObject ?? throw new JsonException(); }
             catch (JsonException) { throw new Unread("Unity CLI의 답을 알아보지 못했어요"); }

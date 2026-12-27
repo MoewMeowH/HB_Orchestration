@@ -181,6 +181,14 @@ switch ($mode) {
             ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
         foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
             if ($pair -eq 'sleep') { Start-Sleep -Seconds 60; continue } # the turn is stopped after an edit
+            if ($pair -eq 'agent') { continue } # a background subagent stays after the turn (below)
+            if ($pair -match '^(fail|deny):(.+)$') {
+                # a write that changed nothing: the tool failed, or the CLI denied it
+                Emit ('{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_no","name":"Edit","input":{"file_path":' + (ConvertTo-Json (Join-Path (Get-Location).ProviderPath $Matches[2]) -Compress) + '}}]}}')
+                if ($Matches[1] -eq 'deny') { Emit '{"type":"system","subtype":"permission_denied","tool_name":"Edit","tool_use_id":"toolu_no","decision_reason":"no"}' }
+                else { Emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_no","is_error":true,"content":"String to replace not found in file."}]}}' }
+                continue
+            }
             $name, $text = $pair -split '=', 2
             if ($name -like 'todo:*') {
                 New-Item -ItemType Directory -Force (Join-Path $TasksRoot $Sid) | Out-Null
@@ -199,7 +207,19 @@ switch ($mode) {
         $lines += '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 2) + '","message":{"role":"assistant","content":[{"type":"text","text":"edited"}]}}'
         [IO.File]::WriteAllText((Join-Path $history ('{0:D3}.json' -f @(Get-ChildItem $history).Count)), (ConvertTo-Json @{ message = $user.uuid; files = @($kept) } -Depth 4), $utf8)
         [IO.File]::AppendAllText($Transcript, (($lines -join "`n") + "`n"), $utf8)
+        $agent = $body -match '\sagent\s*$'
+        if ($agent) {
+            TaskList '{"task_id":"t_edit","task_type":"local_agent","subagent_type":"general-purpose","description":"Edit more"}'
+            Emit '{"type":"system","subtype":"task_started","task_id":"t_edit","tool_use_id":"toolu_f","description":"Edit more","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
+        }
         Emit '{"type":"result","subtype":"success","is_error":false,"result":"edited","total_cost_usd":0.001,"permission_denials":[]}'
+        if ($agent) {
+            Start-Sleep -Seconds 2
+            Emit '{"type":"system","subtype":"task_notification","task_id":"t_edit","tool_use_id":"toolu_f","status":"completed","subagent_type":"general-purpose","summary":"ok"}'
+            TaskList ''
+            Init $Sid
+            Emit '{"type":"result","subtype":"success","is_error":false,"result":"agent done","total_cost_usd":0.001,"permission_denials":[]}'
+        }
     }
     'limit' {
         # subscription limit (real shape, 2.1.358): 'limit 3600' = the 5-hour window opens again in 3600 seconds, 'limit' alone = no window told.

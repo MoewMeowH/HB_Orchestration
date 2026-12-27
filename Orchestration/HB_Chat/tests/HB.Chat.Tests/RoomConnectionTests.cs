@@ -213,6 +213,8 @@ public sealed class RoomConnectionTests : IDisposable
         Assert.Null(options.ResolveUnityCli()); // 정한 파일이 없으면 null (PATH로 넘어가지 않는다)
         File.WriteAllText(cli, "");
         Assert.Equal(cli, options.ResolveUnityCli());
+        options.UnityCliPath = Path.GetRelativePath(Environment.CurrentDirectory, cli); // 앱이 저절로 띄우므로 절대 경로만
+        Assert.Null(options.ResolveUnityCli());
     }
 
     [Fact]

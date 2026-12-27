@@ -241,10 +241,13 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
         public int TurnCommands;
 
-        /// <summary>Unity 컴파일 확인(<see cref="StartUnity"/>): 보이는 줄 · 도는 확인의 ID · 아직 확인하지 못한 코드가 있는지. 잠금 안에서.</summary>
+        /// <summary>이번 턴의 .cs 쓰기 (도구 호출 ID → 경로). 실패 · 거절된 것은 뺀다. 잠금 안에서.</summary>
+        public readonly Dictionary<string, string> TurnCode = [];
+
+        /// <summary>Unity 컴파일 확인(<see cref="StartUnity"/>): 보이는 줄 · 도는 확인의 ID · 아직 확인하지 못한 코드가 있는 Unity 프로젝트 이름. 잠금 안에서.</summary>
         public UnityLine? Unity;
         public string? UnityRun;
-        public bool UnityDirty;
+        public string? UnityDirty;
 
         /// <summary>이번 턴을 시작할 때의 할 일 파일들 (못 읽었으면 null). 턴을 도는 쪽만 쓴다.</summary>
         public IReadOnlyDictionary<string, string>? TurnTodo;
@@ -875,7 +878,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.Tool = null;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
                 live.Notice = null;
-                ClearUnity(live);
+                (live.Unity, live.UnityRun) = (null, null); // 화면은 답하는 동안 줄을 숨긴다 — 여기서 알리면 start가 기록 받기를 기다린다
                 if (text is not null) SaveQueue(live);
                 cts = live.Cts = new CancellationTokenSource();
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
@@ -1448,6 +1451,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (tool.Path is { } edited) Edits?.Add(room.Id, edited, tool.Name);
             NoteTurnTools(live, tools, agent: ev is SubagentToolsEvent);
         }
+        ForgetFailedCode(live, ev);
         if (ev is UsageEvent calls)
             foreach (var call in calls.Tools)
             {

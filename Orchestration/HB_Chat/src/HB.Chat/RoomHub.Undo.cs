@@ -34,6 +34,7 @@ public sealed partial class RoomHub
                 if (tool.Name is "Bash" or "PowerShell") live.TurnCommands++;
                 if (tool.Path is not { } path || FullPath(path) is not { } full) continue;
                 live.TurnFiles[full] = agent && live.TurnFiles.GetValueOrDefault(full, true);
+                if (tool.Id is { } call && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) live.TurnCode[call] = full;
             }
     }
 
@@ -48,7 +49,7 @@ public sealed partial class RoomHub
             live.TurnFiles.Clear();
             live.TurnCommands = 0;
         }
-        NoteUnity(room, live, files.Select(f => f.Path));
+        NoteUnity(room, live);
         var now = Steps.Files(options.Value.TasksRoot, room.SessionId);
         var todo = live.TurnTodo is { } was && now is not null
             && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
@@ -431,7 +432,6 @@ public sealed partial class RoomHub
             live.Steps = steps;
             live.LastEnd = null;
             ClearUnity(live);
-            live.UnityDirty = false;
             Broadcast(live, new LiveEvent("steps") { Steps = steps });
             Broadcast(live, new LiveEvent("status") { Status = status });
             Broadcast(live, new LiveEvent("reload"));

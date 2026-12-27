@@ -88,7 +88,13 @@ public sealed class UnityCheckTests
 
     private static UnityCheck Check(Cli cli) => new() { Run = cli.Run, Poll = TimeSpan.FromMilliseconds(5), StartLimit = TimeSpan.FromMilliseconds(400) };
 
-    private static Task<UnityResult> Look(Cli cli, Action? working = null) => Check(cli).LookAsync("unity.exe", Project, working ?? (() => { }), CancellationToken.None);
+    private static Task<UnityResult> Look(Cli cli, Action? working = null) => Check(cli).LookAsync("unity.exe", Project, Go(working ?? (() => { })), CancellationToken.None);
+
+    private static Func<bool, bool> Go(Action working) => compile =>
+    {
+        if (compile) working();
+        return true;
+    };
 
     [Fact]
     public async Task Clean_IgnoresTheStaleFlag()
@@ -162,6 +168,36 @@ public sealed class UnityCheckTests
         Assert.Equal(UnityState.Off, (await Look(cli)).State);
     }
 
+    /// <summary>컴파일이 기다리는 시간보다 오래 걸려도, 그 뒤 스크립트를 다시 올리는 것을 새로 기다린다.</summary>
+    [Fact]
+    public async Task SlowCompile_StillWaitsForTheReload()
+    {
+        var cli = new Cli().Answer("status", Ready, Pending, Ready).Answer("editor status", Stopped).Answer("recompile", NotRunning, UpToDate);
+        var check = new UnityCheck { Run = cli.Run, Poll = TimeSpan.FromMilliseconds(5), StartLimit = TimeSpan.FromMilliseconds(300) };
+        var result = await check.LookAsync("unity.exe", Project, compile =>
+        {
+            if (compile && !cli.Calls.Contains("recompile")) Thread.Sleep(400);
+            return true;
+        }, CancellationToken.None);
+        Assert.Equal(UnityState.Clean, result.State);
+
+        // 끝내 다시 붙지 않으면 그만둔다
+        cli = new Cli().Answer("status", Ready).Answer("editor status", Stopped).Answer("recompile", NotRunning);
+        Assert.Equal(UnityState.Starting, (await Look(cli)).State);
+    }
+
+    /// <summary>그만두라고 하면 컴파일을 시키지 않는다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ToldToStop_DoesNotCompile(bool atCompile)
+    {
+        var cli = new Cli().Answer("status", Ready).Answer("editor status", Stopped).Answer("recompile", Fixed);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Check(cli).LookAsync("unity.exe", Project, compile => compile != atCompile, CancellationToken.None));
+        Assert.DoesNotContain("recompile", cli.Calls);
+        Assert.Equal(atCompile, cli.Calls.Count > 0);
+    }
+
     [Fact]
     public async Task SafeMode()
     {
@@ -204,7 +240,7 @@ public sealed class UnityCheckTests
     [Fact]
     public async Task NoExecutable_Fails()
     {
-        var result = await new UnityCheck().LookAsync(Path.Combine(Path.GetTempPath(), "no-such-unity.exe"), Project, () => { }, CancellationToken.None);
+        var result = await new UnityCheck().LookAsync(Path.Combine(Path.GetTempPath(), "no-such-unity.exe"), Project, _ => true, CancellationToken.None);
         Assert.Equal(UnityState.Failed, result.State);
     }
 
@@ -225,13 +261,14 @@ public sealed class UnityCheckTests
                 Assert.DoesNotContain(Process.GetProcesses(), p => p.Id == pid);
                 File.WriteAllText(file, "");
             }
-            var result = await new UnityCheck { Run = hang, AskLimit = TimeSpan.FromSeconds(4) }.LookAsync("unity.exe", Project, () => { }, CancellationToken.None);
+            var result = await new UnityCheck { Run = hang, AskLimit = TimeSpan.FromSeconds(4) }.LookAsync("unity.exe", Project, _ => true, CancellationToken.None);
             Assert.Equal((UnityState.Failed, "Unity CLI가 4초 안에 답하지 않았어요"), (result.State, result.Why));
             await Dead();
 
             using var stop = new CancellationTokenSource();
-            var look = new UnityCheck { Run = hang }.LookAsync("unity.exe", Project, () => { }, stop.Token);
-            while (new FileInfo(file).Length == 0) await Task.Delay(50);
+            var look = new UnityCheck { Run = hang }.LookAsync("unity.exe", Project, _ => true, stop.Token);
+            for (var i = 0; i < 400 && !look.IsCompleted && new FileInfo(file).Length == 0; i++) await Task.Delay(50);
+            Assert.False(look.IsCompleted);
             stop.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => look);
             await Dead();
