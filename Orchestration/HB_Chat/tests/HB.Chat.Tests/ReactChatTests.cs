@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -663,6 +664,33 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await OverAsync(page);
         Assert.Equal(["q", "say 1", "say-1"], await TextsAsync(page, ".msg .body"));
         page.AssertNoErrors();
+    }
+
+    /// <summary>폰은 켠 직후 망이 잠깐 안 이어져 첫 시도가 떨어진다 — 그래도 망이 돌아오면 곧 붙는다 (브라우저에 맡기면 3초 쉰다).</summary>
+    [ReactFact]
+    public async Task Reconnect_Soon_WhenNetworkComesBackLate()
+    {
+        var room = app.Room("망이 늦게", ChatApp.User("q", 0));
+        await using var page = await OpenDroppableAsync(room);
+        const string shown = "document.dispatchEvent(new Event('visibilitychange'))";
+        await page.OfflineAsync(true);
+        await DropAsync(page);
+        await page.EvalAsync(shown);
+        await Task.Delay(700); // 그 사이 첫 시도가 떨어진다
+        await page.OfflineAsync(false);
+        await SoonAsync("망이 돌아오고");
+
+        // 켤 때는 멀쩡해 보였는데 바로 뒤에 끊긴 것을 안다
+        await page.EvalAsync(shown);
+        await DropAsync(page);
+        await SoonAsync("끊긴 것을 알고");
+
+        async Task SoonAsync(string since)
+        {
+            var back = Stopwatch.StartNew();
+            await page.WaitForAsync("es.readyState === 1 && !document.querySelector('.hdr-sub.err')", "다시 붙음");
+            Assert.True(back.Elapsed < TimeSpan.FromSeconds(1.5), $"{since} {back.Elapsed.TotalSeconds:0.0}초 뒤에 붙음");
+        }
     }
 
     // ---- 진행 칸 ----

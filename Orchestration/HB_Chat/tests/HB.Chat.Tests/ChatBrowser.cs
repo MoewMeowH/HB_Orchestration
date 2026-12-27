@@ -196,6 +196,13 @@ public sealed class ChatPage : IAsyncDisposable
         await WaitForAsync("matchMedia('(pointer: coarse)').matches", "손가락 화면");
     }
 
+    /// <summary>망을 끊거나 다시 잇는다 — 새 요청만 막히고 이미 열린 연결은 그대로다.</summary>
+    public async Task OfflineAsync(bool offline)
+    {
+        await _cdp.CallAsync("Network.enable");
+        await _cdp.CallAsync("Network.emulateNetworkConditions", new JsonObject { ["offline"] = offline, ["latency"] = 0, ["downloadThroughput"] = -1, ["uploadThroughput"] = -1 });
+    }
+
     /// <summary>조건 식이 참이 될 때까지 (고정 대기 없이). 시간이 넘으면 방 칸 HTML 앞부분을 실패 메시지에 붙인다.</summary>
     public async Task WaitForAsync(string condition, string what, TimeSpan? timeout = null)
     {

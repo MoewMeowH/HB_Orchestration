@@ -16,21 +16,27 @@ export function useLive(url: string | null, onEvent: (ev: LiveEvent) => void): C
     setState("connecting"); // 주소가 바뀌면 앞 연결의 '끊김'을 물려받지 않는다
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let shownAt = 0;
     const open = () => {
       source = new EventSource(url);
       source.onopen = () => setState("open");
       source.onmessage = (m: MessageEvent<string>) => handle(JSON.parse(m.data) as LiveEvent);
       source.onerror = () => {
         setState("lost");
-        if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
+        // 폰은 켠 직후 망이 늦게 이어져 첫 시도가 떨어진다 — 브라우저에 맡기면 3초를 쉬므로, 잠깐은 여기서 촘촘히 다시 연다
+        const waking = Date.now() - shownAt < 10_000;
+        if (!waking && source.readyState !== EventSource.CLOSED) return;
+        source.close();
+        timer = setTimeout(open, waking ? 500 : 3000);
       };
     };
     open();
     let hiddenAt = Date.now();
     const onVisible = () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }
+      shownAt = Date.now();
       // 폰은 오래 꺼진 사이 조용히 끊긴 것을 모른다. PC는 그럴 일이 없고, 새로 붙으면 터미널을 처음부터 그려 보던 자리를 잃는다
-      const doubtful = matchMedia("(pointer: coarse)").matches && Date.now() - hiddenAt > 30_000;
+      const doubtful = matchMedia("(pointer: coarse)").matches && shownAt - hiddenAt > 30_000;
       if (source.readyState === EventSource.OPEN && !doubtful) return;
       clearTimeout(timer);
       source.close();
