@@ -71,6 +71,9 @@ public sealed class AgentBrowserPickTests : IDisposable
     /// <summary>모양 파일이 늦게 온다 — 그동안 문서는 바뀌었는데 화면에는 앞 페이지가 그대로 남아 있다.</summary>
     private const string HeldPage = "<!doctype html><meta charset=utf-8><link rel=stylesheet href=/slow.css><body style='margin:0'><button id=second style='width:200px;height:100px'>둘째</button>";
 
+    /// <summary>화면은 떴는데 그림이 늦게 와 아직 다 열리지 않은 페이지.</summary>
+    private const string LoadingPage = "<!doctype html><meta charset=utf-8><body style='margin:0'><button id=third style='width:200px;height:100px'>셋째</button><img src=/slow.png>";
+
     private const string BusyPage = """
         <!doctype html><meta charset=utf-8><body style="margin:0"><button style="width:200px;height:40px">일</button>
         <script>addEventListener("keydown", () => setTimeout(() => { for (const t = Date.now(); Date.now() - t < 4000;); }, 300))</script>
@@ -122,6 +125,7 @@ public sealed class AgentBrowserPickTests : IDisposable
                 : path.StartsWith("/hidden", StringComparison.Ordinal) ? HiddenPage
                 : path.StartsWith("/first", StringComparison.Ordinal) ? FirstPage
                 : path.StartsWith("/held", StringComparison.Ordinal) ? HeldPage
+                : path.StartsWith("/loading", StringComparison.Ordinal) ? LoadingPage
                 : MainPage.Replace("PORT", Port.ToString());
             if (path.StartsWith("/slow", StringComparison.Ordinal)) await _slow.Task.WaitAsync(_stop.Token);
             var body = Encoding.UTF8.GetBytes(page);
@@ -322,11 +326,13 @@ public sealed class AgentBrowserPickTests : IDisposable
     public async Task Pick_WhileConductorWorks_AndWhilePageIsBusy()
     {
         if (AgentBrowser.FindInstalled() is null) return;
-        await OpenAsync();
-        await PickAsync(125, 58);
-        var open = OpenAsync("/slow"); // 답이 늦는 주소 — 그동안 도구 차례를 쥐고 있고 화면은 앞 페이지다
-        await Task.Delay(200);
-        Assert.Equal("button#pay · 130×36", Assert.Single((await PickAsync(125, 58, press: false)).Picks).Label);
+        // 그림이 올 때까지 도구 차례를 쥐고 있다. 주소의 답부터 늦는 페이지로는 못 본다 — 옮겨 가는 동안에는 Chrome이 명령을 미뤄 두어 바쁘다고 답한다
+        var open = OpenAsync("/loading");
+        var during = await PickAsync(50, 20, press: false);
+        for (var sw = Stopwatch.StartNew(); during.Picks is not [{ Label: "button#third · 200×100" }] && sw.Elapsed < TimeSpan.FromSeconds(10); await Task.Delay(50)) // 막 띄운 빈 화면이 먼저 잡힌다
+            during = await PickAsync(50, 20, press: false);
+        Assert.True(during.Why is null, during.Why);
+        Assert.Equal("button#third · 200×100", Assert.Single(during.Picks).Label);
         Assert.False(open.IsCompleted);
         _slow.SetResult();
         await open;
@@ -335,9 +341,9 @@ public sealed class AgentBrowserPickTests : IDisposable
         Assert.Null((await PickAsync(50, 20)).Why);
         await _browser.KeyAsync(Room, "Enter", default); // 0.3초 뒤부터 4초 동안 페이지가 멈춘다
         await Task.Delay(500);
-        var sw = Stopwatch.StartNew();
+        var wait = Stopwatch.StartNew();
         Assert.Equal("페이지가 바빠요. 잠시 뒤 다시 해 주세요.", (await _browser.PickAsync(Room, 0.03, 0.02, true, default)).Why);
-        Assert.InRange(sw.Elapsed.TotalSeconds, 1.4, 3.7);
+        Assert.InRange(wait.Elapsed.TotalSeconds, 1.4, 3.7);
         Assert.StartsWith("button", (await PickAsync(50, 20)).Picks[0].Label);
     }
 }
