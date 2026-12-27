@@ -23,6 +23,12 @@ public static class AppTools
     /// </summary>
     public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(FileTools)];
 
+    /// <summary>
+    /// 도구의 [McpMeta]에 true로 달면 Claude CLI가 그 설명을 ToolSearch로 미루지 않고 처음부터 싣는다.
+    /// 사용자가 말하지 않아도 지휘자가 스스로 챙겨야 하는 도구에만 단다 — 달 때마다 모든 방의 시작 토큰이 는다.
+    /// </summary>
+    public const string AlwaysLoad = "anthropic/alwaysLoad";
+
     public static readonly IReadOnlyList<AppTool> All =
     [
         new("terminal_start", Commands: true, Card: true),

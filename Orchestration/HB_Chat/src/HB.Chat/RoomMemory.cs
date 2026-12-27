@@ -95,6 +95,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
         tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is { } id ? store.Get(id) : null;
 
     [McpServerTool(Name = "room_search")]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("이 방의 지난 대화에서 글을 찾는다 (대소문자 무시 부분 일치). 압축 뒤 · 오래전 말의 정확한 내용이 필요할 때. " +
                  "사용자 글 · 지휘자 글 · 서브에이전트 답만 찾는다 (그 밖의 도구 결과 · 파일 내용은 없음). 결과의 줄 번호를 room_read에 넣으면 전문을 읽는다.")]
     public string Search([Description("찾을 글 (100자까지). 낱말 하나 · 짧은 구절이 잘 맞는다")] string query)
@@ -116,6 +117,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
     }
 
     [McpServerTool(Name = "room_read")]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("이 방 지난 대화의 말 전문을 읽는다 — room_search가 준 줄 번호부터 차례로.")]
     public string Read(
         [Description("읽기 시작할 줄 번호 (room_search 결과의 '줄 N')")] int line,
@@ -135,6 +137,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
     }
 
     [McpServerTool(Name = "room_memo_read")]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("이 방 메모를 읽는다 — 이 방에서 이어 갈 것(결정 · 답을 기다리는 일 · runId · 커밋)을 적어 둔 한 장. 압축 뒤나 방을 이어받았을 때 먼저 본다.")]
     public string MemoRead()
     {
@@ -146,6 +149,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
     }
 
     [McpServerTool(Name = "room_memo_write")]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("이 방 메모를 통째로 바꾼다 (8,000자까지, 빈 글이면 지움). 남길 것은 지금 메모를 읽어 합친 전체 글로 쓴다. 자주 고치지 말고 묶어서 쓴다. 사용자도 곁칸에서 본다 — 비밀 값은 적지 않는다.")]
     public string MemoWrite([Description("메모 전체 글 (Markdown)")] string text)
     {

@@ -66,7 +66,7 @@ public sealed class ClaudeArgsTests
     {
         // Claude 앱 기능 C (2.1.312 실측): 계획 모드 + 승인 도구 ExitPlanMode
         var command = Joined(ClaudeArgs.Build(Spec(PermissionLevel.Command) with { Plan = true }, Models));
-        Assert.Contains("TaskUpdate,WebSearch,WebFetch,ExitPlanMode | --permission-mode | plan", command);
+        Assert.Contains("TaskUpdate,ToolSearch,WebSearch,WebFetch,ExitPlanMode | --permission-mode | plan", command);
         // 서브에이전트는 읽기 방만 — 명령 방은 정의의 acceptEdits가 명령 카드를 건너뛰었다 (/self-review security 42f9d47dc4 C1)
         Assert.DoesNotContain(",Agent", Joined(ClaudeArgs.Build(Spec(PermissionLevel.Command), Models)));
         Assert.DoesNotContain(",Agent", command);
@@ -132,7 +132,7 @@ public sealed class ClaudeArgsTests
     {
         var args = ClaudeArgs.Build(Spec(PermissionLevel.Read), Models);
         // AskUserQuestion: 질문 카드 (3차 a — stdio 호스트에서만 도구 목록에 들어온다)
-        Assert.Contains("--tools | Read,Grep,Glob,AskUserQuestion,TaskCreate,TaskGet,TaskList,TaskUpdate,WebSearch,WebFetch,Agent | --strict-mcp-config | --mcp-config | C:/data/mcp.json | --allowedTools | mcp__hb-orchestration", Joined(args));
+        Assert.Contains("--tools | Read,Grep,Glob,AskUserQuestion,TaskCreate,TaskGet,TaskList,TaskUpdate,ToolSearch,WebSearch,WebFetch,Agent | --strict-mcp-config | --mcp-config | C:/data/mcp.json | --allowedTools | mcp__hb-orchestration", Joined(args));
         Assert.DoesNotContain("--permission-mode", args);
         Assert.Equal("stdio", args[args.ToList().IndexOf("--permission-prompt-tool") + 1]);
     }
