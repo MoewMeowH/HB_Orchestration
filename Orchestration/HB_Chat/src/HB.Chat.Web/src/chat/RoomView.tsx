@@ -127,7 +127,8 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
 
   const waiting = cards.filter((c) => !c.done);
   const offscreen = useOffscreen(waiting);
-  const showCard = () => document.querySelector(`[data-card="${(offscreen[0] ?? waiting[0])?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  // 한 번에 간다 — 천천히 올라가면 그 사이 늘어난 대화를 따라가느라 맨 아래로 되돌아온다
+  const showCard = () => document.querySelector(`[data-card="${(offscreen[0] ?? waiting[0])?.id}"]`)?.scrollIntoView({ block: "center" });
   const title = row?.title ?? chat?.title ?? (gone ? "없는 방" : "…");
   useEffect(() => { document.title = `${waiting.length ? `(${waiting.length}) ` : ""}${title} · HB Chat`; }, [title, waiting.length]);
 

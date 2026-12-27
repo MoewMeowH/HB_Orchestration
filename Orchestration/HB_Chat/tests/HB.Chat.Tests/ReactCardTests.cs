@@ -270,8 +270,10 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.wait-bar')"));
         await page.EvalAsync("(() => { const f = document.querySelector('.feed'), s = document.createElement('div'); s.style.height = '3000px'; f.append(s); f.scrollTop = 3000; })()");
         await page.WaitForAsync("document.querySelector('.wait-bar')?.textContent.includes('git status')", "띠");
-        await Click(page, ".wait-bar");
+        // 대화가 늘어나는 중에(서브에이전트 글 등) 눌러도 카드로 간다
+        await page.EvalAsync("(() => { const g = document.createElement('div'); document.querySelector('.feed-in').append(g); let h = 0; window.growing = setInterval(() => { g.style.height = ++h * 4 + 'px'; }, 50); document.querySelector('.wait-bar').click(); })()");
         await page.WaitForAsync("!document.querySelector('.wait-bar')", "카드가 보이면 띠가 사라짐");
+        await page.EvalAsync("clearInterval(growing)");
 
         Hub.Send(other.Id, "approve please");
         await page.WaitForAsync("document.querySelector('.wait-badge.other')?.textContent === '다른 방 1'", "다른 방 배지", ChatPage.TurnWait);

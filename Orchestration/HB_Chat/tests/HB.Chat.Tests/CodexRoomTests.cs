@@ -528,7 +528,9 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Null(_hub.Send(room.Id, "길게"));
         await writing.Task.WaitAsync(Wait);
         await Until(ch, e => e.Text?.Contains("쓰다 만") == true);
-        var during = _store.Get(room.Id)!; // 앱은 끝날 때 도는 턴을 기다리지 않는다 — 스레드는 턴이 시작됐을 때 이미 남아 있어야 한다
+        // 앱은 끝날 때 도는 턴을 기다리지 않는다 — 스레드는 턴이 도는 동안 남아야 한다 (흐르는 글과 저장은 어느 쪽이 먼저일지 모른다)
+        for (var i = 0; i < 400 && _store.Get(room.Id)!.CodexThread is null; i++) await Task.Delay(50);
+        var during = _store.Get(room.Id)!;
         Assert.Equal("th-new", during.CodexThread);
         Assert.NotNull(during.RulesHash);
         _hub.Dispose();

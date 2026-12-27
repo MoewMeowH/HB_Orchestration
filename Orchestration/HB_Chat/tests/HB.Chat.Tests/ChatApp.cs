@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.AspNetCore.Hosting;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
@@ -69,6 +71,7 @@ public sealed class ChatApp : IDisposable
             // 폰 입구는 앱을 만들기 전에 설정을 읽어, 아래에서 빼기 전의 appsettings.local.json이 보인다 — 비워서 사용자 포트를 열지 않게
             foreach (var key in new[] { "Port", "Address", "Login" }) b.UseSetting("Chat:Remote:" + key, "");
             foreach (var (key, value) in settings) b.UseSetting(key, value);
+            b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(new ErrorLog()));
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
             b.ConfigureTestServices(s => s.AddSingleton(Cli.Tools()));
             b.ConfigureTestServices(s => s.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(), Path.Combine(Orchestration, "HB_Orchestration"))));
@@ -108,6 +111,21 @@ public sealed class ChatApp : IDisposable
     }
 
     private const string LocalSettings = "appsettings.local.json";
+
+    /// <summary>서버가 남긴 오류 — 화면에는 "500"만 보이므로 화면 시험이 떨어질 때 까닭을 같이 적는다. 같이 돈 다른 시험 앱의 것도 섞인다.</summary>
+    internal static ConcurrentQueue<string> ServerErrors { get; } = new();
+
+    private sealed class ErrorLog : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Error;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error, Func<TState, Exception?, string> text)
+        {
+            if (IsEnabled(level)) ServerErrors.Enqueue($"{DateTime.Now:HH:mm:ss.fff} {text(state, error)} {error}");
+        }
+        public void Dispose() { }
+    }
 
     /// <summary>
     /// 켠 앱이 사용자 데이터 · 포트를 쓰지 않는지 (바뀐 appsettings.json이 새어 들면 시험을 멈춘다). 켠 뒤에 보지만, 켤 때 쓰는 데이터 폴더 ·

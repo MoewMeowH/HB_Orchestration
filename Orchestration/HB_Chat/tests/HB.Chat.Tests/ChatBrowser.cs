@@ -161,7 +161,7 @@ public sealed class ChatPage : IAsyncDisposable
     public void AssertNoErrors()
     {
         var errors = Errors;
-        Assert.True(errors.Count == 0, "페이지 오류:\n" + string.Join("\n", errors));
+        Assert.True(errors.Count == 0, "페이지 오류:\n" + string.Join("\n", errors) + "\n서버 오류:\n" + string.Join("\n", ChatApp.ServerErrors));
     }
 
     /// <summary>식을 실행해 값을 받는다 (Promise면 기다린다). 페이지에서 던지면 시험 실패.</summary>

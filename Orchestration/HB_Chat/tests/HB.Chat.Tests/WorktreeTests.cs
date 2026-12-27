@@ -97,9 +97,13 @@ public sealed class WorktreeTests : IDisposable
         new CodexSettings(() => _data, _options.WorkspacePath).Save(["sub"]);
         var (room, error) = await _service.CreateRoomAsync("sub", PermissionLevel.Command, "gpt-test", "wt", null, codex: true);
         Assert.True(room is not null, error);
+        // 중지가 늘 준비보다 먼저 오게: 바뀐 지시가 있어야 git을 부르고, 그 git은 답하지 않는다
+        File.WriteAllText(Path.Combine(_repo, "CLAUDE.md"), "new rules\n");
+        var silent = Path.Combine(_dir, "silent-git.cmd");
+        File.WriteAllText(silent, "@ping -n 60 127.0.0.1 >nul");
         using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects"), () => _data), Options.Create(_options))
         {
-            Worktrees = _service,
+            Worktrees = new WorktreeService(_store, Options.Create(_options), _state, new WorktreeOverlay(_data), new WorktreeGit(silent), _changes),
             CodexAppServerFactory = (args, _, env) => new FakeAppServer(args, env) { Silent = true },
         };
         var cut = DateTimeOffset.Now.AddHours(-1);
@@ -110,7 +114,7 @@ public sealed class WorktreeTests : IDisposable
         LiveEvent? end = null;
         await foreach (var ev in ch.Reader.ReadAllAsync(limit.Token))
         {
-            if (ev.Kind == "start") hub.Stop(room.Id); // git 확인이 끝나기 전에
+            if (ev.Kind == "start") hub.Stop(room.Id);
             if (ev.Kind == "end") end = ev;
             if (ev.Kind == "idle") break;
         }

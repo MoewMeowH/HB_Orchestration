@@ -54,7 +54,7 @@ public sealed class ReactUndoTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Matches(@"(?s)돌아가는 파일 2개.*u1\.txt.*u3\.txt.*그대로 두는 파일 1개 — 이 답이 쓴 내용 그대로인지 확인되지 않아요.*u2\.txt", text);
         await ShotAsync(page, "undo-dialog.png");
         await ClickAsync(page, Dialog + " .picker-row .btn");
-        await page.WaitForAsync($"!document.querySelector('{Dialog}')", "닫힘");
+        await page.WaitForAsync("!document.querySelector('dialog.undo-box')", "닫힘"); // 닫혀도 다음 화면 그리기까지 남아 있다 — 그 사이에 또 열면 같이 사라진다
         Assert.Equal("two", File.ReadAllText(Ws("u1.txt")));
 
         await ClickAsync(page, Undo);

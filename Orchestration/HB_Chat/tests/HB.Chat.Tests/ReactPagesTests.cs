@@ -572,8 +572,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await using var other = await OpenAsync("/Settings#tab-general");
         await other.WaitForAsync("document.querySelector('[name=theme]')", "다른 창의 설정");
         await PickAsync(other, "[name=theme]", ProfileStore.ThemeSystem);
-        await page.WaitForAsync("reads === 1", "신호를 받고 다시 읽음");
-        await other.WaitForAsync("document.querySelector('.note[role=status]')", "첫 저장이 끝남"); // 저장하는 동안 또 고른 것은 화면이 듣지 않는다
+        await page.WaitForAsync("reads >= 1", "신호를 받고 다시 읽음"); // 연결될 때의 다시 읽기가 늦게 와 둘이 될 수 있다
+        await other.WaitForAsync("document.querySelector('.ok.note')", "첫 저장이 끝남"); // 저장하는 동안 또 고른 것은 화면이 듣지 않는다
         await PickAsync(other, "[name=theme]", ProfileStore.ThemeLight);
         await page.WaitForAsync(theme + " === 'light'", "다른 창의 테마");
         await page.WaitForAsync("window.lateCame", "늦은 옛 답");

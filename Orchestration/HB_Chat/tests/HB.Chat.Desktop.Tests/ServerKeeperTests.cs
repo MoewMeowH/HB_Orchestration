@@ -51,7 +51,8 @@ public sealed class ServerKeeperTests : IDisposable
         return _server;
     }
 
-    private const string Stay = "ping -n 60 127.0.0.1";
+    // ping이 Job에 넣기 전에 떠 살아남아도 임시 폴더를 잡지 않게 다른 폴더에서 띄운다
+    private const string Stay = "cd /d %SystemRoot% & ping -n 60 127.0.0.1";
 
     private ServerKeeper Keeper(LocalServer server, Func<string>? body = null)
     {
