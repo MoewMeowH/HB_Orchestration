@@ -95,6 +95,7 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
 
     private static async Task ChangeAsync(ChatPage page, string id)
     {
+        await page.EvalAsync("new Promise(r => requestAnimationFrame(() => r(1)))"); // 앞 줄을 닫으며 다음 프레임에 옮기는 초점이 새로 연 칸을 닫지 않게
         await ClickAsync(page, $"[data-shortcut={id}] [data-change]");
         await page.WaitForAsync("document.activeElement.matches('.key-field')", "키를 받는 칸");
     }

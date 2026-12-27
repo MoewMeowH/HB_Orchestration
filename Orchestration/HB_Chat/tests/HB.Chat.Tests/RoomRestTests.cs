@@ -650,6 +650,21 @@ public sealed class RoomRestTests : IDisposable
         Assert.Equal(2, _launched);
     }
 
+    /// <summary>압축한 뒤의 크기는 다음 답이 와야 안다 — 압축 앞 값을 남기지 않는다. 답하다 저절로 압축했으면 이어 온 값이 새 크기다.</summary>
+    [Fact]
+    public async Task Compacted_ForgetsContextSize_UntilNextAnswer()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        foreach (var (said, size) in new (string, long?)[] { ("use 5000", 5000), ("say hi", 5000), ("compact", null), ("say hi", null), ("use 900", 900), ("compact 700", 700) })
+        {
+            Assert.Null(_hub.Send(room.Id, said));
+            var end = (await UntilAll(ch, e => e.Kind == "end")).Single(e => e.Kind == "end");
+            Assert.True(end.Ok, end.Text);
+            Assert.Equal((said, size), (said, _store.Get(room.Id)!.ContextTokens));
+        }
+    }
+
     /// <summary>방 목록이 잠겨 시작 · 결과를 저장하지 못해도 답은 오고, 저장하지 못했다고 알린다.</summary>
     [Fact]
     public async Task ResultNotSaved_IsNoticed()

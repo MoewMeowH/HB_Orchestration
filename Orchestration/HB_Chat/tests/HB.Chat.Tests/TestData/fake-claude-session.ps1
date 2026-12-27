@@ -36,6 +36,8 @@
 #   leavefg <ms>          leave the orphan, then a turn that takes <ms>
 #   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
 #   sayquit <text>        answer <text> and exit at once
+#   use <tokens>          answer 'used' with that context size in the assistant usage
+#   compact [<tokens>]    compact the talk (2.1.358 probe: a manual /compact has no usage after the boundary); with <tokens> the turn goes on like after an auto compact
 #   lateanswer <file> <word>  write one JSON line and exit at once; a program we leave behind answers <word> on our stdout once <file> exists
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
@@ -86,6 +88,8 @@ function LeaveOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList
 function LeaveJsonOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b cmd /c "for /l %i in (1,1,25) do @(echo {}& ping -n 2 127.0.0.1 >nul)"'; Start-Sleep -Milliseconds 700 }
 
 function Init { Emit ('{"type":"system","subtype":"init","session_id":"' + $Sid + '","claude_code_version":"0.0.0-fake","model":"' + $script:model + '","mcp_servers":[]}') }
+
+function Usage([int]$tokens) { Emit ('{"type":"assistant","message":{"model":"' + $script:model + '","content":[],"usage":{"input_tokens":' + $tokens + '}}}') }
 
 function Lifecycle([string]$uuid, [string]$state) {
     Emit ('{"type":"command_lifecycle","command_uuid":' + (J $uuid) + ',"state":"' + $state + '","written_at":"' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + '"}')
@@ -202,6 +206,12 @@ function StartUserTurn {
             Emit '{"type":"stream_event","event":{"type":"content_block_start","content_block":[1]}}'
             Emit '{"type":"assistant","message":{"model":"\ud800","content":[{"type":"text","text":"\ud800"}]}}'
             $script:turn.Text = ($body.Trim().Substring(3)).Trim()
+        }
+        'use' { Usage $words[1]; $script:turn.Text = 'used' }
+        'compact' {
+            Emit '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":5000,"post_tokens":100}}'
+            if ($words.Count -gt 1) { Usage $words[1] }
+            $script:turn.Text = 'compacted'
         }
         'die' { [Console]::Error.WriteLine('fake died'); exit 3 }
         default { $script:turn.Text = 'echo ' + $body }

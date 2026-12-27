@@ -71,6 +71,7 @@ public sealed partial class RoomHub
                 case InitEvent init: SessionId = init.SessionId; break;
                 case UsageEvent { Limit: { } limit }: Limit = limit; break;
                 case UsageEvent { ContextTokens: > 0 } u: (Context, ContextModel) = (u.ContextTokens, u.Model ?? ContextModel); break;
+                case CompactedEvent: Context = 0; break; // 앞 크기는 낡았다 — 이 턴에 usage가 더 오면 그 값
                 case StatusEvent s: Status = s; break;
                 case OtherEvent: Other++; break;
             }

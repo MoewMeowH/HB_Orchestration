@@ -21,7 +21,7 @@ public sealed record ProcessSpec(string FileName, IReadOnlyList<string> Args, st
 public sealed record RunResult(
     bool Ok, bool Cancelled, string? Error, string? Text, double? CostUsd, string? SessionId, int Denials, int OtherLines, string? Stderr)
 {
-    /// <summary>마지막 assistant 요청의 컨텍스트 크기 (토큰). 중지돼도 그때까지 본 값.</summary>
+    /// <summary>마지막 assistant 요청의 컨텍스트 크기 (토큰). 중지돼도 그때까지 본 값. 0이면 이 턴에서 압축했고 새 크기는 아직 모른다.</summary>
     public long? ContextTokens { get; init; }
 
     /// <summary>모델의 컨텍스트 창 (result modelUsage). result가 없으면 null.</summary>

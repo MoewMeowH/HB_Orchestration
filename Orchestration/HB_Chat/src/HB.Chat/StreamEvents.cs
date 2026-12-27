@@ -232,6 +232,12 @@ public sealed record BackgroundTasksEvent(IReadOnlyList<BackgroundTask> Tasks) :
 /// <summary>백그라운드 작업 하나: task_type(local_bash · local_agent …) · 설명 · subagent_type · 띄운 서브에이전트 작업 id.</summary>
 public sealed record BackgroundTask(string TaskId, string? Kind, string? Description, string? Agent, string? ParentTaskId);
 
+/// <summary>
+/// system/compact_boundary: 대화를 압축했다 (/compact · 자동). 줄에 실려 오는 압축 뒤 크기는 다음 요청의 진짜 크기보다 훨씬 작아서 쓰지 않는다 —
+/// 새 크기는 다음 assistant 줄의 usage가 말한다.
+/// </summary>
+public sealed record CompactedEvent : StreamEvent;
+
 /// <summary>화면에 쓰지 않는 줄 (status · message_start · 모르는 종류 · 깨진 JSON).</summary>
 public sealed record OtherEvent(string Type) : StreamEvent;
 
@@ -281,6 +287,7 @@ public static class StreamParser
                         ToolUseId = Cap(Str(e, "tool_use_id"), 200),
                         Summary = subtype == "task_notification" ? Cap(Str(e, "summary"), SubagentChars) : null,
                     },
+                "system" when subtype == "compact_boundary" => new CompactedEvent(),
                 "system" when subtype == "permission_denied" => new DeniedEvent(Str(e, "tool_name"), Str(e, "decision_reason"), Str(e, "tool_use_id")),
                 "system" when subtype == "api_retry" => new RetryEvent(Int(e, "attempt") ?? 0, Str(e, "error")),
                 "system" when subtype == "post_turn_summary" =>
