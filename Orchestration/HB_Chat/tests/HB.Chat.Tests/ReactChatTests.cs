@@ -1396,6 +1396,34 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>방을 띄워 둔 채 자리를 비운 사이 끝난 답은 안 읽은 것으로 남고, 돌아와 만지면 읽은 것이 된다.</summary>
+    [ReactFact]
+    public async Task Read_WaitsWhileAway_AndMarksOnTouch()
+    {
+        var room = app.Room("자리 비움", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        await using var page = await OpenAsync(room);
+        var (x, y) = (await page.EvalAsync<int>("innerWidth / 2 | 0"), await page.EvalAsync<int>("innerHeight / 2 | 0"));
+        await page.MouseAsync("mouseMoved", x, y);
+        await page.EvalAsync("(real => { Date.now = () => real() + 4 * 60000; })(Date.now.bind(Date))"); // 4분이 지났다
+        Hub.Send(room.Id, "say 12"); // 가만히 둔 마우스 밑으로 글이 흐른다
+        await page.WaitForAsync(Has(".history .msg.conductor .body", "say-12"), "끝난 답", ChatPage.TurnWait);
+        await Task.Delay(500);
+        Assert.Equal(2, app.Store.Get(room.Id)!.ReadUpTo);
+
+        int Last() => RoomList.LastLine(app.Services.GetRequiredService<ChatTranscripts>().Read(app.Store.Get(room.Id)!.SessionId));
+        var first = Last();
+        app.Store.Update(room.Id, r => r with { ReadUpTo = first }); // 그 사이 폰에서 읽었다 — 이 화면을 만진 것은 아니다
+        Hub.Send(room.Id, "say 13");
+        await page.WaitForAsync(Has(".history .msg.conductor .body", "say-13"), "끝난 둘째 답", ChatPage.TurnWait);
+        await Task.Delay(500);
+        Assert.Equal(first, app.Store.Get(room.Id)!.ReadUpTo);
+
+        await page.MouseAsync("mouseMoved", x + 20, y);
+        for (var i = 0; i < 100 && app.Store.Get(room.Id)!.ReadUpTo == first; i++) await Task.Delay(50);
+        Assert.Equal(Last(), app.Store.Get(room.Id)!.ReadUpTo);
+        page.AssertNoErrors();
+    }
+
     /// <summary>갖가지 말풍선 · 입력칸이 어느 너비에서도 가로로 넘치지 않는다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactFact]
     public async Task Layout_FitsEveryWidth()

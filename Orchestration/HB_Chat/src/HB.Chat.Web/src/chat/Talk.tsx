@@ -23,6 +23,7 @@ import type { ChatState, ChatStore, Kept } from "./store";
 import { askUndo, UndoDialog, UndoneLine } from "./Undo";
 
 const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
+const AwayMs = 3 * 60_000; // 화면을 이만큼 만지지 않았으면 자리를 비운 것으로 본다
 const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
 
 const findSpot = (box: Element, to: Spot) => box.querySelector(to.key ? `[data-key="${to.key}"]` : `[data-line="${to.line}"]`);
@@ -87,20 +88,30 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     return () => watch.disconnect();
   }, [feed, toEnd]);
 
-  // ---- 읽음 표시: 맨 아래를 보고 있고 창이 보일 때 마지막 줄을 보낸다 (앞으로만) ----
+  // ---- 읽음 표시: 맨 아래를 보고 있고 창이 보일 때 마지막 줄을 보낸다 (앞으로만). 띄워 둔 채 자리를 비웠으면 돌아와 만질 때 보낸다 — 그 사이 끝난 답을 폰에 알리게 ----
   const readUpTo = chat?.readUpTo;
   const sent = useRef(-1);
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const touched = useRef(0); // 이 화면을 마지막으로 만진 때
   const markRead = useCallback(() => {
     const line = store.snapshot().lastLine;
-    if (readUpTo === undefined || document.hidden || !stick.current || line <= Math.max(sent.current, readUpTo)) return;
+    if (readUpTo === undefined || document.hidden || !stick.current || Date.now() - touched.current > AwayMs || line <= Math.max(sent.current, readUpTo)) return;
     const before = sent.current;
     sent.current = line;
     post(room, "MarkRead", { line: String(line) }).catch(() => { if (sent.current === line) sent.current = before; }); // 다음 기회에 다시
   }, [store, room, readUpTo]);
+  useEffect(() => { touched.current = Date.now(); }, [room]);
   useEffect(() => {
-    document.addEventListener("visibilitychange", markRead);
-    return () => { document.removeEventListener("visibilitychange", markRead); clearTimeout(readTimer.current); };
+    const touch = () => {
+      const away = Date.now() - touched.current > AwayMs;
+      touched.current = Date.now();
+      if (away) markRead();
+    };
+    const seen = () => { touched.current = Date.now(); markRead(); };
+    const how = ["pointermove", "pointerdown", "wheel", "keydown"];
+    how.forEach((name) => addEventListener(name, touch, { passive: true, capture: true }));
+    document.addEventListener("visibilitychange", seen);
+    return () => { how.forEach((name) => removeEventListener(name, touch, { capture: true })); document.removeEventListener("visibilitychange", seen); clearTimeout(readTimer.current); };
   }, [markRead]);
   useEffect(() => {
     if (s.lastLine < sent.current) sent.current = -1; // 답을 되돌렸다 — 다음 답은 앞서 보낸 줄보다 앞에 온다
