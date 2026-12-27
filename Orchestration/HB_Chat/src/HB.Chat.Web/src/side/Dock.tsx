@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
-import type { RoomInfoJson, RoomRow } from "../api-types";
+import type { TurnChangesJson, RoomInfoJson, RoomRow } from "../api-types";
 import type { FileAt } from "../chat/fileRefs";
 import type { Spot } from "../chat/Find";
 import type { Command } from "../rooms/Palette";
@@ -10,6 +10,7 @@ import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
 import { BrowserTab } from "./BrowserTab";
+import { sameAnswer } from "./AnswerChanges";
 import { Changes } from "./Changes";
 import { Connections } from "./Connections";
 import { Docs } from "./Docs";
@@ -44,10 +45,10 @@ const lowTabs: ReadonlySet<Tab> = new Set<Tab>(["steps", "term", "browser", "mcp
 const dragType = "application/x-hbchat-tab";
 const inRange = (at: number) => Math.min(80, Math.max(20, at)); // 위 칸의 몫 (%)
 
-interface DockProps { room: string; commands: Ref<() => Command[]>; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; lead: string; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; commands: Ref<() => Command[]>; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; lead: string; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; answers: TurnChangesJson[]; answer: TurnChangesJson | null; onAnswer: (answer: TurnChangesJson | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
 /** 곁칸: 본문(한 칸, 또는 위아래 두 칸)과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, commands, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
+export function Dock({ room, commands, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, answers, answer, onAnswer, onGo, onSaved, onOpen, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, `${refresh} ${lead}`); // 브라우저 · 하위 방 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받고, 딸린 총괄 방이 바뀌면 다시 받는다
   const [recent, setRecent] = useState(savedRecent);
   const picked = recent[0];
@@ -78,6 +79,8 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   if (file !== shownFile) { setShownFile(file); if (file) setPicked("docs"); }
   const [shownRun, setShownRun] = useState(run); // 실행 줄을 누르면 외부 실행 탭으로
   if (run !== shownRun) { setShownRun(run); if (run) setPicked("runs"); }
+  const [shownAnswer, setShownAnswer] = useState(answer); // 답 아래 "바꾼 파일"을 누르면 변경 탭으로
+  if (answer !== shownAnswer) { setShownAnswer(answer); if (answer) { setPicked("changes"); setDiff(null); } }
 
   const save = (list: Recent) => { setRecent(list); localStorage.setItem(tabKey, list[0]); localStorage.setItem(recentKey, JSON.stringify(list)); };
   const pick = (t: Tab) => { save(first(t, recent)); if (t === "subs") setSubsHere(true); };
@@ -187,13 +190,13 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
       case "runs": return <Runs {...props} open={run} onOpen={onRun} onGo={onGo} />;
       case "files": return <Attachments {...props} />;
       case "docs": return <Docs {...props} open={doc} onOpen={setDoc} file={file} onFile={onFile} />;
-      case "changes": return <Changes {...props} open={diff} onOpen={setDiff} onFile={(path) => onFile({ path, line: null })} />;
+      case "changes": return <Changes {...props} open={diff} onOpen={setDiff} onFile={(path) => onFile({ path, line: null })} answers={answers} answer={answer} onAnswer={onAnswer} />;
       case "mcp": return <Connections {...props} askRest={askRest} />;
       case "term": return <Terminals room={room} list={live.terminals} shown={shown} shells={info.data?.shells ?? []} agents={!!info.data?.runsCommands} infoError={info.data ? null : info.error} onRetry={info.reload} subscribe={subscribe} />;
       case "browser": return <BrowserTab {...props} view={live.browser} subscribe={subscribe} />;
     }
   };
-  const wide = (isShown("changes") && diff !== null) || (isShown("docs") && (doc !== null || file !== null)) || (isShown("runs") && run !== null);
+  const wide = (isShown("changes") && (diff !== null || answers.some((a) => sameAnswer(a, answer)))) || (isShown("docs") && (doc !== null || file !== null)) || (isShown("runs") && run !== null);
   const size = wide ? " wide" : "";
   const drop = (half: "up" | "low") => (drag?.over === half ? " drop" : "");
   // 두 칸이어도 본문은 모두 한 부모 안에 두고 order로만 자리를 바꾼다 — 부모를 옮기면 터미널 · 브라우저가 새로 붙는다

@@ -301,6 +301,29 @@ public static partial class ClaudeArgs
     }
 
     /// <summary>
+    /// 옆 질문(<see cref="SideAsks"/>)의 인자: 방의 세션을 갈라 묻고 갈라 온 대화는 파일로 남기지 않는다.
+    /// 고치기 · 명령 도구는 --tools에서 뺀다 — --disallowedTools로 빼면 앞 대화의 캐시를 통째로 잃는다. 모델이 방과 달라도 잃는다 (2.1.358 실측).
+    /// MCP 서버 · 훅은 붙이지 않는다. 방의 --autocompact도 주지 않는다: 창에 다 찬 대화면 물음에 답하기 전에 압축부터 한다.
+    /// WebFetch는 ask 규칙으로 늘 앱에 묻는다 — 사용자 설정이 미리 허용한 사이트도 주소 검사를 지난다.
+    /// </summary>
+    public static IReadOnlyList<string> SideAsk(string source, string sessionId, string model, string? effort, IReadOnlyList<string> folders, IReadOnlyCollection<string> allowedModels)
+    {
+        if (!allowedModels.Contains(model, StringComparer.Ordinal) || !IsSafeName(model)) throw new ArgumentException($"허용 목록에 없는 모델: {model}");
+        if (!Guid.TryParseExact(source, "D", out _)) throw new ArgumentException($"세션 ID가 uuid 모양이 아니다: {source}");
+        if (effort is not null && !RoomEffort.Levels.Contains(effort, StringComparer.Ordinal)) throw new ArgumentException($"알 수 없는 추론 강도: {effort}");
+        return
+        [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--model", model,
+            .. effort is null ? Array.Empty<string>() : ["--effort", effort],
+            .. folders.Count == 0 ? Array.Empty<string>() : ["--add-dir", .. folders],
+            "--resume", source, "--fork-session", "--session-id", sessionId, "--no-session-persistence",
+            "--tools", "Read,Grep,Glob," + WebTools, "--strict-mcp-config", "--no-chrome",
+            "--settings", $$$"""{"disableAllHooks":true,"crossSessionInbound":"refuse","permissions":{"ask":["{{{WebFetchTool}}}"]}}""",
+            "--permission-prompt-tool", "stdio",
+        ];
+    }
+
+    /// <summary>
     /// 권한 규칙의 절대 경로 모양: <c>C:\Users\x</c> → <c>//c/Users/x</c> (드라이브 소문자 · 콜론 없음).
     /// 2-2 d 실측(2.1.311): <c>Edit(//c/…/**)</c>는 듣고 <c>Edit(//C:/…/**)</c>는 안 듣는다. 드라이브가 없는 경로는 <c>//</c> + 경로.
     /// </summary>

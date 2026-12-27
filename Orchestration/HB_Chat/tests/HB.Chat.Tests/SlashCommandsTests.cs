@@ -13,7 +13,9 @@ public class SlashCommandsTests
     [InlineData("/model", SlashKind.Model, "model", null)]
     [InlineData("/model sonnet", SlashKind.Model, "model", "sonnet")]
     [InlineData("/effort  low ", SlashKind.Effort, "effort", "low")]
-    public void Classify_TakesTheFiveCommands(string text, SlashKind kind, string name, string? arg)
+    [InlineData("/btw", SlashKind.SideAsk, "btw", null)]
+    [InlineData("/btw 이건 왜?", SlashKind.SideAsk, "btw", "이건 왜?")]
+    public void Classify_TakesTheAppsCommands(string text, SlashKind kind, string name, string? arg)
     {
         var cmd = SlashCommands.Classify(text);
         Assert.NotNull(cmd);

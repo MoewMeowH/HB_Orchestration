@@ -123,9 +123,10 @@ public sealed class RemoteGate : IPageFilter
     public static string? AddressHost(IConfiguration configuration) =>
         Uri.TryCreate(configuration["Chat:Remote:Address"]?.Trim(), UriKind.Absolute, out var address) ? address.Host : null;
 
-    /// <summary>폰으로 보낼 방 신호. 터미널 · '!' 명령은 폰에서 막은 기능이라 목록 · 출력도 보내지 않는다 (null이면 안 보냄).</summary>
+    /// <summary>폰으로 보낼 방 신호. 터미널 · '!' 명령 · 옆 질문은 폰에서 막은 기능이라 목록 · 출력도 보내지 않는다 (null이면 안 보냄).</summary>
     public static LiveEvent? ForPhone(LiveEvent ev) =>
-        ev.Kind.StartsWith("term", StringComparison.Ordinal) || ev.Kind.StartsWith("shell-", StringComparison.Ordinal) ? null : ev with { Terminals = null, Shell = null };
+        ev.Kind.StartsWith("term", StringComparison.Ordinal) || ev.Kind.StartsWith("shell-", StringComparison.Ordinal) || ev.Kind.StartsWith("side-ask", StringComparison.Ordinal)
+            ? null : ev with { Terminals = null, Shell = null, SideAsk = null };
 
     /// <summary>PC 주소로 온 요청을 받지 않는 까닭 — Serve를 PC 포트에 잘못 이으면 계정 확인 없이 모든 기능이 열린다. Host는 꾸밀 수 있어 그것만으로는 못 가린다.</summary>
     private static string? PcRefusal(HttpContext ctx, RemoteGate? remote) =>

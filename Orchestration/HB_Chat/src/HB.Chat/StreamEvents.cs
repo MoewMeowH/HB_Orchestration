@@ -172,6 +172,9 @@ public sealed record ResultEvent(bool Ok, string? Text, string? Subtype, double?
     /// <summary>구독 한도에 걸려 끝났다 (api_error — 2.1.358 실측, 이때도 subtype은 success다).</summary>
     public bool LimitReached { get; init; }
 
+    /// <summary>이 턴이 쓴 토큰의 가중 합 (<see cref="UsageShares.Weigh"/>). usage가 없으면 0.</summary>
+    public double Use { get; init; }
+
     /// <summary>
     /// 컨텍스트 창: 마지막 assistant 메시지의 모델과 같은 항목, 없으면 입력이 가장 많은 모델 (/self-review 83b453653b C2 —
     /// 가장 큰 창을 고르면 보조 모델(예 1M)이 섞일 때 막대가 실제보다 여유 있어 보인다). 항목이 없으면 null.
@@ -286,6 +289,7 @@ public static class StreamParser
                 {
                     Models = ModelWindows(e),
                     LimitReached = Str(e, "api_error") == "usage_limit_reached",
+                    Use = e.TryGetProperty("usage", out var use) && use.ValueKind == JsonValueKind.Object ? UsageShares.Weigh(use) : 0,
                 },
                 _ => new OtherEvent(subtype is null ? type : $"{type}/{subtype}"),
             };

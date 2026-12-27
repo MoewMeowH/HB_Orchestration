@@ -94,6 +94,9 @@ public sealed record LiveEvent(string Kind)
     /// <summary>shell-start · snapshot: 사용자가 '!'로 돌리는 명령 (snapshot은 도는 중일 때만).</summary>
     public ShellView? Shell { get; init; }
 
+    /// <summary>side-ask 알림 · snapshot: 이 방의 옆 질문 전체 (없으면 닫혔거나 없음). side-ask-delta 알림은 마지막 답에 이을 Text.</summary>
+    public SideAskView? SideAsk { get; init; }
+
     /// <summary>visit 알림: 외부 에이전트 호출 id · start | end · 계열(gpt · gemini, start만).</summary>
     public string? Call { get; init; }
     public string? Phase { get; init; }
@@ -154,6 +157,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         (this.store, this.transcripts, this.options) = (store, transcripts, options);
         _undo = new RoomUndo(() => options.Value.DataFolder);
         Shell = new ShellCommands(this, () => Log);
+        SideAsks = new SideAsks(this);
     }
 
     /// <summary>한 번에 보낼 수 있는 글 길이 상한 (글자).</summary>
@@ -237,12 +241,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public bool StepsWatch;
         public DateTimeOffset StepsReadAt;
 
-        /// <summary>이번 턴이 쓰기 도구로 부른 파일 (경로 → 서브에이전트가 고쳤는지) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
-        public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>이번 턴의 쓰기 (도구 호출 ID → 파일 · 서브에이전트가 고쳤는지, 실패 · 거절된 것은 뺀다) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
+        public readonly Dictionary<string, (string Path, bool Agent)> TurnWrites = [];
         public int TurnCommands;
-
-        /// <summary>이번 턴의 .cs 쓰기 (도구 호출 ID → 경로). 실패 · 거절된 것은 뺀다. 잠금 안에서.</summary>
-        public readonly Dictionary<string, string> TurnCode = [];
 
         /// <summary>Unity 컴파일 확인(<see cref="StartUnity"/>): 보이는 줄 · 도는 확인의 ID · 아직 확인하지 못한 코드가 있는 Unity 프로젝트 이름. 잠금 안에서.</summary>
         public UnityLine? Unity;
@@ -314,19 +315,20 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     private bool _startsHeld;
 
     /// <summary>
-    /// 도는 방(화면 턴 · 답 뒤에도 프로세스가 남은 쉬는 실행)이 없으면 새 말 받기를 막고 손잡이를 준다 — Dispose하면 풀린다.
-    /// 도는 방이 있거나 이미 막혀 있으면 null (active = 도는 방 수). 검사와 막기가 한 잠금 안이라 그 사이에 방이 시작되지 않는다.
+    /// 도는 방(화면 턴 · 답 뒤에도 프로세스가 남은 쉬는 실행)과 답하는 옆 질문이 없으면 새 말 받기를 막고 손잡이를 준다 — Dispose하면 풀린다. 쉬는 옆 질문은 끝낸다.
+    /// 도는 것이 있거나 이미 막혀 있으면 null (active = 도는 방 수). 검사와 막기가 한 잠금 안이라 그 사이에 방이 시작되지 않는다.
     /// </summary>
     public IDisposable? TryHoldStarts(out int active)
     {
         lock (_startGate)
         {
-            active = 0;
+            active = SideAsks.Answering;
             foreach (var live in _rooms.Values)
                 lock (live.Gate)
                     if (live.Busy || Resting(live)) active++;
             if (active > 0 || _startsHeld) return null;
             _startsHeld = true;
+            SideAsks.EndIdle();
             return new StartHold(this);
         }
     }
@@ -795,6 +797,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
                 Shell = Shell.Snapshot(roomId),
+                SideAsk = SideAsks.Snapshot(roomId),
                 Visits = SnapshotVisits(live),
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
@@ -1451,7 +1454,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (tool.Path is { } edited) Edits?.Add(room.Id, edited, tool.Name);
             NoteTurnTools(live, tools, agent: ev is SubagentToolsEvent);
         }
-        ForgetFailedCode(live, ev);
+        ForgetFailedWrites(live, ev);
         if (ev is UsageEvent calls)
             foreach (var call in calls.Tools)
             {
@@ -1693,6 +1696,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         _disposed = true;
         _unityStop.Cancel();
         Shell.Dispose();
+        SideAsks.Dispose();
         foreach (var live in _rooms.Values)
         {
             lock (live.Gate)

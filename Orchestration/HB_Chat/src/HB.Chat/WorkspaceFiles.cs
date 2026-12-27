@@ -78,7 +78,11 @@ public static partial class WorkspaceFiles
 
     /// <summary>화면에 내주어도 되는 파일이면 그 파일. 찾을 때와 열 때 모두 이것으로 본다.</summary>
     public static FileInfo? Open(string? workspace, string? rel) =>
-        Inside(workspace, rel) is { } file && !rel!.Split('/').Intersect(HiddenFolders, StringComparer.OrdinalIgnoreCase).Any() && !AgyRelay.LooksSecret(file.Name) ? file : null;
+        Inside(workspace, rel) is { } file && !IsSecret(rel!) ? file : null;
+
+    /// <summary>'/' 경로의 이름만 보고 내용을 내주지 않을 파일인지. Windows가 다르게 읽는 이름(8.3 짧은 이름 · 스트림)도 — 이름 검사를 비켜 간다.</summary>
+    internal static bool IsSecret(string rel) =>
+        rel.Contains('~') || rel.Contains(':') || rel.Split('/').Intersect(HiddenFolders, StringComparer.OrdinalIgnoreCase).Any() || AgyRelay.LooksSecret(FileName(rel));
 
     /// <summary>
     /// 작업 폴더 기준 '/' 경로가 가리키는 있는 파일. 작업 폴더 밖 · 경로 중간의 링크나 junction · Windows가 다르게 읽는 이름이면 null.
@@ -123,10 +127,16 @@ public static partial class WorkspaceFiles
         byte[] bytes;
         try { bytes = File.ReadAllBytes(file.FullName); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"파일을 읽지 못했어요: {ex.Message}"); }
+        return TextOf(bytes) is { } text ? (text, null) : (null, "글 파일이 아니라 여기서 열지 않아요.");
+    }
+
+    /// <summary>바이트를 글로 (줄 끝은 \n으로). 글이 아니면 null.</summary>
+    internal static string? TextOf(byte[] bytes)
+    {
         var utf16 = bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..];
-        if (!utf16 && bytes.AsSpan().Contains((byte)0)) return (null, "글 파일이 아니라 여기서 열지 않아요.");
-        try { return (Decode(bytes, new UTF8Encoding(false, throwOnInvalidBytes: true)), null); }
-        catch (DecoderFallbackException) { return (Decode(bytes, Terminals.AnsiEncoding), null); }
+        if (!utf16 && bytes.AsSpan().Contains((byte)0)) return null;
+        try { return Decode(bytes, new UTF8Encoding(false, throwOnInvalidBytes: true)); }
+        catch (DecoderFallbackException) { return Decode(bytes, Terminals.AnsiEncoding); }
     }
 
     private static string Decode(byte[] bytes, Encoding encoding)

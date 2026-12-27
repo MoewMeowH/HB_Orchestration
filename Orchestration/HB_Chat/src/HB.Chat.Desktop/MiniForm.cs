@@ -20,11 +20,9 @@ public sealed class MiniForm : Form
     private string _itemsKey = "";
     private bool _appClosing, _dark;
 
-    /// <summary>펫을 눌러 연 방 — 숨길 때까지 자동 전환하지 않는다. 숨기거나 직접 고르면 null.</summary>
-    private string? _held;
+    private readonly MiniChoice _choice = new();
 
-    /// <summary>고정한 방 (null = 자동).</summary>
-    public string? Pinned { get; private set; }
+    private readonly MiniTrip _trip = new();
 
     /// <summary>지금 띄운 방 — 미니 화면의 실제 주소를 따라간다 (SourceChanged).</summary>
     public string? Current { get; private set; }
@@ -57,8 +55,7 @@ public sealed class MiniForm : Form
         _rooms.SelectionChangeCommitted += (_, _) =>
         {
             if (_rooms.SelectedItem is not RoomItem item) return;
-            Pinned = item.Id; // null이면 자동
-            _held = null; // 직접 고르면 펫으로 연 방 붙잡기도 푼다
+            _choice.Pin(item.Id); // null이면 자동
             if ((item.Id ?? MiniRoom.Next(_last, null, null)) is { } id && id != Current) ShowRoom(id);
         };
         // 쓰는 중이라 미룬 자동 전환은 미니 창에서 나갈 때 다시 본다
@@ -73,7 +70,14 @@ public sealed class MiniForm : Form
     }
 
     /// <summary>WebView2 설정이 끝난 뒤 (큰 창이 부름): 미니 화면이 다른 주소로 가면 따라간다.</summary>
-    public void Attach() => View.CoreWebView2.SourceChanged += (_, _) => OnSource(View.CoreWebView2.Source);
+    public void Attach()
+    {
+        var core = View.CoreWebView2;
+        core.SourceChanged += (_, _) => OnSource(core.Source);
+        core.NavigationStarting += (_, e) => _trip.Started(MainForm.RoomIdOf(e.Uri, _chatUrl), e.NavigationId);
+        // 취소된 이동은 앞 화면이 그대로 있다 — 지금 방을 실제 주소로 되돌린다
+        core.NavigationCompleted += (_, e) => { if (_trip.Failed(e.NavigationId)) Current = MainForm.RoomIdOf(core.Source, _chatUrl); };
+    }
 
     /// <summary>
     /// 미니 화면 주소가 바뀜: 방 주소면 그 방을 지금 방으로, ?view=mini가 빠졌으면(오류 때 다시 열기 등) 붙여 다시 연다.
@@ -84,7 +88,13 @@ public sealed class MiniForm : Form
         if (!Uri.TryCreate(source, UriKind.Absolute, out var u) || !NavigationPolicy.SameOrigin(u, _chatUrl)) return;
         if (MainForm.RoomIdOf(source, _chatUrl) is { } id)
         {
-            Current = id;
+            if (!_trip.Reached(id)) return;
+            if (id != Current)
+            {
+                Current = id;
+                _choice.Move(id, _last);
+                FillRooms(); // 고정이 옮겨 갔으면 위 줄도
+            }
             if (!u.Query.Contains("view=mini", StringComparison.OrdinalIgnoreCase)) ShowRoom(id);
         }
         else if (Current is { } back) ShowRoom(back);
@@ -93,11 +103,17 @@ public sealed class MiniForm : Form
     /// <summary>방 목록이 바뀌었을 때 (UI 스레드). 목록이 실제로 바뀌었을 때만 고르기 칸을 다시 채운다 (열어 둔 칸이 닫히지 않게 — C2).</summary>
     public void UpdateRooms(IReadOnlyList<RoomState> rooms)
     {
+        if (!ReferenceEquals(rooms, _last)) _choice.KeepPin(rooms); // 창을 열 때는 같은 목록을 다시 준다
         _last = rooms;
-        Pinned = MiniRoom.KeepPin(rooms, Pinned);
+        FillRooms();
+        Follow();
+    }
+
+    private void FillRooms()
+    {
         var items = new List<RoomItem> { new(null, "자동 (승인 · 답 기다림 · 최근 방)") };
-        items.AddRange(rooms.Select(r => new RoomItem(r.Id, Label(r))));
-        var key = string.Join("\n", items.Select(i => i.Id + "\t" + i.Label)) + "\n" + Pinned;
+        items.AddRange(_last.Select(r => new RoomItem(r.Id, Label(r))));
+        var key = string.Join("\n", items.Select(i => i.Id + "\t" + i.Label)) + "\n" + _choice.Pinned;
         // 펼쳐 둔 동안은 다시 채우지 않는다 — 닫힌 뒤 다음 목록 갱신에 맞춘다
         if (key != _itemsKey && !_rooms.DroppedDown)
         {
@@ -105,18 +121,16 @@ public sealed class MiniForm : Form
             _rooms.BeginUpdate();
             _rooms.Items.Clear();
             _rooms.Items.AddRange([.. items]);
-            _rooms.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Id == Pinned));
+            _rooms.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Id == _choice.Pinned));
             _rooms.EndUpdate();
         }
-        Follow();
     }
 
     /// <summary>자동 · 고정 규칙으로 방을 바꾼다. 미니 창에서 쓰는 중(앞 창)이면 바꾸지 않는다 — 처음 띄울 때는 바꾼다.</summary>
     private void Follow()
     {
         if (Current is not null && ActiveForm == this) return;
-        if (_held is not null && Visible) return; // 펫을 눌러 연 방은 숨길 때까지 그대로
-        if (MiniRoom.Next(_last, Pinned, Current) is { } next) ShowRoom(next);
+        if (_choice.Next(_last, Current, Visible) is { } next) ShowRoom(next);
     }
 
     private static string Label(RoomState r)
@@ -130,7 +144,9 @@ public sealed class MiniForm : Form
     {
         if (!MainForm.IsRoomId(id) || View.CoreWebView2 is null) return;
         Current = id;
-        View.CoreWebView2.Navigate(new Uri(_chatUrl, $"/Room/{id}?view=mini").AbsoluteUri);
+        var url = new Uri(_chatUrl, $"/Room/{id}?view=mini").AbsoluteUri;
+        _trip.Start(url == View.CoreWebView2.Source ? null : id); // 같은 주소를 다시 열면 주소가 바뀌었다는 알림이 없다
+        View.CoreWebView2.Navigate(url);
     }
 
     /// <summary>
@@ -182,7 +198,7 @@ public sealed class MiniForm : Form
         }
         WindowState = FormWindowState.Normal;
         Bounds = PetPlace.MiniNear(pet, Size, Screen.FromRectangle(pet).WorkingArea);
-        _held = roomId;
+        _choice.Held = roomId;
         if (roomId is not null && roomId != Current) ShowRoom(roomId);
         Show();
         Activate();
@@ -191,7 +207,7 @@ public sealed class MiniForm : Form
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (!Visible) _held = null; // 숨기면 펫으로 연 방 붙잡기를 푼다 — 다음부터 다시 자동
+        if (!Visible) _choice.Held = null; // 숨기면 펫으로 연 방 붙잡기를 푼다 — 다음부터 다시 자동
     }
 
     /// <summary>닫기(X)는 숨김. 앱이 끝날 때(<see cref="CloseForExit"/>)만 진짜 닫힌다.</summary>

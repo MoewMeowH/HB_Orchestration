@@ -138,6 +138,28 @@ public sealed class ClaudeArgsTests
     }
 
     [Fact]
+    public void SideAsk_ForksWithoutRecord_ReadsAndWebOnly()
+    {
+        const string fresh = "25eb061e-7153-4c14-83ba-083385ed6945";
+        var args = ClaudeArgs.SideAsk(Sid, fresh, "opus", "high", ["C:/data/a", "C:/data/b"], Models);
+        var joined = Joined(args);
+        Assert.Contains("--model | opus | --effort | high | --add-dir | C:/data/a | C:/data/b | ", joined);
+        Assert.Contains($"--resume | {Sid} | --fork-session | --session-id | {fresh} | --no-session-persistence", joined);
+        Assert.Contains("--tools | Read,Grep,Glob,WebSearch,WebFetch | --strict-mcp-config", joined);
+        // --disallowedTools는 앞 대화의 캐시를 잃는다, 방의 규칙 글 · MCP 서버 · 압축 기준은 붙이지 않는다
+        foreach (var not in new[] { "--disallowedTools", "--mcp-config", "--append-system-prompt", "--autocompact", "--permission-mode" }) Assert.DoesNotContain(not, args);
+        using var settings = System.Text.Json.JsonDocument.Parse(args[args.ToList().IndexOf("--settings") + 1]);
+        Assert.True(settings.RootElement.GetProperty("disableAllHooks").GetBoolean());
+        Assert.Equal("WebFetch", settings.RootElement.GetProperty("permissions").GetProperty("ask")[0].GetString()); // 사용자 설정이 미리 허용한 사이트도 앱이 본다
+        Assert.Equal("stdio", args[args.ToList().IndexOf("--permission-prompt-tool") + 1]);
+
+        Assert.DoesNotContain("--add-dir", ClaudeArgs.SideAsk(Sid, fresh, "opus", null, [], Models));
+        Assert.Throws<ArgumentException>(() => ClaudeArgs.SideAsk(Sid, fresh, "gpt", null, [], Models));
+        Assert.Throws<ArgumentException>(() => ClaudeArgs.SideAsk("--x", fresh, "opus", null, [], Models));
+        Assert.Throws<ArgumentException>(() => ClaudeArgs.SideAsk(Sid, fresh, "opus", "ultra", [], Models));
+    }
+
+    [Fact]
     public void AskRunMode_AllowsOtherServerToolsButNotRunMode()
     {
         // 외부 요청 전에 묻기: 서버 전체 대신 도구 넷만 미리 허용 — run_mode는 앱에 물어 카드가 뜬다

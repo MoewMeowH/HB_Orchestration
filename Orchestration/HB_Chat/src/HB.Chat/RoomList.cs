@@ -37,6 +37,9 @@ public sealed record RoomSummary(
 
     /// <summary>Codex 방 (복제할 수 없다).</summary>
     public bool Codex { get; init; }
+
+    /// <summary><see cref="RoomHub.WaitUntil"/> — 기다리는 방의 차례.</summary>
+    public DateTimeOffset? WaitUntil { get; init; }
 }
 
 /// <summary>말풍선 한 쪽: 보일 말들과 그 앞에 더 있는지 (50개씩 위로 불러오기).</summary>
@@ -79,6 +82,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             Lead = room.Lead,
             Pinned = room.Pinned,
             Codex = room.IsCodexConductor,
+            WaitUntil = hub.WaitUntil(room.Id),
         };
     }
 

@@ -9,6 +9,7 @@ import "./shared/base.css";
 import "./rooms/rooms.css";
 import "./chat/chat.css";
 import "./chat/embeds.css";
+import "./chat/sideAsk.css";
 import "./chat/enrich.css";
 import "./cards/cards.css";
 import "./side/side.css";

@@ -24,6 +24,20 @@ export interface AgyJson {
   lastCanary?: string | null;
 }
 
+export interface AnswerChangesJson {
+  answers: TurnChangesJson[];
+}
+
+export interface AnswerDiffJson {
+  note?: string | null;
+  lines: DiffLine[];
+}
+
+export interface AnswerFileJson {
+  path: string;
+  why?: string | null;
+}
+
 export interface AnswerJson {
   question: string;
   answer?: string | null;
@@ -440,6 +454,14 @@ export interface HomeWorkspaceJson {
   codex: boolean;
 }
 
+export interface HotkeyState {
+  name: string;
+  keys: string;
+  held: string;
+  error?: string | null;
+  base?: string | null;
+}
+
 export interface LevelJson {
   value: string;
   label: string;
@@ -518,6 +540,7 @@ export interface LiveEvent {
   browser?: BrowserView | null;
   trust?: boolean | null;
   shell?: ShellView | null;
+  sideAsk?: SideAskView | null;
   call?: string | null;
   phase?: string | null;
   agents?: string[] | null;
@@ -897,6 +920,7 @@ export interface RoomRow {
   lead?: string | null;
   pinned: boolean;
   codex: boolean;
+  waitUntil?: string | null;
 }
 
 export interface RoomStatus {
@@ -972,6 +996,13 @@ export interface ShellView {
   output: string;
 }
 
+export interface ShortcutsJson {
+  keys: Record<string, string>;
+  error?: string | null;
+  hotkeys?: HotkeyState[] | null;
+  pausedMs: number;
+}
+
 export interface ShownDocJson {
   html?: string | null;
   text?: string | null;
@@ -992,6 +1023,21 @@ export interface ShownView {
   at: string;
   note?: string | null;
   files: ShownFileView[];
+}
+
+export interface SideAskTurn {
+  question: string;
+  answer: string;
+  note?: string | null;
+  pages: string[];
+}
+
+export interface SideAskView {
+  id: string;
+  turns: SideAskTurn[];
+  busy: boolean;
+  open: boolean;
+  doing?: string | null;
 }
 
 export interface SideJson {
@@ -1112,6 +1158,15 @@ export interface TrashRoomJson {
   title: string;
   deletedAt: string;
   daysLeft: number;
+}
+
+export interface TurnChangesJson {
+  line: number;
+  at: string;
+  ask: string;
+  commands: number;
+  hidden: number;
+  files: AnswerFileJson[];
 }
 
 export interface UndoOutcome {

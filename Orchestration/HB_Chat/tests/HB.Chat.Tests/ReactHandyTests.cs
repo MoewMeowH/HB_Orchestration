@@ -109,6 +109,7 @@ public sealed class ReactHandyTests(ChatApp app, ChatBrowser browser) : IClassFi
         // 명령: 고정, 곁칸 탭, 페이지
         async Task RunAsync(string text, string key)
         {
+            await page.WaitForAsync("!document.querySelector('.palette')", "앞 명령 창이 닫힘"); // 닫히는 중에 누르면 옛 창에 친다
             await CtrlKAsync(page);
             await page.WaitForAsync("document.querySelector('.palette')", text);
             await TypeAsync(page, text);

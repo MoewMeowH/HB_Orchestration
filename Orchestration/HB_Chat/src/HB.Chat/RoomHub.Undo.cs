@@ -33,9 +33,23 @@ public sealed partial class RoomHub
             {
                 if (tool.Name is "Bash" or "PowerShell") live.TurnCommands++;
                 if (tool.Path is not { } path || FullPath(path) is not { } full) continue;
-                live.TurnFiles[full] = agent && live.TurnFiles.GetValueOrDefault(full, true);
-                if (tool.Id is { } call && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) live.TurnCode[call] = full;
+                live.TurnWrites[tool.Id ?? full] = (full, agent);
             }
+    }
+
+    /// <summary>실패하거나 거절된 쓰기는 고친 것으로 치지 않는다. 중지해서 결과를 받지 못한 것은 고쳤을 수 있어 남긴다.</summary>
+    private static void ForgetFailedWrites(Live live, StreamEvent ev)
+    {
+        IEnumerable<string>? failed = ev switch
+        {
+            DeniedEvent { ToolUseId: { } denied } => [denied],
+            ToolImagesEvent main => main.Results.Where(r => r.IsError).Select(r => r.Id),
+            SubagentResultsEvent sub => sub.Results.Where(r => r.IsError).Select(r => r.Id),
+            _ => null,
+        };
+        if (failed is null) return;
+        lock (live.Gate)
+            foreach (var id in failed) live.TurnWrites.Remove(id);
     }
 
     private void MarkTurn(Room room, Live live)
@@ -44,12 +58,12 @@ public sealed partial class RoomHub
         int commands;
         lock (live.Gate)
         {
-            files = [.. live.TurnFiles.Select(f => (f.Key, f.Value))];
+            files = [.. live.TurnWrites.Values.GroupBy(w => w.Path, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, g.All(w => w.Agent)))];
             commands = live.TurnCommands;
-            live.TurnFiles.Clear();
+            live.TurnWrites.Clear();
             live.TurnCommands = 0;
         }
-        NoteUnity(room, live);
+        NoteUnity(room, live, files.Select(f => f.Path));
         var now = Steps.Files(options.Value.TasksRoot, room.SessionId);
         var todo = live.TurnTodo is { } was && now is not null
             && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
