@@ -14,7 +14,7 @@ public sealed class RemoteDevicesTests : IDisposable
 
     private string File_ => Path.Combine(_dir, "remote-devices.json");
 
-    internal static UserPasskeyInfo Key(byte id) => new([id], [1, 2], DateTimeOffset.UnixEpoch, 0, ["internal"], true, true, true, [], []);
+    internal static UserPasskeyInfo Key(byte id) => new([id], [1, 2], DateTimeOffset.UnixEpoch, 0, ["hybrid", "internal"], true, true, true, [], []);
 
     private RemoteDevices Open() => new(File_, () => _now);
 
@@ -132,6 +132,23 @@ public sealed class RemoteDevicesTests : IDisposable
         Assert.NotNull(devices.Remove("없음"));
     }
 
+    /// <summary>저장하지 못해도 (디스크 가득 · 잠긴 파일) 잃어버린 폰은 지금 바로 막는다.</summary>
+    [Fact]
+    public void Remove_CutsEvenWhenNotSaved()
+    {
+        var devices = Open();
+        var (phone, tablet) = (Add(devices, 1), Add(devices, 2));
+        var end = devices.Find(phone)!.Value;
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Contains("다시 켜면", devices.Remove(devices.All()[0].Id));
+        Assert.True(end.IsCancellationRequested);
+        Assert.Null(devices.Find(phone));
+        Assert.NotNull(devices.LogIn(Key(1), out _));
+        Assert.Null(devices.LogIn(Key(2), out _)); // 다음 저장에서 끊은 것까지 적힌다
+        Assert.NotNull(devices.Find(tablet));
+        Assert.Single(Open().All());
+    }
+
     [Fact]
     public void Rename_KeepsLogin()
     {
@@ -149,6 +166,8 @@ public sealed class RemoteDevicesTests : IDisposable
     [InlineData("{ 깨짐")]
     [InlineData("""{ "version": 1, "devices": [ { "id": "a", "name": "폰" } ], "logins": [] }""")]
     [InlineData("""{ "version": 1, "devices": null, "logins": [] }""")]
+    [InlineData("""{ "version": 1, "devices": [ null ], "logins": [] }""")]
+    [InlineData("""{ "version": 1, "devices": [], "logins": [ null ] }""")]
     [InlineData("""{ "version": 2, "devices": [], "logins": [] }""")]
     public void BrokenFile_NotOverwritten(string text)
     {

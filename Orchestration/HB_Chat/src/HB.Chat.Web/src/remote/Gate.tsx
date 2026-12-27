@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getJson, HttpError, loginNeeded } from "../shared/api";
 
 /** 폰 입구로 연 화면인가 — 서버가 첫 문서에 표시한다. PC에서 연 화면에는 로그인이 없다. */
 export const phone = "remote" in document.documentElement.dataset;
 
-interface Entry { loggedIn: boolean; hasDevices: boolean }
+/** until = 들어온 것이 끝나는 때 (이 기기 시계, 0이면 안 들어옴). */
+interface Entry { until: number; hasDevices: boolean }
 
 /** 지문으로 들어온 동안만 안을 보인다. 로그인이 끝나면(시간이 다 됨 · PC에서 끊음) 다시 지문 화면이 된다. */
 export function Gate({ children }: { children: ReactNode }) {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const asked = useRef(0);
   const check = useCallback(async () => {
+    const mine = ++asked.current; // 겹쳐 물으면 마지막 답만 쓴다 — 늦게 온 앞 답이 방금 들어온 것을 덮지 않게
     try {
-      setEntry(await getJson<Entry>("/remote/state"));
+      const { leftMs, hasDevices } = await getJson<{ leftMs: number; hasDevices: boolean }>("/remote/state");
+      if (mine !== asked.current) return;
+      setEntry({ until: leftMs > 0 ? Date.now() + leftMs : 0, hasDevices });
       setError(null);
     } catch (e) {
-      setError(why(e)); // 앞서 본 것이 있으면 그대로 둔다 — 망이 끊긴 것은 안쪽 화면이 알린다
+      if (mine === asked.current) setError(why(e)); // 들어와 있으면 그대로 둔다 — 망이 끊긴 것은 안쪽 화면이 알린다
     }
   }, []);
   useEffect(() => {
@@ -24,12 +29,22 @@ export function Gate({ children }: { children: ReactNode }) {
     addEventListener(loginNeeded, again);
     return () => removeEventListener(loginNeeded, again);
   }, [check]);
-  if (entry?.loggedIn) return children;
+  const until = entry?.until ?? 0;
+  // PC에 닿지 않아도 시간이 다 되면 닫는다. 폰이 자는 동안에는 타이머가 멈추므로 다시 켤 때 시계로 본다
+  useEffect(() => {
+    if (!until) return;
+    const close = () => setEntry((e) => e && { ...e, until: 0 });
+    const look = () => { if (Date.now() >= until) close(); };
+    const timer = setTimeout(close, until - Date.now());
+    document.addEventListener("visibilitychange", look);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", look); };
+  }, [until]);
+  if (until) return children;
   return (
     <main className="gate">
       <h1>HB Chat</h1>
-      {entry ? <Enter hasDevices={entry.hasDevices} onIn={check} />
-        : error ? <><p className="error-line" role="alert">{error}</p><button type="button" className="btn" onClick={() => void check()}>다시</button></>
+      {error ? <><p className="error-line" role="alert">{error}</p><button type="button" className="btn" onClick={() => void check()}>다시</button></>
+        : entry ? <Enter hasDevices={entry.hasDevices} onIn={check} />
           : <p className="muted">여는 중…</p>}
     </main>
   );
@@ -79,7 +94,7 @@ async function register(code: string) {
   try {
     made = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) });
   } catch (e) {
-    throw e instanceof DOMException && e.name === "InvalidStateError" ? new Error("이 기기는 이미 등록돼 있어요. \"지문으로 들어가기\"를 눌러 주세요.") : e;
+    throw e instanceof DOMException && e.name === "InvalidStateError" ? new Error("이 기기에서 쓸 수 있는 열쇠가 이미 등록돼 있어요 (같은 구글 계정의 다른 기기에서 등록한 것일 수도 있어요). \"지문으로 들어가기\"를 눌러 주세요.") : e;
   }
   await send("register/finish", { id, credential: JSON.stringify(made), name });
 }

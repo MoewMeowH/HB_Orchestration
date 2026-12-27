@@ -29,13 +29,13 @@ export function Remote({ active }: TabProps) {
           <More>한 번 들어오면 12시간 동안 지문을 다시 묻지 않아요. 폰을 잃어버렸으면 여기서 끊으세요 — 열려 있던 화면도 바로 닫혀요.</More>
           {code && <><p className="pair-code">{code.slice(0, 4)} {code.slice(4)}</p><p className="muted note">{clock(data.codeUntil!)}까지, 한 번만 쓸 수 있어요.</p></>}
           <p><button type="button" className="btn" disabled={save.busy || !!data.loadError} onClick={() => void save.run("RemoteCode")}>{code ? "번호 새로 만들기" : "등록 번호 만들기"}</button></p>
+          {data.devices.length > 0 && (
+            <ul className="set-rows">
+              {data.devices.map((d) => <Device key={d.id} d={d} max={data.maxName} busy={save.busy} onRename={(name) => save.run("RemoteRename", { id: d.id, name })}
+                onRemove={() => { if (confirm(`"${d.name}"을(를) 끊을까요?\n바로 들어오지 못하게 되고, 다시 쓰려면 번호로 새로 등록해야 해요.`)) void save.run("RemoteRemove", { id: d.id }); }} />)}
+            </ul>
+          )}
         </>
-      )}
-      {data.devices.length > 0 && (
-        <ul className="set-rows">
-          {data.devices.map((d) => <Device key={d.id} d={d} max={data.maxName} busy={save.busy} onRename={(name) => save.run("RemoteRename", { id: d.id, name })}
-            onRemove={() => { if (confirm(`"${d.name}"을(를) 끊을까요?\n바로 들어오지 못하게 되고, 다시 쓰려면 번호로 새로 등록해야 해요.`)) void save.run("RemoteRemove", { id: d.id }); }} />)}
-        </ul>
       )}
     </Section>
   );

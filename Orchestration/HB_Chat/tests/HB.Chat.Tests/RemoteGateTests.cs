@@ -203,8 +203,9 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
             Assert.False(code is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"{url}: {code}");
             Assert.DoesNotContain("잠긴 방", text);
         }
-        Assert.Equal("""{"loggedIn":false,"hasDevices":true}""", (await Phone("/remote/state", cookie: cookie)).Text);
-        Assert.Equal("""{"loggedIn":true,"hasDevices":true}""", (await Phone("/remote/state")).Text);
+        Assert.Equal("""{"leftMs":0,"hasDevices":true}""", (await Phone("/remote/state", cookie: cookie)).Text);
+        var left = (double)JsonNode.Parse((await Phone("/remote/state")).Text)!["leftMs"]!;
+        Assert.InRange(left, 1, remote.Devices.LoginLife.TotalMilliseconds);
     }
 
     /// <summary>기기를 끊거나 시간이 다 되면 열려 있던 실시간 연결도 바로 닫힌다.</summary>
@@ -231,6 +232,37 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 Assert.Null(await Rest(stream, limit.Token));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms")).Code); // 다른 기기는 그대로
+    }
+
+    /// <summary>끊을 때 본문을 아직 보내는 중이던 요청 — 나머지를 보내도 처리기가 돌지 않게 연결째 끊는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Phone_LoginEnds_HalfSentPostIsCut(bool tokenInHeader)
+    {
+        var room = App.Room("보내던 방");
+        var cookie = remote.SignIn();
+        using var fresh = new HttpClient(new HttpClientHandler { UseCookies = false });
+        using var ask = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{remote.Port}/v2/token");
+        ask.Headers.Host = RemoteApp.Host;
+        ask.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        using var got = await fresh.SendAsync(ask);
+        var token = (string)JsonNode.Parse(await got.Content.ReadAsStringAsync())!["token"]!;
+        cookie += "; " + got.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, remote.Port);
+        await using var stream = tcp.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"POST /Room/{room.Id}?handler=MarkRead HTTP/1.1\r\nHost: {RemoteApp.Host}\r\n{RemoteGate.LoginHeader}: {RemoteApp.Login}\r\nCookie: {cookie}\r\n"
+            + $"Origin: https://{RemoteApp.Host}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n{(tokenInHeader ? $"RequestVerificationToken: {token}\r\n" : "")}\r\nx=1"));
+        using var reader = new StreamReader(stream);
+        Assert.Equal("HTTP/1.1 100 Continue", await reader.ReadLineAsync(limit.Token)); // 문지기를 지나 본문을 읽기 시작했다
+        Assert.Equal("", await reader.ReadLineAsync(limit.Token));
+        Assert.Null(remote.Devices.Remove(remote.Devices.All()[^1].Id));
+        string? answer = null;
+        try { answer = await reader.ReadLineAsync(limit.Token); }
+        catch (IOException) { }
+        Assert.Null(answer);
     }
 
     /// <summary>연결이 닫힐 때까지 읽는다 — 닫히면 null.</summary>
@@ -271,6 +303,14 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.True(again == HttpStatusCode.OK, login);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send("/remote/login/finish", new { id = (string)JsonNode.Parse(login)!["id"]!, credential = """{"id":"AQ","type":"public-key"}""" })).Item1);
         Assert.Equal(before, remote.Devices.All().Count);
+
+        // 그 기기에 든 열쇠만 찾게 한다 — hybrid가 있으면 등록하지 않은 PC에서 QR로 폰 열쇠를 써 들어올 수 있다
+        Assert.All(JsonNode.Parse(login)!["options"]!["allowCredentials"]!.AsArray(), k => Assert.Equal("""["internal"]""", k!["transports"]!.ToJsonString()));
+
+        // 지문 창을 띄우기만 하고 끝내지 않은 것은 쌓이지 않는다
+        var first = (string)JsonNode.Parse((await Send("/remote/login", new { })).Item2)!["id"]!;
+        for (var i = 0; i < RemoteLogin.MaxWaiting; i++) await Send("/remote/login", new { });
+        Assert.Contains("시간이 지났어요", (await Send("/remote/login/finish", new { id = first, credential = "{}" })).Item2);
     }
 
     /// <summary>등록 시작 · 이름 · 끊기는 PC 설정에서만, 로그인 주소는 폰 입구에서만.</summary>
@@ -466,6 +506,17 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         other.Start();
         using var app = RemoteApp.Start(((IPEndPoint)other.LocalEndpoint).Port);
         await AssertNoEntrance(app);
+        // 폰을 받는 앱은 따로 있다 — 여기서 끊었다고 하면 그 폰은 그대로 쓰고 있다
+        var devices = app.Services.GetRequiredService<RemoteDevices>();
+        RemoteDevicesTests.Add(devices, 1);
+        var id = Assert.Single(devices.All()).Id;
+        using var http = new AppClient(app);
+        foreach (var handler in new[] { "RemoteCode", "RemoteRename", "RemoteRemove" })
+        {
+            var (code, text) = await http.PostAsync("/Settings?handler=" + handler, ("id", id), ("name", "바꾼 이름"));
+            Assert.True(code == HttpStatusCode.BadRequest && text.Contains("폰 입구를 연 앱"), $"{handler}: {code} {text}");
+        }
+        Assert.Equal("폰", Assert.Single(devices.All()).Name);
         // 입구를 못 열었어도 폰 주소는 지휘자에게 막는다 — 같은 설정으로 먼저 켠 앱이 받고 있을 수 있다
         Assert.True(app.Services.GetRequiredService<AgentBrowser>().IsForbidden(new Uri($"https://{RemoteApp.Host}/")));
     }

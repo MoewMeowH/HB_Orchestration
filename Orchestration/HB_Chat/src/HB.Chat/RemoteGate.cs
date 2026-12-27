@@ -42,6 +42,7 @@ public sealed class RemoteGate : IPageFilter
     /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>
     private static readonly string[] CodePaths = ["/chat.embeds.js", "/chat.util.js", "/v2/token"];
     private static readonly PathString[] CodeFolders = ["/v2/assets", "/lib"];
+    /// <summary>로그인 주소만 두는 곳 — 이 아래는 지문으로 들어오기 전에도 모두 열린다.</summary>
     private static readonly PathString LoginFolder = "/remote";
 
     private readonly int _port;
@@ -137,7 +138,8 @@ public sealed class RemoteGate : IPageFilter
 
     /// <summary>
     /// 다른 문지기보다 먼저 부른다 (입구가 없어도 — PC 주소를 지킨다). 통과한 폰 요청은 https로 표시한다: Serve가 https를 풀어 넘기므로,
-    /// 안 하면 같은 출처 검사에서 걸린다. 로그인이 끝나면(시간이 다 됨 · 기기를 끊음) 그 로그인으로 온 요청도 끊는다 — 열려 있던 실시간 연결로 글이 더 가지 않게.
+    /// 안 하면 같은 출처 검사에서 걸린다. 로그인이 끝나면(시간이 다 됨 · 기기를 끊음) 그 로그인으로 온 요청은 연결째 끊는다 — 열려 있던 실시간 연결로 글이 더 가지 않고,
+    /// 보내던 요청의 나머지를 받아 처리하지도 않게.
     /// </summary>
     public static void Use(WebApplication app, RemoteGate? remote)
     {
@@ -161,8 +163,7 @@ public sealed class RemoteGate : IPageFilter
                 await Refuse(ctx, StatusCodes.Status401Unauthorized, NeedsLogin);
                 return;
             }
-            using var live = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, ended);
-            ctx.RequestAborted = live.Token;
+            using var cut = ended.Register(ctx.Abort);
             await next();
         });
     }

@@ -173,4 +173,47 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
 
         Assert.Single(Devices.All());
     }
+
+    /// <summary>폰이 PC에 닿지 않는 동안에도 시간이 다 되면 닫히고, 들어온 것을 확인하지 못했으면 까닭을 보인다.</summary>
+    [ReactFact]
+    public async Task Phone_Unreachable_StillLocksAndTellsWhy()
+    {
+        const string Again = ".gate > .error-line + .btn";
+        const string Unreachable = "document.querySelector('.gate .error-line')?.textContent.includes('닿지 못했어요')";
+        RemoveAll();
+        Assert.Null(Devices.NewCode());
+        await using var phone = await PhoneAsync("/", "#gate-code");
+        var life = Devices.LoginLife;
+        try
+        {
+            Devices.LoginLife = TimeSpan.FromSeconds(4);
+            await RegisterAsync(phone, Devices.Code!.Digits);
+            await phone.WaitForAsync("document.querySelector('.app .sidebar')", "들어옴");
+            await phone.EvalAsync("window.realFetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('offline'))");
+            await phone.WaitForAsync($"document.querySelector('{Fingerprint}') && !document.querySelector('.app')", "물어보지 못해도 시간이 다 되면 닫힘");
+        }
+        finally { Devices.LoginLife = life; }
+        await phone.EvalAsync($"document.querySelector('{Fingerprint}').click()");
+        await phone.WaitForAsync(Unreachable, "닿지 못한 까닭");
+
+        // 지문은 됐는데 들어왔는지 묻는 것만 실패
+        await phone.EvalAsync("window.fetch = (u, o) => String(u).startsWith('/remote/state') ? Promise.reject(new TypeError('offline')) : window.realFetch(u, o)");
+        await phone.EvalAsync($"document.querySelector('{Fingerprint}').click()");
+        await phone.WaitForAsync($"document.querySelector('{Again}') && {Unreachable}", "들어왔는지 묻지 못한 까닭과 다시 단추");
+        await phone.EvalAsync($"window.fetch = window.realFetch; document.querySelector('{Again}').click()");
+        await phone.WaitForAsync("document.querySelector('.app .sidebar')", "다시 물으면 들어와 있다");
+
+        // 겹쳐 물었을 때 늦게 온 앞 답은 버린다
+        await phone.EvalAsync("""
+            (() => {
+              let n = 0;
+              window.fetch = (u, o) => !String(u).startsWith("/remote/state") || ++n > 1 ? window.realFetch(u, o)
+                : new Promise((done) => setTimeout(() => { done(Response.json({ leftMs: 0, hasDevices: true })); setTimeout(() => { window.lateAnswered = true; }, 200); }, 800));
+              dispatchEvent(new Event("hbchat-login-needed"));
+              dispatchEvent(new Event("hbchat-login-needed"));
+            })()
+            """);
+        await phone.WaitForAsync("window.lateAnswered", "늦은 답이 옴");
+        Assert.False(await phone.EvalAsync<bool>("!!document.querySelector('.gate')"));
+    }
 }

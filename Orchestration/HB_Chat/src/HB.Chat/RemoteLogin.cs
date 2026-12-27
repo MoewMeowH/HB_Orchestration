@@ -16,6 +16,8 @@ public static class RemoteLogin
     private const string OwnerId = "owner";
     /// <summary>지문 창을 띄워 두고 기다리는 시간 (패스키 기본값과 같다).</summary>
     private static readonly TimeSpan WaitLife = TimeSpan.FromMinutes(5);
+    /// <summary>띄워 두는 지문 창 수 — 넘으면 오래된 것부터 버린다.</summary>
+    internal const int MaxWaiting = 50;
 
     public static void AddRemoteLogin(this IServiceCollection services, RemoteGate? remote)
     {
@@ -28,7 +30,7 @@ public static class RemoteLogin
         {
             o.ServerDomain = remote.Address.Host;
             o.UserVerificationRequirement = "required"; // 지문 · 얼굴 · 잠금 번호를 꼭 받는다
-            o.AuthenticatorAttachment = "platform"; // 그 기기에 든 열쇠만 (USB 열쇠 · 다른 폰 X)
+            o.AuthenticatorAttachment = "platform"; // 등록은 그 기기에 든 열쇠만 (USB 열쇠 · 다른 폰 X). 들어올 때는 DeviceKey.Open의 transports가 정한다
             o.ResidentKeyRequirement = "preferred";
             o.AuthenticatorTimeout = WaitLife;
             o.ValidateOrigin = c => ValueTask.FromResult(!c.CrossOrigin && c.Origin == origin);
@@ -46,6 +48,7 @@ public static class RemoteLogin
         {
             var now = devices.Clock();
             foreach (var (old, w) in waiting) if (w.Until <= now) waiting.TryRemove(old, out _);
+            if (waiting.Count >= MaxWaiting) waiting.TryRemove(waiting.MinBy(w => w.Value.Until).Key, out _);
             var id = RemoteDevices.Secret();
             waiting[id] = new(state!, ticket, now + WaitLife);
             return Results.Json(new { id, options = JsonSerializer.Deserialize<JsonElement>(options) });
@@ -66,7 +69,7 @@ public static class RemoteLogin
         group.MapGet("/state", (HttpContext ctx) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { loggedIn = devices.Find(ctx.Request.Cookies[Cookie]) is not null, hasDevices = devices.All().Count > 0 });
+            return Results.Json(new { leftMs = (long)devices.Left(ctx.Request.Cookies[Cookie]).TotalMilliseconds, hasDevices = devices.All().Count > 0 });
         });
         group.MapPost("/register", async (Typed body, HttpContext ctx, IPasskeyHandler<Owner> passkeys) =>
         {

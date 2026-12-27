@@ -18,13 +18,14 @@ public sealed partial class SettingsModel
             [.. remoteDevices.All().Select(d => new RemoteDeviceJson(d.Id, d.Name, d.CreatedAt, d.LastLoginAt, d.Key.BackedUp))]));
     }
 
-    public IActionResult OnPostRemoteCode() => RemoteDone(remoteDevices.NewCode(), "remote-code");
-    public IActionResult OnPostRemoteRename(string? id, string? name) => RemoteDone(remoteDevices.Rename(id, name), "remote-renamed");
-    public IActionResult OnPostRemoteRemove(string? id) => RemoteDone(remoteDevices.Remove(id), "remote-removed");
+    public IActionResult OnPostRemoteCode() => RemoteDone(remoteDevices.NewCode, "remote-code");
+    public IActionResult OnPostRemoteRename(string? id, string? name) => RemoteDone(() => remoteDevices.Rename(id, name), "remote-renamed");
+    public IActionResult OnPostRemoteRemove(string? id) => RemoteDone(() => remoteDevices.Remove(id), "remote-removed");
 
-    private IActionResult RemoteDone(string? error, string done)
+    /// <summary>폰 입구를 연 앱에서만 바꾼다 — 같은 폴더로 켠 다른 앱에서 끊으면 폰을 받는 앱은 모른 채 그대로 들이고, 다음 저장 때 되살린다.</summary>
+    private IActionResult RemoteDone(Func<string?> work, string done)
     {
-        Error = error;
-        return error is null ? RedirectToPage(new { done }) : Page();
+        Error = entrance.Address is null ? "폰 입구를 연 앱에서 해 주세요." : work();
+        return Error is null ? RedirectToPage(new { done }) : Page();
     }
 }
