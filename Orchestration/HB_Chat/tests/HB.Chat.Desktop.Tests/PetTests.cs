@@ -289,6 +289,37 @@ public sealed class PetTests : IDisposable
         Assert.Equal(0, sprite.Image.GetPixel(0, 0).A); // 투명도가 살아 있다
     }
 
+    [Theory]
+    [InlineData("crow")]
+    [InlineData("sea_otter")]
+    [InlineData("cloud")]
+    [InlineData("claude_chan")]
+    [InlineData("gpt_chan")]
+    [InlineData("gemini_chan")]
+    public void BuiltinPets_EveryActionAndLookCellDrawn(string pet)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "Pets", pet);
+        var (label, version) = PetSources.Meta(Path.Combine(dir, "pet.json"));
+        Assert.False(string.IsNullOrEmpty(label));
+        Assert.Equal(2, version);
+        using var sprite = PetSprite.Load(Path.Combine(dir, PetSources.SheetFile), version);
+        Assert.Equal((1536, 2288, PetSheet.V2Rows), (sprite.Sheet.Width, sprite.Sheet.Height, sprite.Sheet.Rows));
+        Assert.All(Enum.GetValues<PetAction>(), action =>
+        {
+            var info = PetActions.Info(action, sprite.Sheet.Rows);
+            Assert.Equal(Enumerable.Range(0, info.Frames), sprite.Frames(action));
+            Assert.All(Enumerable.Range(info.Frames, PetSheet.Columns - info.Frames), c => Assert.False(sprite.Occupied(info.Row, c)));
+        });
+        Assert.All(Enumerable.Range(0, PetLook.Directions), d => Assert.Equal(d, PetLook.Playable(d, sprite.Occupied)));
+    }
+
+    [Theory]
+    [InlineData(PetSettings.Small, System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic)] // 절반보다 작다 — Bicubic이면 외곽선이 끊긴다
+    [InlineData(PetSettings.Medium, System.Drawing.Drawing2D.InterpolationMode.Bicubic)]
+    [InlineData(PetSettings.Large, System.Drawing.Drawing2D.InterpolationMode.Bicubic)]
+    public void Scaling_BicubicDownToHalf(int width, System.Drawing.Drawing2D.InterpolationMode mode) =>
+        Assert.Equal(mode, PetForm.Scaling(width, 192));
+
     [Fact]
     public void BrokenOrHugeSheet_ThrowsWhatLoadPetCatches()
     {
