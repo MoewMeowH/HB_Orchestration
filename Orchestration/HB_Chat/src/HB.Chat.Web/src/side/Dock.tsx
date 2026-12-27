@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { RoomInfoJson, RoomRow } from "../api-types";
 import type { FileAt } from "../chat/fileRefs";
 import type { Spot } from "../chat/Find";
+import type { Command } from "../rooms/Palette";
 import { Icon } from "../shared/Icons";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
@@ -24,10 +25,10 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; lead: string; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; commands: Ref<() => Command[]>; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; lead: string; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
 /** 곁칸: 본문과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
+export function Dock({ room, commands, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, `${refresh} ${lead}`); // 브라우저 · 하위 방 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받고, 딸린 총괄 방이 바뀌면 다시 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || info.data?.canLead !== false || subs.length > 0)); // 하위 방 아이콘은 맨 위라, 둘 수 없는 방인 것을 안 뒤에 뺀다 (보통 방에서 아래 아이콘이 밀리지 않게)
@@ -52,6 +53,11 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, lead, 
     else if (same && !railHides) onOpen(false);
   };
   const rail = useRef<HTMLDivElement>(null);
+  const focusTab = (t: Tab) => rail.current?.querySelector<HTMLElement>(`[data-tab="${t}"]`)?.focus();
+  useImperativeHandle(commands, () => () => tabs.map((t) => ({
+    id: `tab-${t}`, name: `곁칸: ${tabNames[t]} 열기`, icon: t,
+    run: () => { pick(t); onOpen(true); requestAnimationFrame(() => focusTab(t)); }, // 접혀 있던 곁칸이 그려진 뒤
+  })));
   const onKeys = (e: KeyboardEvent) => {
     const at = tabs.indexOf(tab);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
@@ -59,7 +65,7 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, lead, 
     e.preventDefault();
     const next = tabs.at(to % tabs.length)!;
     pick(next);
-    rail.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+    focusTab(next);
   };
   // 창이 낮으면 아이콘 줄이 구른다 — 고른 탭은 늘 보이게
   useEffect(() => { if (open) rail.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest" }); }, [open, tab]);

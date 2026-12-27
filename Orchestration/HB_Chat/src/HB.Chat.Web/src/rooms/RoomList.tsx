@@ -30,13 +30,12 @@ export const canPin = (r: RoomRow) => !r.lead || r.pinned;
 
 interface ListProps {
   rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null;
-  company: boolean; onCompany: (on: boolean) => void; search: RefObject<HTMLInputElement | null>;
+  company: boolean; onCompany: (on: boolean) => void; search: RefObject<HTMLInputElement | null>; query: string; onQuery: (text: string) => void;
   onPick: (id: string, line?: number) => void; onHide: () => void; onReload: () => void; go: Go;
 }
 
 export function RoomList(p: ListProps) {
-  const { rooms, side, current, go } = p;
-  const [query, setQuery] = useState("");
+  const { rooms, side, current, go, query, onQuery: setQuery } = p;
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null); // "고르기" 중이면 고른 방들
   const [moving, setMoving] = useState(false); // 고른 방을 휴지통에 넣는 중
   const searching = query.trim() !== "";

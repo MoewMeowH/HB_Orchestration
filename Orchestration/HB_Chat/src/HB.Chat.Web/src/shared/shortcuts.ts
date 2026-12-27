@@ -3,6 +3,7 @@
  * notIn 안에서 누른 것은 안 듣고(터미널은 그 속 프로그램의 키), overDialog가 아니면 다른 창(dialog)이 떠 있을 때도 안 듣는다.
  */
 export const shortcuts = {
+  palette: { code: "KeyK", keys: "Ctrl+K", name: "방 · 명령 찾기", notIn: ".term-host", overDialog: false },
   rooms: { code: "KeyB", keys: "Ctrl+B", name: "방 목록 접기 · 펴기", notIn: ".term-host", overDialog: true },
   find: { code: "KeyF", keys: "Ctrl+F", name: "이 방에서 찾기", notIn: ".term-host, .find", overDialog: false }, // 띠에서 한 번 더 누르면 브라우저 찾기
 } as const;
