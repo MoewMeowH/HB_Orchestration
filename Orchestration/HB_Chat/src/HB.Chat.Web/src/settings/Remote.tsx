@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { RemoteDeviceJson, RemoteJson } from "../api-types";
 import { clock, shortTime } from "../shared/format";
 import { More } from "../shared/rules";
-import { Badge, Loading, Section, useSave, Warn, type TabProps } from "./parts";
+import { Badge, Loading, Saved, Section, useSave, Warn, type TabProps } from "./parts";
 
 /** 폰(다른 PC)의 등록 번호 · 등록한 기기. 폰에서는 설정이 막혀 있어 이 PC에서만 본다. */
 export function Remote({ active, data, error, reload }: TabProps & { data: RemoteJson | null; error: string | null; reload: () => void }) {
@@ -14,6 +14,9 @@ export function Remote({ active, data, error, reload }: TabProps & { data: Remot
     const timer = setInterval(reload, 2000);
     return () => clearInterval(timer);
   }, [active, code, reload]);
+  const saved = useContext(Saved);
+  const count = data?.devices.length;
+  useEffect(() => { if (count !== undefined) saved(); }, [count, saved]); // 폰이 등록을 마치면 왼쪽 분류의 대수도
   if (!data) return <Section id="phone" title="폰에서 쓰기"><Loading error={error} onRetry={reload} /></Section>;
   return (
     <Section id="phone" title="폰에서 쓰기" badge={data.address ? <Badge kind="ok">입구 열림</Badge> : data.closed ? <Badge kind="warn">열지 못함</Badge> : <Badge>꺼짐</Badge>} warn={!!data.closed || !!data.loadError} save={save} also="휴대폰 모바일 핸드폰 원격"

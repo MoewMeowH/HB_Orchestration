@@ -46,6 +46,15 @@ public sealed class StickerPacksTests : IDisposable
     }
 
     [Fact]
+    public void Name_ChosenPack_ElseDefaultPack_ElsePlain()
+    {
+        var packs = new StickerPacks(_stickers, _profiles);
+        Assert.Equal(("고양이", "dog", "기본", "기본"), (packs.Name("cat"), packs.Name("dog"), packs.Name("사라진팩"), packs.Name(null)));
+        string With(string pack) => new StickerPacks(new StickerCatalog(() => new StickerOptions { Dir = _stickers.Options.Dir, DefaultPack = pack }), _profiles).Name(null);
+        Assert.Equal(("고양이", "없는팩"), (With("cat"), With("없는팩")));
+    }
+
+    [Fact]
     public void For_PackFirst_ThenDefault_AndUrl()
     {
         var packs = new StickerPacks(_stickers, _profiles);

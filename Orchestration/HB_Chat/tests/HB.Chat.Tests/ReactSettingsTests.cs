@@ -70,6 +70,40 @@ public sealed class ReactSettingsTests(ChatApp app, ChatBrowser browser) : IClas
         page.AssertNoErrors();
     }
 
+    /// <summary>다른 말로 바꿔 쳐도 모든 탭을 다시 받지 않는다 (데이터 탭은 백업할 파일을 모두 훑는다). 자모만 친 동안은 앞의 결과가 남는다.</summary>
+    [ReactFact]
+    public async Task Search_ChangingTheWord_AsksOnce()
+    {
+        await using var page = await OpenAsync("tab-general");
+        await TypeAsync(page, Find, "백업");
+        await page.WaitForAsync($"({Titles}).includes('백업') && !document.querySelector('.set-panel > .load')", "데이터 탭의 카드");
+        var before = await page.EvalAsync<string>(Titles);
+        const string Asked = "performance.getEntriesByType('resource').filter(e => /DataJson|ConnectJson/.test(e.name)).length";
+        var asked = await page.EvalAsync<int>(Asked);
+        await TypeAsync(page, Find, "ㅇ");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 100))");
+        Assert.Equal(before, await page.EvalAsync<string>(Titles));
+        await TypeAsync(page, Find, "알림");
+        await page.WaitForAsync($"({Titles}).includes('데스크톱 알림')", "새 결과");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 200))");
+        Assert.Equal(asked, await page.EvalAsync<int>(Asked));
+    }
+
+    /// <summary>저장하는 동안 또 고르면(화살표 키를 잇달아 누름) 마지막에 고른 것이 남는다.</summary>
+    [ReactFact]
+    public async Task Theme_PickedWhileSaving_KeepsTheLast()
+    {
+        app.Services.GetRequiredService<ProfileStore>().SetTheme(ProfileStore.ThemeDiscord);
+        await using var page = await OpenAsync("tab-general");
+        await page.WaitForAsync("document.querySelector('[name=theme][value=light]')", "일반 탭");
+        await StubAsync(page, "handler=Theme", 400);
+        await ClickAsync(page, "[name=theme][value=light]");
+        await page.WaitForAsync("document.querySelector('#tab-general .s-body > [role=status]')?.textContent === '처리하는 중…'", "저장하는 중");
+        await ClickAsync(page, "[name=theme][value=system]");
+        await page.WaitForAsync("document.querySelector('[name=theme][value=system]').checked && document.querySelector('#tab-general .ok.note')", "마지막 것");
+        Assert.Equal("system", app.Services.GetRequiredService<ProfileStore>().Theme());
+    }
+
     /// <summary>한 탭을 받지 못했으면 '없다'고만 하지 않는다. 요약을 못 받으면 짐작한 상태 대신 무엇이 있는지만 보인다.</summary>
     [ReactFact]
     public async Task FailedReads_SayTheyFailed()

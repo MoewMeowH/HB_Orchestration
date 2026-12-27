@@ -8,7 +8,7 @@ import { Badge, Section, Toggle, useSave, Warn } from "./parts";
 export function Agy({ agy, reload }: { agy: AgyJson; reload: () => void }) {
   const save = useSave(reload);
   const canary = useSave(reload);
-  const warn = agy.enabled && (agy.problems.length > 0 || (!!agy.version && !agy.verified) || !!agy.relayProblem);
+  const warn = !!agy.loadError || agy.enabled && (agy.problems.length > 0 || (!!agy.version && !agy.verified) || !!agy.relayProblem);
   return (
     <Section id="agy" title="agy (Antigravity CLI)" badge={warn ? <Badge kind="warn">확인 필요</Badge> : agy.enabled ? <Badge kind="ok">켬</Badge> : <Badge>꺼짐</Badge>} desc="요청 · 코드 사본을 agy에 주고 답을 받아요." warn={warn} save={save} also="Gemini Google">
       <p className="callout"><b>보내는 코드는 Google로 가요 — 회사 코드는 회사 정책을 먼저 확인하세요.</b> <code>%TEMP%</code>는 샌드박스에서도 읽히니 민감한 파일을 두지 마세요.</p>

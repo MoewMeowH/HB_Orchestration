@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { AppWritesJson, RoomTitleJson, UnityRowJson, WorkJson, WorkspaceRowJson } from "../api-types";
 import { inApp, roomPage, type Go } from "../shared/nav";
 import { More, unityRule } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { AddRepos } from "./AddRepos";
 import { FolderField } from "./FolderPicker";
-import { AddForm, Badge, Loading, mcpText, saveShown, Section, SwitchRow, Toggle, useSave, Warn, type SetData, type TabProps } from "./parts";
+import { AddForm, Badge, Loading, mcpText, Saved, saveShown, Section, SwitchRow, Toggle, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 export function Work({ active, go }: TabProps & { go: Go }) {
   const { data, error, setData, reload } = useJson<WorkJson>("/Settings?handler=WorkJson", active, 0);
@@ -40,8 +40,9 @@ const workspaceKnown = "이 폴더에서 지휘자가 편집 · 명령 실행을
 function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
   const save = useSave(reload);
   const [adding, setAdding] = useState(false);
+  const saved = useContext(Saved);
   return (
-    <Section title="작업 폴더" badge={<Badge>{data.workspaces.length}개</Badge>} desc="방은 작업 폴더 안에서 읽고 편집하고 명령을 실행해요." save={save} also="워크스페이스 저장소"
+    <Section title="작업 폴더" badge={<Badge>{data.workspaces.length}개</Badge>} desc="방은 작업 폴더 안에서 읽고 편집하고 명령을 실행해요." warn={!!data.workspacesError} save={save} also="워크스페이스 저장소"
       action={<button type="button" className="btn primary" title="규칙 파일 · 훅 · 외부 연결까지 한 번에 맞추고 등록해요. 여러 개도 돼요." onClick={() => setAdding(true)}>저장소 추가</button>}>
       <p className="callout">그 폴더 .mcp.json의 <span className="mono">{data.mcpServer}</span> 서버 명령과 .claude/settings.json의 훅이 <b>승인 없이</b> 돌아요 — 믿을 수 있는 폴더만 더하세요.</p>
       <More>MCP 서버는 읽기 이상 방에서, 명령은 명령 단계부터 돌아요. 설정 파일(appsettings)에 적힌 폴더는 여기서 바꿀 수 없어요. {pathRule} 방이 쓰던 이름도 받지 않아요.</More>
@@ -60,7 +61,7 @@ function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
         ))}
       </ul>
       <p className="muted note"><b>저장소 추가</b>는 규칙 파일 · 훅 · 외부 연결까지 한 번에 맞추고 등록해요 (여러 개도 돼요). 폴더만 등록하려면 아래에 적어요.</p>
-      {adding && <AddRepos mcpServer={data.mcpServer} confirmText={workspaceKnown} onClose={() => { setAdding(false); reload(); }} />}
+      {adding && <AddRepos mcpServer={data.mcpServer} confirmText={workspaceKnown} onClose={() => { setAdding(false); reload(); saved(); }} />}
       <AddForm save={save} handler="AddWorkspace" confirmText={workspaceKnown}>
         <input className="field" name="name" aria-label="작업 폴더 이름" placeholder="이름 (예: MyProject)" maxLength={40} required />
         <FolderField use="workspace" label="작업 폴더 경로" placeholder="절대 경로 (예: F:/AI/MyProject)" />
@@ -77,7 +78,7 @@ function AppWrites({ writes, setData, reload }: { writes: AppWritesJson | null; 
     void saveShown(save, setData, { appWrites: writes }, { appWrites: { ...writes!, ask } }, "AppWrites", { mode: ask ? "ask" : "allow" });
   };
   return (
-    <Section title="앱 단계 폴더 밖 쓰기" badge={writes && (writes.ask ? <Badge kind="ok">묻기</Badge> : <Badge kind="warn">그냥 허용</Badge>)} desc="앱 단계 방에서 지휘자가 작업 폴더 밖에 쓰려 할 때 카드로 물을지 정해요." save={save} also="권한 안전">
+    <Section title="앱 단계 폴더 밖 쓰기" badge={writes && (writes.ask ? <Badge kind="ok">묻기</Badge> : <Badge kind="warn">그냥 허용</Badge>)} desc="앱 단계 방에서 지휘자가 작업 폴더 밖에 쓰려 할 때 카드로 물을지 정해요." warn={!!writes?.loadError} save={save} also="권한 안전">
       <More>Write · Edit로 쓸 때의 규칙이에요. <b>카드로 묻기</b>면 카드에서 허용 · 이 폴더 늘 허용 · 거절을 고르고, 작업 폴더 안 · 자동 메모리 · 아래 늘 허용 폴더는 묻지 않아요. 명령(Bash · PowerShell)으로 쓰는 것은 어느 쪽이든 auto 판정만 받아요. 방의 다음 실행부터 적용돼요.</More>
       {!writes ? <Warn>설정 저장소가 준비되지 않았어요.</Warn> : (
         <>
@@ -133,7 +134,7 @@ function Unity({ data, setData, reload }: PartProps) {
   };
   const check = (on: boolean) => void saveShown(save, setData, { unityCheck: data.unityCheck }, { unityCheck: on }, "UnityCheck", { on: String(on) });
   return (
-    <Section title="Unity 프로젝트" badge={<Badge>{data.unity.length}개</Badge>} desc="명령 · 앱 단계 방의 곁칸 → 연결에서 골라요." save={save} also="유니티 에디터">
+    <Section title="Unity 프로젝트" badge={<Badge>{data.unity.length}개</Badge>} desc="명령 · 앱 단계 방의 곁칸 → 연결에서 골라요." warn={!!data.unityError || !!data.unityCheckError} save={save} also="유니티 에디터">
       <p className="callout">{unityRule}</p>
       <p className="muted note">Unity CLI: <span className="mono wrap">{data.unityCli ?? "찾지 못함 — 연결 탭의 경로에서 고를 수 있어요"}</span></p>
       {data.unityError && <Warn>unity-projects.json을 읽지 못해 더하기 · 지우기를 막았어요 (덮어쓰지 않음): {data.unityError}</Warn>}

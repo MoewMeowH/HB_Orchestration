@@ -38,12 +38,18 @@ export function Settings({ place, warn, onTheme, onRun, go }: { place: { hash: s
   const [seen, setSeen] = useState(place);
   const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([tab])); // 한 번 연 탭은 숨기기만 한다 — 쓰던 글이 남게
   const [query, setQuery] = useState("");
+  const [words, setWords] = useState<string[]>([]);
   const [found, setFound] = useState<ReadonlyMap<string, Found>>(new Map());
   const [bytes, setBytes] = useState<number | null>(null); // 데이터 탭을 연 뒤에만 안다 — 재려면 백업할 파일을 모두 훑는다
   const [saves, setSaves] = useState(0);
-  const words = useMemo(() => wordsOf(query), [query]);
   const searching = words.length > 0;
-  const show = (id: TabId) => { setTab(id); setQuery(""); if (!visited.has(id)) setVisited(new Set([...visited, id])); };
+  const finding = query.trim() !== ""; // 다른 말로 바꾸는 동안에도 켜 둔다 — 꺼졌다 켜지면 모든 탭을 다시 받는다
+  const find = (text: string) => {
+    setQuery(text);
+    const next = wordsOf(text);
+    if (next.length || !text.trim()) setWords(next); // 자모만 친 동안은 앞의 결과를 둔다
+  };
+  const show = (id: TabId) => { setTab(id); find(""); if (!visited.has(id)) setVisited(new Set([...visited, id])); };
   if (seen !== place) {
     setSeen(place);
     const next = tabOf(place.hash);
@@ -85,7 +91,7 @@ export function Settings({ place, warn, onTheme, onRun, go }: { place: { hash: s
     (row.current!.children[next] as HTMLElement).focus();
   };
   const body = (id: TabId) => {
-    const active = searching || id === tab;
+    const active = finding || id === tab;
     switch (id) {
       case "general": return <General active={active} onTheme={onTheme} />;
       case "work": return <Work active={active} go={go} />;
@@ -98,7 +104,7 @@ export function Settings({ place, warn, onTheme, onRun, go }: { place: { hash: s
   const all = [...found.values()];
   const hits = all.filter((f) => f === "hit").length;
   const result = `${hits ? `맞는 카드 ${hits}개` : all.includes("wait") ? "찾는 중…" : "맞는 설정이 없어요"}${hits && all.includes("wait") ? " · 더 찾는 중…" : ""}${all.includes("fail") ? " · 받지 못한 설정이 있어요" : ""}`;
-  const endSearch = () => { setQuery(""); input.current!.focus(); };
+  const endSearch = () => { find(""); input.current!.focus(); };
   return (
     <SectionTarget value={place}><Search value={search}><Saved value={saved}>
       <div className={searching ? "set searching" : "set"} ref={box}>
@@ -106,7 +112,7 @@ export function Settings({ place, warn, onTheme, onRun, go }: { place: { hash: s
           <p className="muted note">지금 상태와 바꿀 것을 한눈에 봐요.</p>
           <div className="set-find">
             <Icon name="search" size={15} />
-            <input ref={input} type="search" className="field" aria-label="설정 찾기" placeholder="설정 찾기 (예: 테마, Unity, MCP)" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={input} type="search" className="field" aria-label="설정 찾기" placeholder="설정 찾기 (예: 테마, Unity, MCP)" value={query} onChange={(e) => find(e.target.value)} />
             {query && <button type="button" className="find-x" title="지우기 (Esc)" aria-label="찾는 글 지우기" onClick={endSearch}><Icon name="x" size={14} /></button>}
           </div>
         </div>

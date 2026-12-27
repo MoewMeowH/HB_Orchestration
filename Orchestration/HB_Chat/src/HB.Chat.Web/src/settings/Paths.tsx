@@ -53,7 +53,7 @@ export function Paths({ data, reload }: { data: ConnectJson; reload: () => void 
     );
   };
   return (
-    <Section id="paths" title="경로" desc="앱이 쓰는 실행 파일과 폴더예요. 고르면 앱을 다시 켜지 않아도 돼요." warn={data.paths.some((p) => p.why && p.from !== "auto")} save={save}>
+    <Section id="paths" title="경로" desc="앱이 쓰는 실행 파일과 폴더예요. 고르면 앱을 다시 켜지 않아도 돼요." warn={!!data.pathsError || data.paths.some((p) => p.why && p.from !== "auto")} save={save}>
       {data.pathsError && <Warn>paths.json을 읽지 못해 고른 값 없이 돌고, 바꾸기도 막았어요 (덮어쓰지 않음): {data.pathsError}</Warn>}
       <ul className="set-rows">{data.paths.filter((p) => Rows[p.key]!.use).map(line)}</ul>
       <details>

@@ -53,8 +53,12 @@ public sealed class ChatApp : IDisposable
     public ChatApp() : this([]) { }
 
     /// <param name="settings">더할 설정 — 시험 앱 기본값보다 먼저다.</param>
-    internal ChatApp(params (string Key, string Value)[] settings)
+    internal ChatApp(params (string Key, string Value)[] settings) : this(null, settings) { }
+
+    /// <param name="prepare">앱이 켜지기 전의 데이터 폴더를 채운다.</param>
+    internal ChatApp(Action<string>? prepare, params (string Key, string Value)[] settings)
     {
+        if (prepare is not null) prepare(Directory.CreateDirectory(Path.Combine(Dir, "data")).FullName);
         Directory.CreateDirectory(Path.Combine(Dir, "ws"));
         // 읽기 방은 작업 폴더 .mcp.json의 기본 서버 항목이 있어야 돈다 (RoomHubTests와 같다)
         File.WriteAllText(Path.Combine(Dir, "ws", ".mcp.json"), """{"mcpServers":{"hb-orchestration":{"command":"dotnet","args":["x.dll"]}}}""");

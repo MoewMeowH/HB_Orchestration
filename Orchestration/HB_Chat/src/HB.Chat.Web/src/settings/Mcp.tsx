@@ -14,7 +14,7 @@ export function Mcp({ data, setData, reload }: { data: ConnectJson; setData: Set
     void saveShown(save, setData, { mcp: data.mcp }, { mcp }, "McpAlwaysOn", { name: m.name, on: String(!m.alwaysOn) });
   };
   return (
-    <Section id="mcp" title="MCP 서버 (앱)" badge={<Badge>{data.mcp.length}개</Badge>} desc={<>여기 더한 서버는 모든 방의 연결 탭에 보이고 방마다 켜요. <b>켠 방에서는 승인 없이 돌고 도구도 묻지 않고 써요.</b></>} save={save}>
+    <Section id="mcp" title="MCP 서버 (앱)" badge={<Badge>{data.mcp.length}개</Badge>} desc={<>여기 더한 서버는 모든 방의 연결 탭에 보이고 방마다 켜요. <b>켠 방에서는 승인 없이 돌고 도구도 묻지 않고 써요.</b></>} warn={!!data.mcpError} save={save}>
       <More>연결 탭에는 "앱 서버"로 보이고 처음에는 꺼져 있어요. '모든 방 기본 켬'을 켜면 모든 방에 켜진 채로 붙고, 방에서 끈 방만 빠져요. 서버가 응답 없이 멈춰 있으면 그 서버를 켠 방은 실행을 새로 띄울 때 시작이 늦어질 수 있어요(약 30초). 작업 폴더 .mcp.json에 같은 이름이 있으면 그쪽을 써요. OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두세요.</More>
       {data.mcpError && <Warn>mcp-servers.json을 읽지 못해 더하기 · 빼기를 막았어요 (덮어쓰지 않음): {data.mcpError}</Warn>}
       {data.mcpWarnings.map((w) => <Warn key={w}>쓰지 않는 항목 — {w}</Warn>)}

@@ -60,6 +60,17 @@ export async function saveShown<T extends object>(save: Save, setData: SetData<T
   return ok;
 }
 
+/** 라디오로 고르기 — 저장하는 동안 또 고르면 마지막 것을 이어서 저장한다. 화살표 키는 지나는 칸마다 고르므로, 버리면 초점과 고른 것이 어긋난다. */
+export function usePick(save: Save, send: (value: string) => void) {
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => {
+    if (next === null || save.busy) return;
+    setNext(null);
+    send(next);
+  });
+  return setNext;
+}
+
 /** 그 폴더 .mcp.json의 서버 항목(state는 서버의 McpState): 실행할 명령, 없거나 못 쓰면 새 방이 어떻게 되는지. */
 export const mcpText = (state: string, command: string | null | undefined) =>
   state === "unreadable" ? ".mcp.json을 읽지 못함 (고치기 전에는 새 방의 첫 말이 막힘)"
@@ -93,7 +104,8 @@ function useFound(box: { current: HTMLElement | null }, also: string) {
   const [matched, setMatched] = useState("");
   // 카드 안의 값은 자식이 그린다 — 그릴 때마다 DOM의 글을 본다 (맞은 뒤에는 보지 않는다)
   useLayoutEffect(() => {
-    if (!asked || matched === asked) return;
+    if (matched === asked) return;
+    if (!asked) { setMatched(""); return; }
     const text = `${also} ${textOf(box.current!)}`.toLowerCase();
     if (words.every((w) => text.includes(w))) setMatched(asked);
   });

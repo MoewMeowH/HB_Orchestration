@@ -64,12 +64,12 @@
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); font-size: 12px; text-align: left; cursor: pointer; }
-.tile:hover { border-color: var(--border-strong); background: var(--bg-elevated); } .tile.warn { border-color: var(--ochre); }
+.tile:hover { border-color: var(--border-strong); background: var(--bg-elevated); } .tile:hover .muted, .pick:hover .s-sub { color: var(--text-secondary); } .tile.warn { border-color: var(--ochre); }
 .tile b { font-size: 15.5px; overflow-wrap: anywhere; } .tile-sub { color: var(--text-secondary); overflow-wrap: anywhere; }
 
 /* 하나를 고르는 카드 — 진짜 라디오는 숨기고 카드가 상태를 보인다 */
 .pick-grid { display: grid; gap: 10px; margin-bottom: 10px; } .pick-grid.two { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); } .pick-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.pick-grid.packs { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); max-height: 344px; padding: 2px; overflow-y: auto; }
+.pick-grid.packs { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); max-height: 344px; padding: 5px; overflow-y: auto; }
 .pick { position: relative; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-canvas); cursor: pointer; } .pick:hover { background: var(--bg-elevated); }
 .pick:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--bg-canvas)); box-shadow: inset 0 0 0 1px var(--accent); }
 .pick.risky:has(:checked) { border-color: var(--ochre); background: color-mix(in srgb, var(--ochre) 9%, var(--bg-canvas)); box-shadow: inset 0 0 0 1px var(--ochre); }
@@ -87,8 +87,8 @@
 .profile-grid form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; } .profile-grid .avatar { flex-basis: 40px; height: 40px; border-radius: 11px; font-size: 16px; }
 .profile-grid .who-key { flex: 1 1 calc(100% - 50px); width: auto; } .profile-grid .color { width: 82px; } .who-name { flex: 1 1 130px; } .who-color { display: flex; align-items: center; gap: 6px; }
 .profile-grid [aria-invalid=true] { border-color: var(--rose); } .swatch { flex: none; width: 32px; height: 30px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); cursor: pointer; }
-.face-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } .face-grid > li { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 10px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-canvas); font-size: 12.5px; text-align: center; } .face-grid .field { width: 100%; }
-@container (max-width: 700px) { .face-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .set-find { flex: 1 1 100%; } }
+.face-grid { grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); } .face-grid > li { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 10px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-canvas); font-size: 12.5px; text-align: center; } .face-grid .field { width: 100%; }
+@container (max-width: 700px) { .set-find { flex: 1 1 100%; } }
 @container (max-width: 460px) { .pick-grid.three { grid-template-columns: minmax(0, 1fr); } .theme-pick { display: flex; align-items: center; gap: 12px; } .theme-pick .thumb { flex: 0 0 96px; height: 48px; margin: 0; } .theme-pick .thumb i { scale: 1 .7; translate: 0 -5px; } .theme-pick .pick-foot { flex: 1; } .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 721px) {
   @container (min-width: 620px) {

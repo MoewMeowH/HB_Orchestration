@@ -73,7 +73,7 @@ public sealed record DataJson(int Files, int Sessions, long Bytes, int RunningRo
 
 /// <summary>
 /// 설정 왼쪽 분류에 보일 지금 상태 — 설정을 열 때마다 받으므로 가벼운 것만 (폴더 훑기 · 백업 크기 계산 · 실행 파일 찾기 없음).
-/// …Warns는 그 분류에서 봐야 할 것의 수 (claude CLI 확인은 화면이 방 목록 칸의 값으로 더한다). Phones는 등록한 기기 수, 폰 입구가 닫혀 있으면 null.
+/// …Warns는 그 분류에서 봐야 할 것의 수 (claude CLI 확인은 화면이 방 목록 칸의 값으로 더한다. agy 설정 검사 · 중계 폴더는 파일을 쓰고 훑는 일이라 세지 않는다 — 연결 탭의 카드에서만). Phones는 등록한 기기 수, 폰 입구가 닫혀 있으면 null.
 /// </summary>
 public sealed record SettingsSummaryJson(string Theme, bool NotifyBody, string Pack, int Workspaces, int Unity, bool AsksOutside, int Mcp, int? Phones, int GeneralWarns, int WorkWarns, int ConnectWarns);
 
@@ -192,7 +192,7 @@ public sealed partial class SettingsModel
             : [new("", packs.DefaultName(), null, Picture(null)), .. list.Select(p => new PackJson(p.Id, p.Name, $"그림 {p.Files}/{total}", Picture(p.Id)))];
         if (pack is not null && list.All(p => p.Id != pack)) options.Add(new(pack, pack, "폴더 없음 — 기본으로 보임", null));
         return Json(new DecorJson(pack ?? "", options,
-            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), FaceCatalog.DefaultTag(f), faces.Url(f, GlobalStickers)))],
+            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), faces.DefaultTag(f), faces.Url(f, GlobalStickers)))],
             faces.KnownTags));
     }
 

@@ -1,12 +1,13 @@
 import type { DecorJson } from "../api-types";
 import { useJson } from "../shared/useRoomJson";
 import { More } from "../shared/rules";
-import { Badge, Loading, saveShown, Section, useSave, type TabProps } from "./parts";
+import { Badge, Loading, saveShown, Section, usePick, useSave, type TabProps } from "./parts";
 
 export function Decor({ active }: TabProps) {
   const { data, error, setData, reload } = useJson<DecorJson>("/Settings?handler=DecorJson", active, 0);
   const pack = useSave(reload);
   const face = useSave(reload);
+  const pickPack = usePick(pack, (value) => { if (data) void saveShown(pack, setData, { pack: data.pack }, { pack: value }, "StickerPack", { pack: value }); });
   if (!data) return <Loading error={error} onRetry={reload} />;
   const saveFaces = (faces: DecorJson["faces"]) => {
     void saveShown(face, setData, { faces: data.faces }, { faces }, "Faces", Object.fromEntries(faces.map((f) => [`face[${f.name}]`, f.tag ?? ""]))); // 서버가 통째로 바꾼다
@@ -22,7 +23,7 @@ export function Decor({ active }: TabProps) {
           <div className="pick-grid packs" role="radiogroup" aria-label="전체 스티커 팩">
             {data.packs.map((p) => (
               <label key={p.value} className="pick pack-pick" title={p.label}>
-                <input type="radio" className="sr-only" name="pack" value={p.value} checked={p.value === data.pack} onChange={() => void saveShown(pack, setData, { pack: data.pack }, { pack: p.value }, "StickerPack", { pack: p.value })} />
+                <input type="radio" className="sr-only" name="pack" value={p.value} checked={p.value === data.pack} onChange={() => pickPack(p.value)} />
                 <span className="face-img">{p.url && <img src={p.url} alt="" loading="lazy" />}</span>
                 <span className="grow"><b className="cut">{p.label}</b>{p.note && <span className="s-sub">{p.note}</span>}</span>
               </label>
@@ -46,7 +47,7 @@ export function Decor({ active }: TabProps) {
             </li>
           ))}
         </ul>
-        <More>기본은 설정 파일의 Chat:Expressions에 적은 것이고, 없으면 괄호 안의 스티커예요. 여기서 고른 것이 먼저예요.</More>
+        <More>괄호 안이 기본이에요 (설정 파일의 Chat:Expressions로 바꿀 수 있어요). 여기서 고른 것이 먼저예요.</More>
       </Section>
     </>
   );

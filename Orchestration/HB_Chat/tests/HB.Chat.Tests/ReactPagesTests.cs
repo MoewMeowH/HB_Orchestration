@@ -196,6 +196,16 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", ("use", "딴것"))).StatusCode);
     }
 
+    /// <summary>읽지 못한 파일은 그 파일을 쓰는 분류의 주의로 센다.</summary>
+    [Fact]
+    public async Task Summary_CountsUnreadFiles_WhereTheyAreUsed()
+    {
+        using var broken = new ChatApp(data => { foreach (var name in new[] { "profiles.json", "workspaces.json", "unity-projects.json", "mcp-servers.json", "paths.json" }) File.WriteAllText(Path.Combine(data, name), "{"); });
+        using var http = new AppClient(broken);
+        var summary = (await http.GetAsync<JsonNode>("/Settings?handler=SummaryJson"))!;
+        Assert.Equal((1, 2, 2), ((int)summary["generalWarns"]!, (int)summary["workWarns"]!, (int)summary["connectWarns"]!));
+    }
+
     /// <summary>탭마다 화면에 그릴 값이 빠짐없이 실린다.</summary>
     [Fact]
     public async Task SettingsJson_EveryTabHasItsValues()

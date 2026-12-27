@@ -36,7 +36,7 @@ export function Connect({ active }: TabProps) {
 }
 
 /** 맨 위 네 칸: 무엇이 되고 무엇을 봐야 하는지. */
-function Health({ data: { tools, cli, mcp }, phone, phoneError }: { data: ConnectJson; phone: RemoteJson | null; phoneError: string | null }) {
+function Health({ data: { tools, cli, mcp, mcpError }, phone, phoneError }: { data: ConnectJson; phone: RemoteJson | null; phoneError: string | null }) {
   const missing = tools.filter((t) => !t.exe).map((t) => t.label);
   const old = tools.filter((t) => t.installed && t.latest && t.installed !== t.latest).length;
   const always = mcp.filter((m) => m.alwaysOn).length;
@@ -45,7 +45,7 @@ function Health({ data: { tools, cli, mcp }, phone, phoneError }: { data: Connec
     <Tiles label="연결 상태" tiles={[
       { to: "cli-tools", label: "CLI 도구", value: `${tools.length - missing.length} / ${tools.length}`, sub: missing.length ? `없음: ${missing.join(" · ")}` : old ? `올릴 것 ${old}개` : "모두 있어요", kind: missing.length ? undefined : "ok" },
       { to: "cli", label: "카드 자가 시험", value: cli.running ? "시험 중" : cli.needsCheck ? "확인 필요" : cli.checked ? "확인함" : "아직 안 함", sub: cli.needsCheck ? `지금 판 ${cli.seen ?? "모름"}` : cli.checked ? `판 ${cli.checked}` : "claude를 한 번 쓰면 판을 알아요", kind: cli.needsCheck ? "warn" : cli.checked ? "ok" : undefined },
-      { to: "mcp", label: "MCP 서버", value: `${mcp.length}개`, sub: always ? `모든 방 기본 켬 ${always}개` : "방마다 켜요" },
+      mcpError ? { to: "mcp", label: "MCP 서버", value: "확인 필요", sub: "목록을 못 읽었어요", kind: "warn" } : { to: "mcp", label: "MCP 서버", value: `${mcp.length}개`, sub: always ? `모든 방 기본 켬 ${always}개` : "방마다 켜요" },
       { to: "phone", label: "폰에서 쓰기", ...(closed ? { value: "확인 필요", sub: phone.closed ? "입구를 열지 못했어요" : "기기 목록을 못 읽었어요", kind: "warn" as const }
         : phone ? phone.address ? { value: `${phone.devices.length}대 등록`, sub: "입구 열림", kind: "ok" as const } : { value: "꺼짐", sub: "입구를 켜지 않았어요" }
           : { value: "—", sub: phoneError ? "받지 못했어요" : "받는 중…" }) },
@@ -121,7 +121,7 @@ function Codex({ data, setData, reload }: { data: ConnectJson; setData: SetData<
     void saveShown(save, setData, { codexFolders: data.codexFolders }, { codexFolders }, "CodexWorkspaces", { names: codexFolders.filter((f) => f.on).map((f) => f.name) });
   };
   return (
-    <Section title="Codex" badge={<Badge>{data.codexFolders.some((f) => f.on) ? `켠 폴더 ${data.codexFolders.filter((f) => f.on).length}개` : "꺼짐"}</Badge>} desc="Codex 방을 만들 작업 폴더를 골라요." save={save} also="OpenAI GPT">
+    <Section title="Codex" badge={<Badge>{data.codexFolders.some((f) => f.on) ? `켠 폴더 ${data.codexFolders.filter((f) => f.on).length}개` : "꺼짐"}</Badge>} desc="Codex 방을 만들 작업 폴더를 골라요." warn={!!data.codexError} save={save} also="OpenAI GPT">
       <p className="callout"><b>Codex는 어느 단계든 디스크 전체를 읽고, 작업 폴더 밖 파일도 OpenAI로 보낼 수 있어요.</b> 사내 자료가 있는 PC에서는 켜지 마세요.</p>
       <More>Codex 방은 OpenAI Codex CLI가 지휘하고, ChatGPT 로그인(터미널에서 <code>codex login</code>)으로 돌아요. 처음에는 고른 폴더가 없어요.</More>
       {data.codexError && <Warn>{data.codexError}</Warn>}

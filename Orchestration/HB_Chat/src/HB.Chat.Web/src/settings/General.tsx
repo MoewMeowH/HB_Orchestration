@@ -3,7 +3,7 @@ import type { GeneralJson, ProfileRowJson, SnippetJson } from "../api-types";
 import { More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { avatarFile } from "./avatarFile";
-import { AddForm, Badge, Loading, saveShown, Section, SwitchRow, useSave, Warn, type SetData, type TabProps } from "./parts";
+import { AddForm, Badge, Loading, saveShown, Section, SwitchRow, usePick, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 /** 카드와 왼쪽 분류에 보일 짧은 이름. 여기 없는 테마는 서버가 준 이름으로. */
 export const themeNames: Record<string, string> = { discord: "어둡게", light: "밝게", system: "시스템 따름" };
@@ -15,6 +15,7 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
   const { data, error, setData, reload } = useJson<GeneralJson>("/Settings?handler=GeneralJson", active, 0);
   const theme = useSave(reload);
   const notify = useSave(reload);
+  const pickTheme = usePick(theme, (value) => { if (data) void saveShown(theme, setData, { theme: data.theme }, { theme: value }, "Theme", { theme: value }).then((ok) => { if (ok) onTheme(); }); });
   if (!data) return <Loading error={error} onRetry={reload} />;
   const nameOf = (value: string) => themeNames[value] ?? data.themes.find((t) => t.value === value)?.label ?? value;
   return (
@@ -24,7 +25,7 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
         <div className="pick-grid three" role="radiogroup" aria-label="화면 테마">
           {[...data.themes].sort((a, b) => themeOrder.indexOf(a.value) - themeOrder.indexOf(b.value)).map((t) => (
             <label key={t.value} className="pick theme-pick" title={t.label}>
-              <input type="radio" className="sr-only" name="theme" value={t.value} checked={data.theme === t.value} onChange={() => void saveShown(theme, setData, { theme: data.theme }, { theme: t.value }, "Theme", { theme: t.value }).then((ok) => { if (ok) onTheme(); })} />
+              <input type="radio" className="sr-only" name="theme" value={t.value} checked={data.theme === t.value} onChange={() => pickTheme(t.value)} />
               <span className={`thumb ${thumbs[t.value] ?? "dark"}`} aria-hidden="true"><span><i /><i /><i /></span><span><i /><i /><i /></span></span>
               <span className="pick-foot"><b>{nameOf(t.value)}</b>{data.theme === t.value && <span className="badge on" aria-hidden="true">사용 중</span>}</span>
             </label>
@@ -46,7 +47,7 @@ interface PartProps { data: GeneralJson; setData: SetData<GeneralJson>; reload: 
 function Profiles({ data, setData, reload }: PartProps) {
   const save = useSave(reload);
   return (
-    <Section title="프로필" badge={<Badge>{data.profiles.length}개</Badge>} desc="말풍선 · 방 목록 · 미니 창에 보일 이름 · 색 · 그림이에요. 비우면 기본값을 써요." save={save} also="아바타 캐릭터">
+    <Section title="프로필" badge={<Badge>{data.profiles.length}개</Badge>} desc="말풍선 · 방 목록 · 미니 창에 보일 이름 · 색 · 그림이에요. 비우면 기본값을 써요." warn={!!data.profilesError} save={save} also="아바타 캐릭터">
       <More>그림은 png · jpg · webp, {data.maxImageKb}KB까지이고 고르면 바로 바뀌어요 (회사 모드에서는 숨겨요). 외부 에이전트는 호출 기록에 나온 이름, 서브에이전트는 종류(기본 종류 · 작업 폴더 .claude/agents)로 나와요.</More>
       {data.profilesError && <Warn>profiles.json을 읽지 못해 저장을 막았어요 (덮어쓰지 않음): {data.profilesError}</Warn>}
       <ul className="profile-grid">
