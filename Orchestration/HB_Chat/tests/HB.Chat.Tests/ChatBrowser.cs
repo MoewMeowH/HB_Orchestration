@@ -248,7 +248,7 @@ public sealed class ChatPage : IAsyncDisposable
 
     /// <summary>
     /// 격리 틀(srcdoc, 다른 출처라 페이지 스크립트로는 안을 못 봄) 안에서 식을 실행한다. Chrome은 sandbox 틀을 따로 떨어진 대상(OOPIF)으로 띄워
-    /// 페이지의 틀 목록에 없다(실측) — 디버깅 목록에서 이 탭에 딸린 iframe 대상을 찾아 거기에 붙는다. 틀은 index번째 (srcdoc만 셈). 아직 없으면 null.
+    /// 페이지의 틀 목록에 없다(실측) — 디버깅 목록에서 이 탭에 딸린 iframe 대상을 찾아 거기에 붙는다. 틀은 index번째 (srcdoc만 셈). 아직 없거나 막 생겨 문서가 비어 있으면 null.
     /// 틀 안 예외는 이 탭의 <see cref="Errors"/>에 잡히지 않는다 (다른 대상).
     /// </summary>
     public async Task<JsonNode?> EvalInFrameAsync(string expression, int index = 0)
@@ -260,6 +260,9 @@ public sealed class ChatPage : IAsyncDisposable
         if (index >= frames.Count) { LastFrameTree = targets.ToJsonString(); return null; }
         await using var frame = new CdpClient();
         await frame.ConnectAsync(new Uri((string)frames[index]!["webSocketDebuggerUrl"]!), default);
+        // 틀이 막 생긴 순간에는 documentElement가 아직 없다(실측) — 그때 식을 돌리면 null을 읽다 던진다
+        var born = await frame.CallAsync("Runtime.evaluate", new JsonObject { ["expression"] = "!!document.documentElement", ["returnByValue"] = true });
+        if (born["result"]?["value"]?.GetValue<bool>() != true) return null;
         var r = await frame.CallAsync("Runtime.evaluate", new JsonObject { ["expression"] = expression, ["awaitPromise"] = true, ["returnByValue"] = true });
         if (r["exceptionDetails"] is { } ex) throw new InvalidOperationException($"틀 안 스크립트 실패: {ex["exception"]?["description"] ?? ex["text"]}\n식: {expression}");
         return r["result"]?["value"];

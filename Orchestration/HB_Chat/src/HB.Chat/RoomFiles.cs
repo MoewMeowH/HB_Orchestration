@@ -24,11 +24,10 @@ internal static class RoomFiles
     public static void Delete(string dataFolder, Room room)
     {
         if (!RoomStore.IsRoomId(room.Id)) return; // 색인을 손으로 고쳤어도 다른 폴더를 지우지 않게
+        // 방금 끝낸 터미널 · 브라우저가 아직 사라지는 중이면 폴더가 잠깐 잡혀 있다 — 바쁜 PC에서는 0.3초를 넘기도 한다(실측). 폴더 모두 합쳐 5초까지
+        var until = Environment.TickCount64 + 5000;
         foreach (var folder in Folders)
-        {
-            // 방금 끝낸 터미널 · 브라우저가 아직 사라지는 중이면 폴더가 잠깐 잡혀 있다
-            for (var attempt = 0; attempt < 6 && !TryDelete(new DirectoryInfo(Path.Combine(dataFolder, folder, room.Id))); attempt++) Thread.Sleep(50);
-        }
+            while (!TryDelete(new DirectoryInfo(Path.Combine(dataFolder, folder, room.Id))) && Environment.TickCount64 < until) Thread.Sleep(50);
         foreach (var (folder, before, after) in Files) TryDelete(new FileInfo(Path.Combine(dataFolder, folder, before + room.Id + after)));
         new CodexChatLog(() => dataFolder).Delete(room.SessionId); // Codex 방 대화 기록은 세션 ID 이름
     }

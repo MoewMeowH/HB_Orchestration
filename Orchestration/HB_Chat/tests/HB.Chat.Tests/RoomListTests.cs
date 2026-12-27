@@ -400,6 +400,20 @@ public sealed class RoomListTests : IDisposable
         Assert.All(files[alive.Id], f => Assert.True(Path.Exists(f), f));
     }
 
+    /// <summary>막 끝낸 터미널이 폴더를 조금 더 잡고 있어도 지운다 — 바쁜 PC에서는 0.3초 넘게 잡고 있었다 (실측).</summary>
+    [Fact]
+    public void Trash_DeletesFolder_HeldALittleLonger()
+    {
+        var data = Path.Combine(_dir, "data");
+        var store = new RoomStore(Path.Combine(data, "rooms.json"));
+        var room = store.Create("ws", PermissionLevel.Read, "haiku", null);
+        var folder = WriteRoomFiles(data, room)[0];
+        store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        var held = new FileStream(Path.Combine(folder, "x.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
+        Trash.DeleteNow(store, data, [room.Id], release: _ => Task.Delay(1000).ContinueWith(_ => held.Dispose()));
+        Assert.False(Path.Exists(folder));
+    }
+
     [Fact]
     public void Export_Markdown_AndFileName()
     {
