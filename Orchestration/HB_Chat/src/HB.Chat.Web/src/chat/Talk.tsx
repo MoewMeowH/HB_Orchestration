@@ -7,7 +7,7 @@ import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import { clearOffered, offerDraft, type Quote } from "./draft";
-import { withSource } from "./enrich";
+import { preparing, withSource } from "./enrich";
 import { MovedContext } from "./DocCard";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
@@ -144,10 +144,17 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     }
     setTarget(null);
     stick.current = false;
-    const word = target.word ? paint(el.querySelector(".body") ?? el, target.word) : null;
-    if (word) { // 긴 말이면 가운데가 아니라 그 글이 있는 곳으로
+    const body = el.querySelector(".body") ?? el;
+    const goWord = () => { // 긴 말이면 가운데가 아니라 그 글이 있는 곳으로
+      const word = target.word ? paint(body, target.word) : null;
+      if (!word) return false;
       const box = feed.current!, at = word.getBoundingClientRect(), top = box.getBoundingClientRect().top;
       box.scrollTop += at.top - top - (box.clientHeight - at.height) / 2;
+      return true;
+    };
+    if (goWord()) { // 색칠 · 수식을 처음 받는 중이면 다 그린 뒤 다시 — 그리면서 칠한 글자가 새것으로 바뀐다
+      const mark = CSS.highlights.get("find");
+      void preparing(body.innerHTML)?.then(() => { if (CSS.highlights.get("find") === mark) goWord(); }); // 그새 찾기를 닫았거나 다른 말로 갔으면 그대로 둔다
     } else {
       const fold = el.querySelector<HTMLDetailsElement>("details.long");
       if (fold) fold.open = true;

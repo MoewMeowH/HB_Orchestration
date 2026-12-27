@@ -57,7 +57,7 @@ public static partial class LiveMarkdown
         if (math)
         {
             var above = string.Join('\n', lines[..from]);
-            return MathFence().IsMatch(lines[^1]) || text.Length - above.Length > MaxHeldMathBlock ? text : Tidy(above);
+            return DollarMath.ClosesLine(lines[^1]) || text.Length - above.Length > MaxHeldMathBlock ? text : Tidy(above);
         }
         if (from >= 0) return FenceEnd().IsMatch(lines[^1]) ? text[..^lines[^1].Length] : text;
         if (Undecided(lines[^1]) || Marker().IsMatch(TidyInline(lines[^1]))) lines[^1] = ""; // 반쯤 온 링크를 빼면 표시만 남는 줄도 (- [글)
@@ -74,15 +74,24 @@ public static partial class LiveMarkdown
     {
         string? open = null;
         var from = -1;
+        var inText = false; // 문단 안에서 연 $$ — $$만 있는 줄이 블록을 열지 않고 이것을 닫는다
         for (var i = 0; i < lines.Length; i++)
         {
-            if (open is null or "$$" && MathFence().IsMatch(lines[i])) (open, from) = open is null ? ("$$", i) : (null, -1);
-            else if (open != "$$" && Fence().Match(lines[i]) is { Success: true } m)
+            if (open == "$$") { if (DollarMath.ClosesLine(lines[i])) (open, from) = (null, -1); }
+            else if (open is null && MathFence().IsMatch(lines[i]))
+            {
+                if (!inText) (open, from) = ("$$", i);
+                inText = false;
+            }
+            else if (Fence().Match(lines[i]) is { Success: true } m)
             {
                 var fence = m.Groups[1].Value;
                 if (open is null) (open, from) = (fence, i);
                 else if (fence.StartsWith(open, StringComparison.Ordinal) && FenceEnd().IsMatch(lines[i])) (open, from) = (null, -1);
+                inText = false;
             }
+            else if (Blank().IsMatch(lines[i])) inText = false;
+            else if (lines[i].Contains("$$")) inText = DollarMath.OpensLine(Quoted().Replace(lines[i], ""));
         }
         math = open == "$$";
         return from;
@@ -185,7 +194,7 @@ public static partial class LiveMarkdown
     [GeneratedRegex(@"^[\s>]*(?:`+|~+)\s*$")]
     private static partial Regex FenceEnd();
 
-    /// <summary>수식 블록을 열거나 닫는 줄 ($$만, 목록 · 인용 안 포함).</summary>
+    /// <summary>수식 블록을 여는 줄 ($$만, 목록 · 인용 안 포함).</summary>
     [GeneratedRegex(@"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?\$\$\s*$")]
     private static partial Regex MathFence();
 
@@ -202,4 +211,8 @@ public static partial class LiveMarkdown
 
     [GeneratedRegex(@"^[\s>]*(?:[-*+]|\d+[.)])\s+")]
     private static partial Regex ListMark();
+
+    /// <summary>줄 앞의 인용 · 목록 표시.</summary>
+    [GeneratedRegex(@"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?")]
+    private static partial Regex Quoted();
 }

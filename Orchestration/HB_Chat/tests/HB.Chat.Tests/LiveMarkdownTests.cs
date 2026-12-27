@@ -82,6 +82,11 @@ public sealed class LiveMarkdownTests
     [InlineData("- 하나\n  $$\n  x_1", "- 하나")]
     [InlineData("$$\nx_1 * [\n$$\n뒤 **글", "$$\nx_1 * [\n$$\n뒤 **글**")]
     [InlineData("앞 $$x = 1", "앞")]
+    [InlineData("$$x = 1\n$$\n뒤 **글", "$$x = 1\n$$\n뒤 **글**")]
+    [InlineData("$$ 값\n\n$$\nx = 1 $$\n뒤 **글", "$$ 값\n\n$$\nx = 1 $$\n뒤 **글**")]
+    [InlineData("$$\nx = 1 $$", "$$\nx = 1 $$")]
+    [InlineData("$$\nx = 1 $$\n뒤 **글", "$$\nx = 1 $$\n뒤 **글**")]
+    [InlineData("값 $ 뒤 **글", "값 $ 뒤 **글**")]
     [InlineData("```sh\necho $x\n$$\n", "```sh\necho $x\n$$\n")]
     public void Tidy_ClosesOrHoldsHalfWritten(string text, string want) => Assert.Equal(want, LiveMarkdown.Tidy(text));
 
@@ -161,6 +166,7 @@ public sealed class LiveMarkdownTests
     [InlineData("문단\n---x")]
     [InlineData("문단\n$$x$$ 뒤\n\n$$\na_1\n$$\n\n뒤 $y$는")]
     [InlineData("- 하나\n  $$\n  a\n\n  b\n  $$\n- 둘")]
+    [InlineData("$$E = mc^2\n$$\n\n## 제목\n\n$$\nx = 1 $$\n\n뒤 글")]
     public void Render_LetterByLetterEndsUpSameAsWhole(string text) => AssertGrows(text, 1);
 
     /// <summary>step글자씩 늘려 그린다. 끝난 덩어리로 잘린 글자 수를 준다.</summary>

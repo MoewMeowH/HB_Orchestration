@@ -17,7 +17,7 @@ public sealed class ReactRichTextTests(ChatApp app, ChatBrowser browser) : IClas
     {
         const string Code = "// 설명 <b>\nint HpMax = \"a&b\".Length;";
         var room = app.Room("색칠", ChatApp.User(Block("cs", "var mine = 1;"), 0), ChatApp.Conductor(string.Join("\n\n",
-            Block("csharp", Code), Block("cmd", "echo hi"), Block("powershell", "$env:TEMP"), Block("없는언어", "var a = 1;"), Block("", "var b = 1;"), Block("widget", "<b>c</b>"),
+            Block("&nbsp;", "빈칸"), Block("csharp", Code), Block("cmd", "echo hi"), Block("powershell", "$env:TEMP"), Block("없는언어", "var a = 1;"), Block("", "var b = 1;"), Block("widget", "<b>c</b>"),
             Block("js", string.Concat(Enumerable.Repeat("a = 1;\n", 3000))), Block("js", string.Concat(Enumerable.Repeat("b = 1; ", 300))), Block("js", new string('c', 301))), 1));
         await using var page = await OpenAsync(room);
         await page.WaitForAsync("document.querySelector('.msg.user .hljs-keyword') && document.querySelector('.msg.conductor .hljs-built_in')", "색칠");
@@ -28,7 +28,7 @@ public sealed class ReactRichTextTests(ChatApp app, ChatBrowser browser) : IClas
 
         await page.EvalAsync("navigator.clipboard.writeText = t => { window.copied = t; return Promise.resolve(); }");
         await page.WaitForAsync("document.querySelector('.msg.conductor pre .copy')", "복사 단추");
-        await ClickAsync(page, ".msg.conductor pre .copy");
+        await ClickAsync(page, ".msg.conductor pre:has(.language-csharp) .copy");
         Assert.Equal(Code + "\n", await page.EvalAsync<string>("window.copied"));
         Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('pre.cmd .run-cmd').length"));
         page.AssertNoErrors();
@@ -52,6 +52,18 @@ public sealed class ReactRichTextTests(ChatApp app, ChatBrowser browser) : IClas
         Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.msg.conductor .body img').length"));
         Assert.True(await page.EvalAsync<bool>("document.fonts.ready.then(() => document.fonts.check('16px KaTeX_Main') && [...document.fonts].some(f => f.family === 'KaTeX_Main' && f.status === 'loaded'))"));
         Assert.Equal("clip", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.math')).overflowX")); // 키운 식이 승인 단추를 덮지 못한다
+        page.AssertNoErrors();
+    }
+
+    /// <summary>말풍선보다 넓은 한 덩어리 식은 제 줄에서 굴린다. 줄을 나눌 수 있는 긴 식과 짧은 식은 글줄에 그대로.</summary>
+    [ReactFact]
+    public async Task Math_WiderThanBubble_Scrolls()
+    {
+        var room = app.Room("넓은 수식", ChatApp.User("q", 0), ChatApp.Conductor(
+            $"값은 $\\frac{{\\text{{{new string('가', 120)}}}}}{{2}}$이고 ${string.Concat(Enumerable.Repeat("x+", 200))}x$ · $\\sqrt{{x_1^2}}$ · $\\frac{{a}}{{b}}$", 1));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelectorAll('.math .katex').length === 4", "그린 식");
+        Assert.Equal(["true", "false", "false", "false"], await ListAsync(page, ".math", "m => { m.scrollLeft = 50; return String(m.scrollLeft === 50); }"));
         page.AssertNoErrors();
     }
 
@@ -101,6 +113,25 @@ public sealed class ReactRichTextTests(ChatApp app, ChatBrowser browser) : IClas
         await page.EvalAsync("document.querySelector('.find .field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
         if (painted.Length > 0) await page.WaitForAsync("CSS.highlights.has('find')", "칠");
         Assert.Equal(painted, await page.EvalAsync<string>("[...(CSS.highlights.get('find') ?? [])].map(String).join()"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>색칠 라이브러리를 처음 받는 사이에 찾은 말로 가도, 다 그린 뒤 칠이 남고 그 글이 보인다.</summary>
+    [ReactFact]
+    public async Task Find_StaysPainted_WhenColorComesLate()
+    {
+        var room = app.Room("늦은 색칠", [ChatApp.User("q", 0), ChatApp.Conductor(Block("cs", string.Concat(Enumerable.Repeat("// 줄\n", 100)) + "int HpMax = 10;"), 1),
+            .. Enumerable.Range(0, 30).SelectMany(i => new[] { ChatApp.User($"묻기 {i}", 2 + i), ChatApp.Conductor($"답 {i}\n\n둘째 줄", 2 + i) })]);
+        await using var page = await OpenAsync(room);
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('pre').length")); // 아직 받지 않은 앞 말
+        await page.EvalAsync("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true }))");
+        await page.WaitForAsync("document.querySelector('.find .field')", "찾기 띠");
+        await TypeAsync(page, ".find .field", "int hpmax = 10");
+        await page.WaitForAsync("/개$/.test(document.querySelector('.find-count').textContent)", "결과");
+        await page.EvalAsync("document.querySelector('.find .field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+        await page.WaitForAsync("document.querySelector('.hljs-number')", "늦은 색칠");
+        await page.WaitForAsync("[...(CSS.highlights.get('find') ?? [])].map(String).join() === 'int HpMax = 10'", "남은 칠");
+        Assert.True(await page.EvalAsync<bool>("(() => { const at = [...CSS.highlights.get('find')][0].getBoundingClientRect(), box = document.querySelector('.feed').getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom; })()"));
         page.AssertNoErrors();
     }
 }

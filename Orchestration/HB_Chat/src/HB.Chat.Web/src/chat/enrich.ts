@@ -50,12 +50,16 @@ export interface Drawn { tex: number; html: number }
 /** 언어가 적힌 코드에 색을 입히고 수식을 그린다. 상한을 넘거나 못 그리는 것은 원래 글로 둔다. */
 export function enrich(box: ParentNode, drawn: Drawn = { tex: 0, html: 0 }) {
   if (highlight.ready) box.querySelectorAll<HTMLElement>("pre > code[class*=language-]:not(.hljs)").forEach(color);
-  if (katex.ready) box.querySelectorAll<HTMLElement>(".math:not(:has(> .tex))").forEach((at) => draw(at, drawn));
+  if (!katex.ready) return;
+  const math = [...box.querySelectorAll<HTMLElement>(".math:not(:has(> .tex))")];
+  math.forEach((at) => draw(at, drawn));
+  // 한 덩어리로 붙은 긴 식은 글줄에서 잘린다 — 제 줄로 내려 그 안에서 굴린다 (흐르는 중에는 아직 문서 밖이라 0으로 재인다)
+  math.filter((at) => at.scrollWidth > at.clientWidth + 4).forEach((at) => at.classList.add("wide"));
 }
 
 function color(code: HTMLElement) {
-  const text = code.textContent, language = /language-(\S+)/.exec(code.className)![1]!;
-  if (text.length > MaxCode || LongRun.test(text) || !window.hljs!.getLanguage(language)) return; // 언어를 짐작하지 않는다
+  const text = code.textContent, language = /language-(\S+)/.exec(code.className)?.[1]; // ```&nbsp;면 빈칸뿐이라 없다
+  if (!language || text.length > MaxCode || LongRun.test(text) || !window.hljs!.getLanguage(language)) return; // 언어를 짐작하지 않는다
   code.innerHTML = window.hljs!.highlight(text, { language, ignoreIllegals: true }).value;
   code.classList.add("hljs");
 }

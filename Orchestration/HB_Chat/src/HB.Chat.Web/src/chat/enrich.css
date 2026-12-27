@@ -13,6 +13,7 @@
 .hljs-number, .hljs-literal, .hljs-meta, .hljs-attr, .hljs-attribute, .hljs-symbol { color: var(--ochre); }
 .hljs-title, .hljs-type, .hljs-built_in, .hljs-variable, .hljs-template-variable { color: var(--sky); } .hljs-subst { color: var(--text-primary); }
 
-/* 수식 (KaTeX) — 크기를 억지로 키운 식이 말풍선 밖의 단추를 덮지 못하게 자른다. 긴 가운데 식은 그 안에서 굴린다 */
+/* 수식 (KaTeX) — 크기를 억지로 키운 식이 말풍선 밖의 단추를 덮지 못하게 자른다. 긴 식은 제 줄에서 굴린다 */
 .math { display: inline-block; max-width: 100%; overflow: clip; white-space: pre-wrap; }
-div.math, .math.display { display: block; margin: 10px 0; overflow: auto hidden; }
+div.math, .math.display, .math.wide { display: block; margin: 10px 0; overflow: auto hidden; }
+.math.wide { padding-bottom: 6px; }

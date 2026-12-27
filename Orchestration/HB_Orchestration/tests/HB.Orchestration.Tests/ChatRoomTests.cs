@@ -633,7 +633,7 @@ public sealed class ChatRoomTests : IDisposable
     [Theory]
     [InlineData("식 $x^2$는 a < b", "식 <m>$x^2$</m>는 a &lt; b")]
     [InlineData("식은$a < b$", "식은<m>$a &lt; b$</m>")]
-    [InlineData("**$x$는** ($y$), $ z $.", "<strong><m>$x$</m>는</strong> (<m>$y$</m>), <m>$ z $</m>.")]
+    [InlineData("**$x$는** ($y$), $ z $.", "<strong><m>$x$</m>는</strong> (<m>$y$</m>), $ z $.")]
     [InlineData("$a_1 * b_1 * c$", "<m>$a_1 * b_1 * c$</m>")]
     [InlineData("$a \\$ b$", "<m>$a \\$ b$</m>")]
     [InlineData("앞 $$x$$ 뒤", "앞 <m>$$x$$</m> 뒤")]
@@ -644,6 +644,9 @@ public sealed class ChatRoomTests : IDisposable
     [InlineData("$HOME은 `a$` 뒤", "$HOME은 <code>a$</code> 뒤")]
     [InlineData("\\$x\\$ $$ $$ $ $ $$$x$$$", "$x$ $$ $$ $ $ $$$x$$$")]
     [InlineData("$열고\n닫고$", "$열고\n닫고$")]
+    [InlineData("값은 $x$(즉 1), $(a+b)$예요", "값은 <m>$x$</m>(즉 1), <m>$(a+b)$</m>예요")]
+    [InlineData("$(pwd):$(pwd) · $HOME/${USER} · ${A}/${B}", "$(pwd):$(pwd) · $HOME/${USER} · ${A}/${B}")]
+    [InlineData("$$E = mc^2\n$$\n뒤", "<d>$$E = mc^2\n$$</m>\n뒤")]
     public void SafeMarkdown_Math(string markdown, string want) => Assert.Equal(
         $"<p>{want.Replace("<m>", "<span class=\"math\">").Replace("<d>", "<span class=\"math display\">").Replace("</m>", "</span>")}</p>\n", SafeMarkdown.ToHtml(markdown));
 
@@ -652,6 +655,29 @@ public sealed class ChatRoomTests : IDisposable
     {
         Assert.Equal("<div class=\"math\">$$\na &lt; b\n$$</div>\n", SafeMarkdown.ToHtml("$$\na < b\n$$"));
         Assert.Equal("<div class=\"math\">$$\na\n</div>\n", SafeMarkdown.ToHtml("$$\na")); // 안 닫힘 — 화면이 그리지 않는다
+    }
+
+    /// <summary>한쪽 $$만 제 줄에 있어도 거기서 닫힌다 — 뒤의 글이 식에 먹히지 않는다.</summary>
+    [Theory]
+    [InlineData("$$\nx = 1 $$\n뒤", "<div class=\"math\">$$\nx = 1 \n$$</div>\n<p>뒤</p>\n")]
+    [InlineData("> $$\n> x\\\\\n> = 1$$\n\n뒤", "<blockquote>\n<div class=\"math\">$$\nx\\\\\n= 1\n$$</div>\n</blockquote>\n<p>뒤</p>\n")]
+    [InlineData("$$E = mc^2\n$$\n\n뒤", "<p><span class=\"math display\">$$E = mc^2\n$$</span></p>\n<p>뒤</p>\n")]
+    [InlineData("$$a\nb$$\n$$\nc\n$$\n뒤", "<p><span class=\"math display\">$$a\nb$$</span></p>\n<div class=\"math\">$$\nc\n$$</div>\n<p>뒤</p>\n")]
+    [InlineData("$$ 값\n\n$$\nc\n$$\n뒤", "<p>$$ 값</p>\n<div class=\"math\">$$\nc\n$$</div>\n<p>뒤</p>\n")]
+    public void SafeMarkdown_MathClosesOnEitherSide(string markdown, string want) => Assert.Equal(want, SafeMarkdown.ToHtml(markdown));
+
+    [Fact]
+    public void SafeMarkdown_DollarInTable_KeepsCells() =>
+        Assert.Contains("<td>통화</td>\n<td>$</td>\n<td>$</td>\n", SafeMarkdown.ToHtml("| 이름 | 달러 | 원 |\n|---|---|---|\n| 통화 | $ | $ |"));
+
+    /// <summary>$가 길게 이어진 글도 바로 그린다 (글자 수의 제곱이면 20만 자에 1분이 넘는다).</summary>
+    [Fact]
+    public void SafeMarkdown_ManyDollars_IsQuick()
+    {
+        var text = new string('$', 200_000);
+        var work = Task.Run(() => SafeMarkdown.ToHtml(text));
+        Assert.True(work.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal($"<p>{text}</p>\n", work.Result);
     }
 
     [Fact]
