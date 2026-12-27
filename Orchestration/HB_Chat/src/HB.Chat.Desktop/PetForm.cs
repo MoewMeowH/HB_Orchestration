@@ -254,13 +254,13 @@ public sealed class PetForm : Form
             if (_sprite is not null && _look is { } direction && _once is null && _walkFacing is null)
             {
                 var (row, column) = PetLook.Cell(direction); // 바라보기: 그 방향 칸 한 장
-                g.DrawImage(_sprite.Image, target, _sprite.Sheet.Cell(row, column), GraphicsUnit.Pixel);
+                DrawCell(g, _sprite, target, _sprite.Sheet.Cell(row, column));
             }
             else if (_sprite is not null)
             {
                 var frames = _sprite.Frames(Current);
                 var cell = _sprite.Sheet.Cell(PetActions.Info(Current, _sprite.Sheet.Rows).Row, frames[Math.Min(_frame, frames.Count - 1)]);
-                g.DrawImage(_sprite.Image, target, cell, GraphicsUnit.Pixel);
+                DrawCell(g, _sprite, target, cell);
             }
             else if (_face is not null)
             {
@@ -276,6 +276,19 @@ public sealed class PetForm : Form
     }
 
     private Bitmap? _canvas;
+
+    private static void DrawCell(Graphics g, PetSprite sprite, Rectangle target, Rectangle cell)
+    {
+        g.InterpolationMode = Scaling(target.Width, cell.Width);
+        g.DrawImage(sprite.Image, target, cell, GraphicsUnit.Pixel);
+    }
+
+    /// <summary>
+    /// 시트 칸을 줄이는 방식. 절반까지는 Bicubic — HighQualityBicubic은 픽셀 아트의 외곽선을 흐리고, NearestNeighbor는 1점 선을 빠뜨린다.
+    /// 절반보다 작으면 Bicubic도 점을 건너뛰어 외곽선이 끊기므로 HighQualityBicubic.
+    /// </summary>
+    internal static InterpolationMode Scaling(int width, int cellWidth) =>
+        width * 2 >= cellWidth ? InterpolationMode.Bicubic : InterpolationMode.HighQualityBicubic;
 
     private static Rectangle Fit(Size image, Rectangle box)
     {
