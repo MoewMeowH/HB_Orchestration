@@ -31,32 +31,11 @@ public sealed partial class RoomHub
     /// <summary>설정 파일에는 '/' · 끝 구분자 · 상대 경로로도 적는다 — 고친 파일의 경로와 견줄 수 있는 모양으로.</summary>
     private static string? UnityFolder(ChatOptions o, string name) => o.UnityProjectPath(name) is { } typed ? WorkspaceStore.Full(typed) : null;
 
-    /// <summary>실패하거나 거절된 쓰기는 고친 코드로 치지 않는다. 중지해서 결과를 받지 못한 것은 고쳤을 수 있어 남긴다.</summary>
-    private static void ForgetFailedCode(Live live, StreamEvent ev)
-    {
-        IEnumerable<string>? failed = ev switch
-        {
-            DeniedEvent { ToolUseId: { } denied } => [denied],
-            ToolImagesEvent main => main.Results.Where(r => r.IsError).Select(r => r.Id),
-            SubagentResultsEvent sub => sub.Results.Where(r => r.IsError).Select(r => r.Id),
-            _ => null,
-        };
-        if (failed is null) return;
-        lock (live.Gate)
-            foreach (var id in failed) live.TurnCode.Remove(id);
-    }
-
     /// <summary>이 턴이 고친 파일에 연결한 Unity 프로젝트의 코드가 있으면 확인할 것으로 적는다 (꺼 두었을 때 고친 것은 적지 않는다). 명령으로만 고친 것은 알 수 없다.</summary>
-    private void NoteUnity(Room room, Live live)
+    private void NoteUnity(Room room, Live live, IEnumerable<string> files)
     {
-        string[] code;
-        lock (live.Gate)
-        {
-            code = [.. live.TurnCode.Values];
-            live.TurnCode.Clear();
-        }
         if (options.Value.UnityCheck is not { On: true } || room.UnityProject is not { } name || UnityFolder(options.Value, name) is not { } project) return;
-        if (!code.Any(f => WorkspaceStore.SameOrInside(f, project))) return;
+        if (!files.Any(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && WorkspaceStore.SameOrInside(f, project))) return;
         lock (live.Gate) live.UnityDirty = name;
     }
 

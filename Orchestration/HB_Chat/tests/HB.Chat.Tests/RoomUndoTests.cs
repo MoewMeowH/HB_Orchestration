@@ -680,6 +680,15 @@ public sealed class RoomUndoTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "doing.json")));
     }
 
+    /// <summary>실패하거나 거절된 쓰기는 그 답이 바꾼 파일로 적지 않는다 — 같은 파일을 성공해 고쳤으면 남는다.</summary>
+    [Fact]
+    public async Task Marks_LeaveOutFailedWrites()
+    {
+        foreach (var name in new[] { "b.txt", "c.txt" }) File.WriteAllText(Ws(name), "내 글");
+        var room = await Talk("edit fail:a.txt a.txt=one fail:b.txt", "edit deny:c.txt", "edit a.txt=two deny:a.txt");
+        Assert.Equal([Ws("a.txt"), Ws("a.txt")], _undo.Marks(room.Id).SelectMany(m => m.Files).Select(f => f.Path));
+    }
+
     [Fact]
     public void Marks_KeepTheLatestTurns()
     {

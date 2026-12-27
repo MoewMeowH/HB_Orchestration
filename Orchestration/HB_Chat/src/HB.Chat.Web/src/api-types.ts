@@ -920,6 +920,7 @@ export interface RoomRow {
   lead?: string | null;
   pinned: boolean;
   codex: boolean;
+  waitUntil?: string | null;
 }
 
 export interface RoomStatus {

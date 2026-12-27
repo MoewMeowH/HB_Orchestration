@@ -313,7 +313,7 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
                 await page.WaitForAsync($"document.querySelector('.wait-badge.other')?.title.includes('{room.Title}')", "화면도 앎", ChatPage.TurnWait);
             }
             await WaitAsync(first);
-            await Task.Delay(50); // 마지막 활동 시각이 갈리게
+            app.Store.Update(first.Id, r => r with { LastRunAt = DateTimeOffset.Now.AddMinutes(5) }); // 기다리는 동안 서브에이전트 말이 늘어 마지막 활동이 더 새것이어도
             await WaitAsync(second);
 
             await PressAsync(page, "Ctrl+KeyJ");

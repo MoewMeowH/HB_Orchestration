@@ -99,6 +99,13 @@ public sealed partial class RoomHub
     public string? Answer(string roomId, string questionId, IReadOnlyDictionary<string, string>? answers) =>
         _rooms.TryGetValue(roomId, out var live) ? live.Cards.Answer(questionId, answers) : "없는 방이에요.";
 
+    /// <summary>답을 기다리는 카드 가운데 가장 먼저 뜬 것이 사라질 때. 카드가 기다리는 시간은 모두 같아 기다리기 시작한 차례가 된다. 없으면 null.</summary>
+    public DateTimeOffset? WaitUntil(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return null;
+        lock (live.Gate) return live.Cards.OpenApprovals.Select(a => (DateTimeOffset?)a.ExpiresAt).Concat(live.Cards.OpenQuestions.Select(q => (DateTimeOffset?)q.ExpiresAt)).Min();
+    }
+
     /// <summary>CLI가 이유 없이 거절했을 때 보이는 문구 (이유가 비어 오는 일이 있다 — 사용자 보고 2026-10-30).</summary>
     public const string CliDeniedReason = "CLI 규칙으로 거절";
 

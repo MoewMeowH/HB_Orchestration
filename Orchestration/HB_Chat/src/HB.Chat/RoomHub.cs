@@ -241,12 +241,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public bool StepsWatch;
         public DateTimeOffset StepsReadAt;
 
-        /// <summary>이번 턴이 쓰기 도구로 부른 파일 (경로 → 서브에이전트가 고쳤는지) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
-        public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>이번 턴의 쓰기 (도구 호출 ID → 파일 · 서브에이전트가 고쳤는지, 실패 · 거절된 것은 뺀다) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
+        public readonly Dictionary<string, (string Path, bool Agent)> TurnWrites = [];
         public int TurnCommands;
-
-        /// <summary>이번 턴의 .cs 쓰기 (도구 호출 ID → 경로). 실패 · 거절된 것은 뺀다. 잠금 안에서.</summary>
-        public readonly Dictionary<string, string> TurnCode = [];
 
         /// <summary>Unity 컴파일 확인(<see cref="StartUnity"/>): 보이는 줄 · 도는 확인의 ID · 아직 확인하지 못한 코드가 있는 Unity 프로젝트 이름. 잠금 안에서.</summary>
         public UnityLine? Unity;
@@ -1457,7 +1454,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (tool.Path is { } edited) Edits?.Add(room.Id, edited, tool.Name);
             NoteTurnTools(live, tools, agent: ev is SubagentToolsEvent);
         }
-        ForgetFailedCode(live, ev);
+        ForgetFailedWrites(live, ev);
         if (ev is UsageEvent calls)
             foreach (var call in calls.Tools)
             {

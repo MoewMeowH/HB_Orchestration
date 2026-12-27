@@ -144,9 +144,9 @@ export function App() {
     if (id === "overview") { loadTheme(); setShowing(true); } // 전역 단축키를 지금 듣는지 다시 받는다
     if (id === "waiting") goWaiting();
   };
-  /** 나를 기다리는 방을 오래된 것부터, 지금 방 다음으로 돈다. */
+  /** 나를 기다리는 방을 오래 기다린 것부터, 지금 방 다음으로 돈다. */
   const goWaiting = () => {
-    const waiting = (rooms ?? []).filter((r) => r.activity === "Approval").sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
+    const waiting = (rooms ?? []).filter((r) => r.activity === "Approval").sort((a, b) => Date.parse(a.waitUntil ?? a.lastAt) - Date.parse(b.waitUntil ?? b.lastAt));
     const next = waiting[(waiting.findIndex((r) => r.id === room) + 1) % waiting.length];
     if (!next) setHint({ text: rooms ? "기다리는 방이 없어요" : error ? "방 목록을 받지 못했어요" : "방 목록을 받는 중이에요" });
     else if (next.id === room) setHint({ text: "이 방만 기다리고 있어요" });
