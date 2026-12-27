@@ -4,6 +4,7 @@ import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { inApp, roomPage, type Go } from "../shared/nav";
+import { shortcuts } from "../shared/shortcuts";
 import { useStoredSet } from "../shared/stored";
 import { LimitAlerts, Limits } from "./Limits";
 import { SearchHits } from "./Search";
@@ -45,7 +46,7 @@ export function RoomList(p: ListProps) {
       <div className="side-head">
         <a className="brand" href="/" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
         <a className="btn push new-room" href="/" onClick={link}><Icon name="plus" size={14} />새 방</a>
-        <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
+        <button type="button" className="btn hide-btn" title={`방 목록 접기 (${shortcuts.rooms.keys})`} aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
       {side?.cliBanner && <a className="side-banner warn" href="/Settings#cli" onClick={link}>{side.cliBanner}</a>}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}

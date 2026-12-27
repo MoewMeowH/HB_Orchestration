@@ -5,6 +5,7 @@ import { useOffscreen, WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
 import { mini } from "../shared/nav";
+import { hears } from "../shared/shortcuts";
 import { useLive, useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
@@ -114,8 +115,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (narrow || at?.closest(".dock-wrap")) closeDock();
   });
   const onFindKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.code !== "KeyF" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || gone || document.querySelector("dialog[open]")) return; // 한글 입력 중에도 되게 code로
-    if (e.target instanceof Element && e.target.closest(".term-host, .find")) return; // 터미널 속 프로그램의 입력 · 띠에서 한 번 더 누르면 브라우저 찾기
+    if (gone || !hears("find", e)) return;
     e.preventDefault();
     if (!e.repeat) openFind();
   });

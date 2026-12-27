@@ -7,6 +7,7 @@ import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { mini, roomPage, type Go } from "./shared/nav";
+import { hears } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 
@@ -56,8 +57,7 @@ export function App() {
     if (at?.closest(".sidebar, .list-btn")) requestAnimationFrame(() => (show ? search.current : document.querySelector<HTMLElement>(".list-btn"))?.focus());
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (mini || e.code !== "KeyB" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || narrow) return; // 한글 입력 중에도 되게 code로
-    if (e.target instanceof Element && e.target.closest(".term-host")) return; // 터미널 속 프로그램의 입력
+    if (mini || narrow || !hears("rooms", e)) return;
     e.preventDefault();
     if (!e.repeat) showList(!listShown);
   });
