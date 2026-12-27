@@ -99,4 +99,22 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
         return hub.DropUnsent(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
+
+    /// <summary>끊긴 답을 잇는다. cut은 화면이 본 줄의 ID.</summary>
+    public IActionResult OnPostContinue(string id, string? cut) => OnCut(id, cut, hub.Continue);
+
+    /// <summary>한도가 풀리면 저절로 잇게 한다.</summary>
+    public IActionResult OnPostReserve(string id, string? cut) => OnCut(id, cut, (room, c) => hub.Reserve(room, c, DateTimeOffset.Now));
+
+    /// <summary>그 예약을 없앤다.</summary>
+    public IActionResult OnPostUnreserve(string id, string? cut) => OnCut(id, cut, hub.Unreserve);
+
+    /// <summary>끊긴 답 줄을 닫는다.</summary>
+    public IActionResult OnPostDismissCut(string id, string? cut) => OnCut(id, cut, hub.DismissCut);
+
+    private IActionResult OnCut(string id, string? cut, Func<string, string, string?> act)
+    {
+        if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(cut)) return NotFound();
+        return act(id, cut) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+    }
 }

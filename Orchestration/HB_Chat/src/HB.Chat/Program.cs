@@ -89,6 +89,7 @@ builder.Services.AddSingleton(_ => new WorktreeGit());
 builder.Services.AddSingleton<WorktreeService>();
 builder.Services.AddSingleton<RoomRemover>();
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
+builder.Services.AddHostedService<ReservationWorker>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // claude CLI 판 기록 (카드 자가 시험 · 확인하지 않은 판 띠)
@@ -221,6 +222,8 @@ _ = Task.Run(async () =>
 
 // 답을 되돌리던 중 앱이 꺼졌으면 파일을 되돌리기 전으로
 app.Services.GetRequiredService<RoomHub>().RecoverUndo();
+// 답하는 도중 앱이 꺼진 방에 "이어서 하기" 줄 — 밀린 보고가 방을 다시 돌리기 전에
+app.Services.GetRequiredService<RoomHub>().MarkCuts();
 
 // 이 필드 전에 만든 방은 마지막 줄까지 읽음으로 (안 그러면 업그레이드 직후 기존 방이 전부 안 읽음 — /self-review 5225b1ffaf C4).
 try

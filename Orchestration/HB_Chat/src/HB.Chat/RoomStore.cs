@@ -154,6 +154,10 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReportsStopped { get; init; }
 
+    /// <summary>도중에 끊긴 답 — 방에 "이어서 하기" 줄로 보인다. 잇거나 새 말을 보내거나 닫으면 null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RoomCut? Cut { get; init; }
+
     /// <summary>되살릴 수 있는 되돌리기 (마지막 것이 맨 뒤). 새 말을 보내면 null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<UndoneAnswer>? Undone { get; init; }
@@ -172,6 +176,26 @@ public sealed record Room
 
     [JsonIgnore]
     public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
+}
+
+/// <summary>
+/// 도중에 끊긴 답 하나. StartedAt은 그 답이 시작한 때. 구독 한도로 끊겼으면 Window는 걸린 창("5시간"), ResetsAt은 풀리는 때(모르면 null).
+/// ReserveAt이 있으면 그때 저절로 잇는다. Note는 저절로 잇지 못한 까닭.
+/// </summary>
+public sealed record RoomCut(string Id, CutReason Reason, DateTimeOffset StartedAt)
+{
+    public string? Window { get; init; }
+    public DateTimeOffset? ResetsAt { get; init; }
+    public DateTimeOffset? ReserveAt { get; init; }
+    public string? Note { get; init; }
+}
+
+public enum CutReason
+{
+    /// <summary>답하는 도중 앱이 꺼졌다.</summary>
+    App,
+    /// <summary>구독 한도에 걸렸다.</summary>
+    Limit,
 }
 
 /// <summary>숨길 시각 범위 (양 끝 포함).</summary>
@@ -194,6 +218,7 @@ public sealed record UndoneAnswer(string Id, string SessionId, long? KnownSize, 
     public long? ContextTokens { get; init; }
     public string? RulesHash { get; init; }
     public DateTimeOffset? RunStartedAt { get; init; }
+    public RoomCut? Cut { get; init; }
 }
 
 /// <summary>총괄 · 하위 관계에서 이 방의 자리 — 앱 도구와 규칙 글이 이것으로 갈린다.</summary>

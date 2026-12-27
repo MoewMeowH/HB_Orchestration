@@ -53,6 +53,7 @@ public sealed partial class RoomHub
         public StatusEvent? Status;
         public int Other;
         public string? SessionId;
+        public LimitWindow? Blocking;
 
         /// <summary>
         /// 이 화면 턴에 끼어들기로 interrupt를 보냈다 — 성공 아닌 result로 끝나면 중지된 턴("끼어들기로 멈춤")으로 남긴다. 턴마다 따로라
@@ -67,6 +68,7 @@ public sealed partial class RoomHub
                 case InitEvent init: SessionId = init.SessionId; break;
                 case UsageEvent { ContextTokens: > 0 } u: (Context, ContextModel) = (u.ContextTokens, u.Model ?? ContextModel); break;
                 case StatusEvent s: Status = s; break;
+                case RateLimitEvent limits: Blocking = limits.Blocking ?? Blocking; break;
                 case OtherEvent: Other++; break;
             }
         }
@@ -365,10 +367,11 @@ public sealed partial class RoomHub
         {
             // 끼어들기(interrupt)로 멈춘 턴: CLI는 error_during_execution으로 끝낸다 — 실패가 아니라 중지된 턴으로 (화면 "끼어들기로 멈춤")
             var interrupted = wait.Interrupting && !r.Ok;
-            return new RunResult(r.Ok, interrupted, r.Ok ? null : interrupted ? "끼어들기로 멈춤" : $"실행 오류 ({r.Subtype}): {r.Text}", r.Text, r.CostUsd,
+            var limit = r.LimitReached && !r.Ok && !interrupted ? new LimitHit(wait.Blocking?.Label, wait.Blocking?.ResetsAt) : null;
+            return new RunResult(r.Ok, interrupted, r.Ok ? null : interrupted ? "끼어들기로 멈춤" : limit?.Text ?? $"실행 오류 ({r.Subtype}): {r.Text}", r.Text, r.CostUsd,
                 wait.SessionId, r.Denials, wait.Other, null)
             {
-                ContextTokens = wait.Context, ContextWindow = r.WindowFor(wait.ContextModel), Status = wait.Status,
+                ContextTokens = wait.Context, ContextWindow = r.WindowFor(wait.ContextModel), Status = wait.Status, Limit = limit,
             };
         }
         var exit = await run.Proc.Completion;

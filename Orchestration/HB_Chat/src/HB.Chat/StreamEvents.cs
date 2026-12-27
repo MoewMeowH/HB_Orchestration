@@ -164,6 +164,9 @@ public sealed record ResultEvent(bool Ok, string? Text, string? Subtype, double?
 {
     public IReadOnlyList<ModelWindow> Models { get; init; } = [];
 
+    /// <summary>구독 한도에 걸려 끝났다 (api_error — 2.1.358 실측, 이때도 subtype은 success다).</summary>
+    public bool LimitReached { get; init; }
+
     /// <summary>
     /// 컨텍스트 창: 마지막 assistant 메시지의 모델과 같은 항목, 없으면 입력이 가장 많은 모델 (/self-review 83b453653b C2 —
     /// 가장 큰 창을 고르면 보조 모델(예 1M)이 섞일 때 막대가 실제보다 여유 있어 보인다). 항목이 없으면 null.
@@ -189,7 +192,13 @@ public sealed record ControlCancelEvent(string RequestId) : StreamEvent;
 /// rate_limit_event: 구독 한도 창별 사용률 (2026-10-29 실측 — <c>rate_limit_info.unifiedWindows.{five_hour|seven_day}.{utilization 0~1, resetsAt 유닉스 초, status}</c>,
 /// 그 밖에 status · isUsingOverage).
 /// </summary>
-public sealed record RateLimitEvent(IReadOnlyList<LimitWindow> Windows, string? Status, bool? UsingOverage) : StreamEvent;
+public sealed record RateLimitEvent(IReadOnlyList<LimitWindow> Windows, string? Status, bool? UsingOverage) : StreamEvent
+{
+    /// <summary>막힌 창 가운데 가장 늦게 풀리는 것 — 그때까지는 다시 보내도 막힌다. 없으면 null.</summary>
+    public LimitWindow? Blocking => Windows.Where(IsBlocked).MaxBy(w => w.ResetsAt);
+
+    public static bool IsBlocked(LimitWindow window) => window.Status == "rejected";
+}
 
 /// <summary>
 /// control_response: 앱이 보낸 제어 요청(set_model · apply_flag_settings · stop_task …)의 답. Ok는 subtype success.
@@ -274,6 +283,7 @@ public static class StreamParser
                     Denials: e.TryGetProperty("permission_denials", out var d) && d.ValueKind == JsonValueKind.Array ? d.GetArrayLength() : 0)
                 {
                     Models = ModelWindows(e),
+                    LimitReached = Str(e, "api_error") == "usage_limit_reached",
                 },
                 _ => new OtherEvent(subtype is null ? type : $"{type}/{subtype}"),
             };

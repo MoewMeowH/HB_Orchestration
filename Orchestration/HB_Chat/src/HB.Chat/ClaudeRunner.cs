@@ -32,6 +32,15 @@ public sealed record RunResult(
 
     /// <summary>claude를 띄우기 전에 막힘 (작업 폴더 검사 등, 4차 C2) — 사용자 말이 세션 기록에 남지 않았다.</summary>
     public bool NotStarted { get; init; }
+
+    /// <summary>구독 한도에 걸려 끊겼으면 그 창. 아니면 null.</summary>
+    public LimitHit? Limit { get; init; }
+}
+
+/// <summary>걸린 구독 한도: 창 이름("5시간") · 풀리는 때. CLI가 알려 주지 않았으면 null.</summary>
+public sealed record LimitHit(string? Window, DateTimeOffset? ResetsAt)
+{
+    public string Text => Window is null ? "구독 한도에 걸려 끊겼어요" : $"구독 한도({Window})에 걸려 끊겼어요";
 }
 
 /// <summary>
