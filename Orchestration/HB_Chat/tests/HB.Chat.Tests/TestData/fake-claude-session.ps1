@@ -6,6 +6,9 @@
 #  - a task that ends while a turn runs is folded into that turn (no extra turn).
 #  - a task that ends while idle starts an automatic turn. If a message is queued at that moment, the automatic turn goes first.
 #  - stop_task: task stopped at once, no automatic turn.
+#  - a message with priority 'next' (2.1.358 probe, 2026-12-27) is read inside the running turn once its tool ends. If the turn ends first, it
+#    starts a turn of its own right after the result. command_lifecycle lines tell queued / started / cancelled. Same turn: replay, then started.
+#    New turn: started, then init, then replay. Lifecycle lines are written only for these messages here (the real CLI writes them for all).
 #  - stdin closed with tasks still running: keeps running until the tasks end ('server' never ends -> the app must kill it).
 # Commands (first word of a user message):
 #   say <text>            answer <text>
@@ -16,7 +19,15 @@
 #   agent <id>            start a background subagent that never ends and reports progress all the time, also after stdin is closed (2.1.355 probe 2026-12-26)
 #   fg <ms>               a turn that takes <ms> (foreground command)
 #   fgfile <file>         a turn that ends once <file> exists
+#   tools <file> <file2>  a turn whose tool ends once <file> exists (messages with priority 'next' are read then); the turn ends once <file2> exists
+#   autotools <file> <id> <file2> <file3>  start background task <id> that ends once <file> exists; its automatic turn is a 'tools' turn on the other two
+#   diefile <file>        exit 3 in the middle of the turn once <file> exists
+#   toolsdie <file> <file2>  like 'tools', but exits 3 in the middle of the turn once <file2> exists
+#   failfile <file>       a turn that ends with a failed result once <file> exists
+#   shutin <file>         close our end of stdin when this message arrives (writes to us fail from then on); the turn ends once <file> exists
+#   deaf <file>           a turn that ends once <file> exists; messages with priority 'next' never start after it
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
+#   asktools <file> <file2>  a permission request, then a 'tools' turn
 #   bgask <file> <id>     background task that asks for permission once <file> exists (the test makes it while idle), then ends
 #   die                   exit 3 in the middle of the turn
 #   leave <text>          answer <text>, leaving an orphan program that holds our stdout and stderr for about 20 seconds
@@ -33,7 +44,7 @@
 #   nostopok              from now on the stop_task control answers success but the task lives on
 #   nostopanswer          from now on stop_task stops the task but never answers the control
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
-# Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
+# Controls: interrupt (ends the running turn with error_during_execution, tasks live on; cancel_queued drops the waiting messages), cancel_async_message, stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
 param([string]$Sid)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -55,6 +66,8 @@ $eof = $false
 $tail = $null                # 'tail' sets the file to append to after stdin is closed
 $refuseStop = $null          # 'nostop' / 'nostopend' / 'nostopok' / 'nostopanswer' set this (how stop_task fails)
 $refuseInterrupt = $false    # 'nointerrupt' turns this on (interrupt answers error)
+$deaf = $false               # 'deaf' turns this on (messages with priority 'next' never start)
+$autoTools = $null           # 'autotools' sets the two files of the automatic turn
 $autoPending = New-Object System.Collections.ArrayList   # ended task ids waiting for an automatic turn
 
 function TaskList {
@@ -74,21 +87,39 @@ function LeaveJsonOrphan { Start-Process -NoNewWindow -Wait:$false cmd -Argument
 
 function Init { Emit ('{"type":"system","subtype":"init","session_id":"' + $Sid + '","claude_code_version":"0.0.0-fake","model":"' + $script:model + '","mcp_servers":[]}') }
 
+function Lifecycle([string]$uuid, [string]$state) {
+    Emit ('{"type":"command_lifecycle","command_uuid":' + (J $uuid) + ',"state":"' + $state + '","written_at":"' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + '"}')
+}
+function Replay($m, [string]$text) {
+    Emit ('{"type":"user","message":{"role":"user","content":' + (J $text) + '},"session_id":"' + $Sid + '","parent_tool_use_id":null,"uuid":' + (J $m.uuid) + ',"isReplay":true}')
+}
+function Steers { @($queue | Where-Object { $_.next }) }
+function DropSteer($m) { $queue.Remove($m); Lifecycle $m.uuid 'cancelled' }
+
 function EndTask([string]$id, [string]$status) {
     $tasks.Remove($id)
     Emit ('{"type":"system","subtype":"task_notification","task_id":' + (J $id) + ',"status":"' + $status + '","output_file":""}')
     TaskList
 }
 
-# start a user turn from the queue (all queued messages merge into one turn)
+# start a user turn from the queue (all queued messages merge into one turn; messages with priority 'next' start one by one)
 function StartUserTurn {
-    Init
     $texts = @()
-    foreach ($m in $queue) {
+    if ($queue[0].next) {
+        $m = $queue[0]
+        Lifecycle $m.uuid 'started'
+        Init
         $texts += $m.text
-        Emit ('{"type":"user","message":{"role":"user","content":' + (J ($texts -join "`n")) + '},"session_id":"' + $Sid + '","parent_tool_use_id":null,"uuid":' + (J $m.uuid) + ',"isReplay":true}')
+        Replay $m $m.text
+        $queue.RemoveAt(0)
+    } else {
+        Init
+        foreach ($m in $queue) {
+            $texts += $m.text
+            Replay $m ($texts -join "`n")
+        }
+        $queue.Clear()
     }
-    $queue.Clear()
     # the app may prepend system-reminder blocks (rules-changed note) - strip them to read the command
     $body = [regex]::Replace(($texts -join "`n"), '(?s)^(?:<system-reminder>.*?</system-reminder>\s*)+', '')
     $words = $body.Trim() -split '\s+'
@@ -130,11 +161,24 @@ function StartUserTurn {
         }
         'fg' { $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
         'fgfile' { $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Text = 'fg done' }
-        'ask' {
+        'tools' { $script:turn.End = [long]::MaxValue; $script:turn.ReadFile = $words[1]; $script:turn.EndFile = $words[2]; $script:turn.Text = 'tools done' }
+        'autotools' {
+            $tasks[$words[2]] = @{ End = -1; EndFile = $words[1]; Ask = $null; Asked = $false }
+            $script:autoTools = @($words[3], $words[4])
+            TaskList
+            $script:turn.Text = 'started ' + $words[2]
+        }
+        'diefile' { $script:turn.End = [long]::MaxValue; $script:turn.DieFile = $words[1] }
+        'toolsdie' { $script:turn.End = [long]::MaxValue; $script:turn.ReadFile = $words[1]; $script:turn.DieFile = $words[2] }
+        'failfile' { $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Fail = $true; $script:turn.Text = 'fake failed' }
+        'shutin' { $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Text = 'shutin done' }
+        'deaf' { $script:deaf = $true; $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Text = 'deaf done' }
+        { $_ -in 'ask', 'asktools' } {
             $asks['req_t'] = $true
             Emit '{"type":"control_request","request_id":"req_t","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"},"tool_use_id":"toolu_t"}}'
             $script:turn.End = [long]::MaxValue
             $script:turn.Wait = 'req_t'
+            if ($words[0] -eq 'asktools') { $script:turn.Then = @($words[1], $words[2]) }
         }
         'tail' { $script:tail = $words[1]; $script:turn.Text = 'tail set' }
         { $_ -in 'nostop', 'nostopend', 'nostopok', 'nostopanswer' } { $script:refuseStop = $_; $script:turn.Text = 'refusing stops' }
@@ -169,6 +213,11 @@ function AutoTurn {
     Emit ('{"type":"assistant","message":{"model":"' + $script:model + '","content":[{"type":"text","text":' + (J ('auto ' + ($autoPending -join ','))) + '}]}}')
     $text = 'auto ' + ($autoPending -join ',')
     $autoPending.Clear()
+    if ($null -ne $script:autoTools) {
+        $script:turn = @{ End = [long]::MaxValue; ReadFile = $script:autoTools[0]; EndFile = $script:autoTools[1]; Text = $text; Folded = New-Object System.Collections.ArrayList }
+        $script:autoTools = $null
+        return
+    }
     Result $text
 }
 
@@ -176,7 +225,14 @@ function HandleLine([string]$line) {
     $msg = $line | ConvertFrom-Json
     if ($msg.type -eq 'user') {
         foreach ($k in @($tasks.Keys)) { if ($tasks[$k].End -eq -2) { $tasks[$k].End = 0 } }
-        [void]$queue.Add([pscustomobject]@{ uuid = [string]$msg.uuid; text = [string]$msg.message.content })
+        $m = [pscustomobject]@{ uuid = [string]$msg.uuid; text = [string]$msg.message.content; next = $msg.priority -eq 'next' }
+        [void]$queue.Add($m)
+        if ($m.next) { Lifecycle $m.uuid 'queued' }
+        if ($m.text -match '^shutin ') {
+            [void](Add-Type -Name Pipe -Namespace Fake -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);')
+            [void][Fake.Pipe]::CloseHandle([Fake.Pipe]::GetStdHandle(-10))
+            $script:eof = $true
+        }
         return
     }
     if ($msg.type -eq 'control_response') { $answers[$msg.response.request_id] = $msg.response.response; return }
@@ -203,12 +259,19 @@ function HandleLine([string]$line) {
                 if ($script:refuseStop -eq 'nostopend' -and $tasks.Contains($t)) { $tasks[$t].End = (Now) + 300 }
             }
         }
+        'cancel_async_message' {
+            # 2.1.358 probe (2026-12-27): the lifecycle line comes before the answer; a message already read answers cancelled:false
+            $found = @(Steers | Where-Object { $_.uuid -eq $msg.request.message_uuid })
+            foreach ($m in $found) { DropSteer $m }
+            Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{"cancelled":' + $(if ($found.Count) { 'true' } else { 'false' }) + '}}}')
+        }
         'interrupt' {
             # 2.1.316 probe (2026-11-04): success at once, the running turn ends with error_during_execution (no text), background tasks live on.
             # A user message whose first word is 'nointerrupt' makes the fake refuse (the app falls back to ending the process).
             if ($script:refuseInterrupt) {
                 Emit ('{"type":"control_response","response":{"subtype":"error","request_id":' + (J $id) + ',"error":"refused"}}')
             } else {
+                if ($msg.request.cancel_queued) { foreach ($m in @(Steers)) { DropSteer $m } }
                 Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{"still_queued":[]}}}')
                 if ($null -ne $script:turn) {
                     $script:turn = $null
@@ -226,9 +289,10 @@ $stdin = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object 
 $read = $stdin.ReadLineAsync()
 while ($true) {
     # input
+    $got = $false
     if (-not $eof -and $read.Wait(20)) {
         $line = $read.Result
-        if ($null -eq $line) { $eof = $true } else { if ($line.Trim()) { HandleLine $line }; $read = $stdin.ReadLineAsync() }
+        if ($null -eq $line) { $eof = $true } else { $got = $true; if ($line.Trim()) { HandleLine $line }; if (-not $eof) { $read = $stdin.ReadLineAsync() } }
     } elseif ($eof) { Start-Sleep -Milliseconds 20 }
 
     $now = Now
@@ -265,21 +329,34 @@ while ($true) {
             $d = $answers[$turn.Wait]; $answers.Remove($turn.Wait)
             $turn.Text = if ($d.behavior -eq 'allow') { 'allowed' } else { 'denied' }
             $turn.Wait = $null
-            $turn.End = $now
+            if ($null -ne $turn.Then) { $turn.ReadFile = $turn.Then[0]; $turn.EndFile = $turn.Then[1] } else { $turn.End = $now }
+        }
+        if ($null -ne $turn.DieFile -and (Test-Path -LiteralPath $turn.DieFile)) { [Console]::Error.WriteLine('fake died'); exit 3 }
+        if ($null -ne $turn.ReadFile) {
+            if ($got -or -not (Test-Path -LiteralPath $turn.ReadFile)) { continue } # take every waiting line before the tool ends; a line that comes later is read too (the next tool ends)
+            $turn.Said = $true
+            foreach ($m in @(Steers)) {
+                $queue.Remove($m)
+                Replay $m $m.text
+                Lifecycle $m.uuid 'started'
+                $turn.Text += ' + ' + $m.text
+            }
         }
         if ($null -ne $turn.EndFile -and (Test-Path -LiteralPath $turn.EndFile)) { $turn.End = $now }
         if ($now -ge $turn.End) {
             $text = $turn.Text
             if ($turn.Folded.Count -gt 0) { $text += ' (also ended: ' + ($turn.Folded -join ',') + ')' }
+            if ($turn.Said) { Emit ('{"type":"assistant","message":{"model":"' + $model + '","content":[{"type":"text","text":' + (J $text) + '}]}}') }
+            $failed = $turn.Fail
             $turn = $null
-            Result $text
+            if ($failed) { Emit ('{"type":"result","subtype":"success","is_error":true,"result":' + (J $text) + ',"permission_denials":[]}') } else { Result $text }
         }
         continue
     }
 
     # idle: automatic turn first, then queued user messages
     if ($autoPending.Count -gt 0) { AutoTurn; continue }
-    if ($queue.Count -gt 0) { StartUserTurn; continue }
+    if ($queue.Count -gt 0 -and -not ($deaf -and $queue[0].next)) { StartUserTurn; continue }
     if ($eof -and $null -ne $tail) { [IO.File]::AppendAllText($tail, '{"type":"last-prompt"}' + "`n"); Start-Sleep -Seconds 60 }
     if ($eof -and $tasks.Count -eq 0) { break }
 }

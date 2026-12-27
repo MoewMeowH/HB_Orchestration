@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace HB.Chat;
 
@@ -8,13 +9,27 @@ namespace HB.Chat;
 public enum SessionState { Responding, Idle, Closing, Exited }
 
 /// <summary>턴 시작 (CLI가 턴마다 내는 system init — 2.1.316 실측). Auto는 쉬는 중(보낸 말 없음)에 CLI가 스스로 시작한 턴.</summary>
-public sealed record TurnBeganEvent(int Turn, bool Auto) : StreamEvent;
+public sealed record TurnBeganEvent(int Turn, bool Auto) : StreamEvent
+{
+    /// <summary>넣은 말이 남아 이어진 턴이면(<see cref="TurnEndedEvent.More"/> 뒤) 앞 턴이 끝난 때 — 이 턴을 부른 말이 기록에 적힌 시각보다 앞선다. 아니면 null.</summary>
+    public DateTimeOffset? Before { get; init; }
+}
 
 /// <summary>
 /// 턴 끝 (result). User는 그 턴에서 보낸 말의 되돌림(replay)을 봤다는 뜻 — 아니면 자동 턴이거나 이어 가기 앞의 빈 결과(ghost)다.
 /// Next는 이 result 뒤의 상태 (응답 중이면 보낸 말이 아직 턴을 기다린다).
 /// </summary>
-public sealed record TurnEndedEvent(int Turn, bool User, ResultEvent Result, SessionState Next) : StreamEvent;
+public sealed record TurnEndedEvent(int Turn, bool User, ResultEvent Result, SessionState Next) : StreamEvent
+{
+    /// <summary>넣은 말(<see cref="ClaudeSession.Steer"/>)을 아직 읽지 않아 답이 이어진다 — CLI가 곧 새 턴으로 읽는다. 끝은 나중에 한 번 더 온다.</summary>
+    public bool More { get; init; }
+}
+
+/// <summary>넣은 말을 지휘자가 읽었다.</summary>
+public sealed record SteerReadEvent(string Uuid) : StreamEvent;
+
+/// <summary>넣은 말이 읽히지 않고 빠졌다. Lost면 CLI가 시작하지 않아 앱이 포기한 것 — 나중에 읽힐 수도 있다. 아니면 무른 것.</summary>
+public sealed record SteerDroppedEvent(string Uuid, bool Lost) : StreamEvent;
 
 /// <summary>쉬는 중 작업 목록 (쉬기 시작 · 쉬는 중 목록이 바뀔 때).</summary>
 public sealed record SessionIdleEvent(IReadOnlyList<BackgroundTask> Tasks) : StreamEvent;
@@ -37,7 +52,9 @@ public enum SendStatus { Sent, Busy, Closed }
 /// <summary>
 /// claude -p 프로세스 하나 = 쉬는 실행 (턴 여러 개). stdin · 닫기 · 작업 목록을 이 객체가 맡는다.
 /// <list type="bullet">
-/// <item>말은 쉬는 중에만 하나씩 보낸다 — 응답 중에 넣으면 CLI가 다음 말과 합쳐 한 턴으로 돈다 (실측).</item>
+/// <item>보통 말은 쉬는 중에만 하나씩 보낸다 — 응답 중에 넣으면 CLI가 다음 말과 합쳐 한 턴으로 돈다 (실측).</item>
+/// <item>응답 중에는 <see cref="Steer"/>로 넣는다. 하던 도구가 끝나면 그 턴에서 읽고, 그 전에 턴이 끝나면 CLI가 바로 새 턴으로 읽는다 —
+/// 그 사이는 쉼이 아니라 응답 중이다 (<see cref="TurnEndedEvent.More"/>).</item>
 /// <item>턴은 init ~ result. 보낸 말의 uuid 되돌림이 그 사이에 왔으면 그 말의 턴이다 (<c>--replay-user-messages</c> 필요). 끝 알림과 동시에 넣은 말은
 /// 자동 턴 뒤에 따로 돈다 (2.1.316 실측) — 그래서 result 수 · 보낸 말 수로 가르지 않는다.</item>
 /// <item>작업 수는 CLI의 작업 목록(background_tasks_changed)을 따른다. result 뒤 작업이 남으면 쉰다. 작업이 없으면(끝났거나 원래 없음)
@@ -60,7 +77,7 @@ public sealed class ClaudeSession
     /// <summary>
     /// 시간 값. Cap = 백그라운드 작업 하나의 상한, IdleGrace = 작업이 없을 때 자동 턴을 기다렸다 닫는 시간(0 이하면 result에서 바로 닫음),
     /// WriteTimeout = stdin 한 줄 쓰기 제한(넘으면 CLI가 입력을 안 읽는 것으로 보고 트리 정리 — design_main dbeb07f870),
-    /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림,
+    /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림 · 턴이 끝난 뒤 넣은 말이 시작하기를 기다림,
     /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다),
     /// DrainMax = 조용하지 않아도 여기까지만 (남은 자식이 JSON 줄을 계속 쓸 수 있다), DrainClock = DrainQuiet을 재는 시계 (시험이 확인하는 때를 정한다).
     /// </summary>
@@ -110,6 +127,11 @@ public sealed class ClaudeSession
     private int _turn;
     private bool _inTurn;
     private bool _turnUser;
+    private readonly List<string> _steered = []; // 넣었는데 아직 읽히지 않은 말의 uuid
+    private ResultEvent? _held;     // 넣은 말이 남아 끝으로 치지 않은 result — 다음 턴이 시작하면 비운다
+    private DateTimeOffset _heldAt; // 그 턴이 끝난 때 (다음 턴의 말이 시작한 때보다 앞)
+    private bool _nextStarted;      // 그 뒤 넣은 말이 시작됐다 — 곧 init이 온다
+    private readonly Timer _steerTimer;
     private IReadOnlyList<BackgroundTask> _tasks = [];
     private readonly Dictionary<string, TaskCap> _caps = new(StringComparer.Ordinal); // 도는 작업마다
     private string? _closeAtTurnEnd; // 응답 중 받은 닫기 (지금 끝내기 · 설정 바뀜) — 그 턴 끝에
@@ -136,6 +158,7 @@ public sealed class ClaudeSession
         _onPermission = onPermission;
         _capTimer = new Timer(_ => CapReached());
         _idleTimer = new Timer(_ => IdleCheck());
+        _steerTimer = new Timer(_ => SteerLost());
     }
 
     /// <summary>지금 상태.</summary>
@@ -219,6 +242,84 @@ public sealed class ClaudeSession
         return SendStatus.Closed;
     }
 
+    /// <summary>
+    /// 답하는 중에 말을 넣는다 (멈추지 않는다). 그 말의 uuid, 지금 넣을 수 없으면 null — 첫 말을 아직 받지 않았거나, 쉬거나, 이 답 끝에 닫기로 했다.
+    /// 읽히면 <see cref="SteerReadEvent"/>, 빠지면 <see cref="SteerDroppedEvent"/>. 쓰기는 이 호출 안에서 시작된다 — 넣은 차례대로 읽힌다.
+    /// </summary>
+    public string? Steer(string prompt)
+    {
+        var uuid = Guid.NewGuid().ToString("D");
+        lock (_gate)
+        {
+            if (_state != SessionState.Responding || _pending is not null || _closeAtTurnEnd is not null || _closedBy is not null || !_inTurn && _held is null) return null;
+            _steered.Add(uuid);
+        }
+        _ = WriteSteerAsync(uuid, ClaudeRunner.UserLine(prompt, uuid, next: true));
+        return uuid;
+    }
+
+    private async Task WriteSteerAsync(string uuid, string line)
+    {
+        if (await WriteAsync(line)) return;
+        await Task.Yield(); // 부른 쪽이 잠금을 쥐고 있을 수 있다
+        Drop(uuid, lost: true); // 줄이 들어갔는지 알 수 없다
+    }
+
+    /// <summary>넣은 말을 무른다. 이미 읽었거나 답이 없으면 false.</summary>
+    public async Task<bool> CancelSteerAsync(string uuid)
+    {
+        if (await ControlAsync(new { subtype = "cancel_async_message", message_uuid = uuid }) is not { Ok: true, ResponseJson: { } body }) return false;
+        using var doc = JsonDocument.Parse(body);
+        if (!doc.RootElement.TryGetProperty("cancelled", out var done) || done.ValueKind != JsonValueKind.True) return false;
+        await Task.Yield();
+        Drop(uuid); // 보통은 cancelled 줄이 먼저 와서 이미 빠졌다
+        return true;
+    }
+
+    /// <summary>넣은 말이 읽히지 않고 빠졌다 (잠금 밖에서). 남은 말이 없으면 미뤄 둔 턴 끝을 낸다.</summary>
+    private void Drop(string uuid, bool lost = false)
+    {
+        lock (_lineGate)
+        {
+            if (_abandoned) return;
+            Action? end;
+            lock (_gate)
+            {
+                if (!_steered.Remove(uuid)) return;
+                end = EndHeld();
+            }
+            Emit(new SteerDroppedEvent(uuid, lost));
+            end?.Invoke();
+        }
+    }
+
+    /// <summary>턴이 끝났는데 CLI가 넣은 말을 시작하지 않았다 — 기다리기를 그만두고 턴을 끝낸다. 화면이 계속 답하는 중으로 남지 않게.</summary>
+    private void SteerLost()
+    {
+        lock (_lineGate)
+        {
+            if (_abandoned) return;
+            List<string> lost;
+            Action? end;
+            lock (_gate)
+            {
+                if (_held is null || _nextStarted) return;
+                lost = [.. _steered];
+                _steered.Clear();
+                end = EndHeld();
+            }
+            foreach (var uuid in lost)
+            {
+                _ = CancelSteerAsync(uuid); // CLI 줄에 남아 있으면 나중에 저절로 돈다
+                Emit(new SteerDroppedEvent(uuid, Lost: true));
+            }
+            end?.Invoke();
+        }
+    }
+
+    /// <summary>미뤄 둔 턴 끝을 정한다 — 넣은 말이 남았거나 다음 턴이 시작됐으면 null (그대로 둔다). 잠금 안에서, 알림은 <see cref="EndTurn"/>처럼.</summary>
+    private Action? EndHeld() => _held is null || _nextStarted || _steered.Count > 0 ? null : EndTurn(_held);
+
     /// <summary>모델을 바꾼다 — 다음 턴부터 (set_model, 2.1.316 실측: 프로세스를 안 죽이고 작업도 산다). 답이 성공이면 true.</summary>
     public async Task<bool> SetModelAsync(string model) =>
         await ControlAsync(new { subtype = "set_model", model }) is { Ok: true };
@@ -235,8 +336,9 @@ public sealed class ClaudeSession
     /// 지금 답만 멈춘다 (interrupt, 2.1.316 실측 2026-11-04: 곧바로 성공 답 · 도는 전경 도구는 거절 · 그 턴은 result error_during_execution,
     /// 백그라운드 작업은 산다 · 프로세스도 산다). 답이 성공이면 true.
     /// </summary>
-    public async Task<bool> InterruptAsync() =>
-        await ControlAsync(new { subtype = "interrupt" }) is { Ok: true };
+    /// <param name="dropSteered">넣었는데 아직 읽히지 않은 말도 거둔다 — 안 거두면 그 말이 바로 새 턴으로 돈다 (2.1.358 실측). 거둔 말은 result보다 먼저 알려 온다.</param>
+    public async Task<bool> InterruptAsync(bool dropSteered = false) =>
+        await ControlAsync(dropSteered ? new { subtype = "interrupt", cancel_queued = true } : new { subtype = "interrupt" }) is { Ok: true };
 
     /// <summary>
     /// 보낸 사용자 말을 CLI가 받아(되돌림을 봄) 그 턴을 답하는 중이면 interrupt를 보내기 시작해 그 답을, 아니면 null —
@@ -245,15 +347,19 @@ public sealed class ClaudeSession
     /// </summary>
     public Task<bool>? InterruptUserTurn()
     {
+        bool steered;
         lock (_gate)
+        {
             if (!AnsweringUserLocked) return null;
-        return InterruptAsync();
+            steered = _steered.Count > 0;
+        }
+        return InterruptAsync(steered);
     }
 
     /// <summary>보낸 사용자 말을 CLI가 받아 그 턴을 답하는 중인가 (끼어들기를 interrupt로 할 수 있는 때).</summary>
     public bool AnsweringUser { get { lock (_gate) return AnsweringUserLocked; } }
 
-    private bool AnsweringUserLocked => _state == SessionState.Responding && _inTurn && _turnUser && _pending is null;
+    private bool AnsweringUserLocked => _state == SessionState.Responding && (_inTurn || _held is not null) && _turnUser && _pending is null;
 
     /// <summary>제어 요청 하나 — 답(또는 제한 시간 · 프로세스 끝이면 null).</summary>
     internal async Task<ControlResponseEvent?> ControlAsync(object request, TimeSpan? timeout = null)
@@ -301,19 +407,21 @@ public sealed class ClaudeSession
 
     /// <summary>
     /// 작업째 끝낸다 — 응답 중이면 그 턴을 자르지 않고 턴 끝에 (설정 바꾸기 확인 · 권한 낮춤, /self-review af6ffa3da5 C1), 아니면 바로 트리 정리.
-    /// by는 끝 알림의 ClosedBy.
+    /// by는 끝 알림의 ClosedBy. 아직 읽히지 않은 넣은 말은 거둔다 — 끝내기로 한 실행에서 새 턴을 돌지 않게.
     /// </summary>
     public void EndAfterTurn(string by)
     {
+        List<string>? steered = null;
         lock (_gate)
         {
             if (_state == SessionState.Responding)
             {
                 _closeAtTurnEnd = by;
-                return;
+                steered = [.. _steered];
             }
         }
-        Stop(by);
+        if (steered is null) Stop(by);
+        else foreach (var uuid in steered) _ = CancelSteerAsync(uuid);
     }
 
     /// <summary>바로 트리를 끝낸다 (중지 · 끼어들기 · 앱 종료). 응답 중이었으면 끝 알림의 Cut이 참. by는 끝 알림의 ClosedBy (설정 바뀜이면 "settings").</summary>
@@ -401,7 +509,7 @@ public sealed class ClaudeSession
         foreach (var d in due) _ = StopCappedAsync(d.Task, d.Cap);
     }
 
-    /// <summary>상한이 지난 작업 하나를 끈다. 못 껐는데 아직 돌면 프로세스를 닫는다 — 응답 중이면 턴을 자르지 않고 그 끝에 (<see cref="AfterResult"/>).</summary>
+    /// <summary>상한이 지난 작업 하나를 끈다. 못 껐는데 아직 돌면 프로세스를 닫는다 — 응답 중이면 턴을 자르지 않고 그 끝에 (<see cref="EndTurn"/>).</summary>
     private async Task StopCappedAsync(BackgroundTask task, TaskCap cap)
     {
         // 껐다는 답보다 목록이 먼저 온다 (2.1.355 실측) — 답은 성공인데 목록에 남았으면 못 끈 것으로 본다
@@ -531,12 +639,13 @@ public sealed class ClaudeSession
         IReadOnlyList<BackgroundTask> left;
         lock (_gate)
         {
-            cut = _state == SessionState.Responding && (_inTurn || _pending is not null);
+            cut = _state == SessionState.Responding && (_inTurn || _pending is not null || _held is not null);
             _state = SessionState.Exited;
             by = _closedBy;
             left = _closedLeft;
             _idleTimer.Dispose();
             _capTimer.Dispose();
+            _steerTimer.Dispose();
         }
         _life.Cancel();
         foreach (var ask in _asks.Values)
@@ -571,16 +680,20 @@ public sealed class ClaudeSession
             case InitEvent:
                 bool auto;
                 int turn;
+                DateTimeOffset? before = null;
                 lock (_gate)
                 {
                     auto = _state == SessionState.Idle;
                     if (auto) _state = SessionState.Responding;
                     _inTurn = true;
-                    _turnUser = false;
+                    if (_held is not null) before = _heldAt; // 이어지는 턴 — 앞 턴의 _turnUser를 이어받는다
+                    else _turnUser = false;
+                    (_held, _nextStarted) = (null, false);
                     turn = ++_turn;
                     _idleTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                    _steerTimer.Change(Timeout.Infinite, Timeout.Infinite);
                 }
-                Emit(new TurnBeganEvent(turn, auto));
+                Emit(new TurnBeganEvent(turn, auto) { Before = before });
                 return true;
             case ReplayEvent replay:
                 lock (_gate)
@@ -591,7 +704,14 @@ public sealed class ClaudeSession
                         _turnUser = true;
                     }
                 }
+                if (replay.Uuid is { } said) SteerRead(said, null);
                 return true;
+            case LifecycleEvent { State: "started" } started:
+                SteerRead(started.Uuid, started.At);
+                return false;
+            case LifecycleEvent change:
+                if (change.State == "cancelled") Drop(change.Uuid);
+                return false;
             case TaskEvent { Phase: "done", Status: "stopped" } ended: // 작업이 목록에서 빠지기 전에 온다 (2.1.355 실측)
                 lock (_gate)
                     if (_caps.GetValueOrDefault(ended.TaskId) is { Stopping: true } capped) capped.Stopped = true;
@@ -616,39 +736,73 @@ public sealed class ClaudeSession
         }
     }
 
-    /// <summary>result 뒤: 보낸 말이 아직 턴을 못 받았으면 응답 중 그대로, 상한이 지난 작업을 끄지 못했으면 닫기, 아니면 쉼 (작업이 없으면 자동 턴을 잠깐 기다렸다 닫음).</summary>
-    private void AfterResult(ResultEvent result)
+    /// <summary>넣은 말을 읽었다 — started와 되돌림 가운데 먼저 온 것 한 번만. 읽기 고리에서만.</summary>
+    private void SteerRead(string uuid, DateTimeOffset? at)
     {
-        int turn;
-        bool user;
-        SessionState next;
-        IReadOnlyList<BackgroundTask> tasks;
-        string? closeBy = null;
-        var left = 0;
         lock (_gate)
         {
-            turn = _turn;
-            user = _turnUser;
-            _inTurn = false;
-            _turnUser = false;
-            if (_state == SessionState.Responding && _pending is null)
+            if (!_steered.Remove(uuid)) return;
+            if (_held is not null)
             {
-                // 닫기는 TurnEnded를 내기 전에 정한다 — 그 알림을 받고 바로 보낸 말이 닫히는 프로세스로 가지 않게
-                if (_closeAtTurnEnd is { } pendingBy) closeBy = pendingBy;
-                else if (_caps.Values.Any(c => c.Stuck)) closeBy = "cap";
-                else if (_tasks.Count == 0 && _t.IdleGrace <= TimeSpan.Zero) closeBy = "done";
-                else
-                {
-                    _state = SessionState.Idle;
-                    if (_tasks.Count == 0) _idleTimer.Change(_t.IdleGrace, Timeout.InfiniteTimeSpan);
-                }
-                if (closeBy is not null) left = MarkClosing(closeBy);
+                _nextStarted = true;
+                // CLI는 이 말을 started 바로 뒤의 시각으로 적는다 — result를 늦게 읽었어도 그보다 앞서게
+                if (at?.AddMilliseconds(-1) is { } start && start < _heldAt) _heldAt = start;
             }
-            next = _state;
-            tasks = _tasks;
         }
-        Emit(new TurnEndedEvent(turn, user, result, next));
-        if (closeBy is not null) FinishClosing(closeBy, left);
-        else if (next == SessionState.Idle) Emit(new SessionIdleEvent(tasks));
+        Emit(new SteerReadEvent(uuid));
+    }
+
+    /// <summary>result 뒤: 넣은 말이 아직 읽히지 않았으면 끝을 미룬다 — CLI가 곧 새 턴으로 읽는다.</summary>
+    private void AfterResult(ResultEvent result)
+    {
+        Action tell;
+        lock (_gate)
+        {
+            // 미룰지 끝낼지와 상태를 한 잠금에서 정한다 — 그 사이 넣은 말이 끝난 턴에 남지 않게
+            if (_state == SessionState.Responding && _steered.Count > 0)
+            {
+                _inTurn = false;
+                (_held, _heldAt) = (result, DateTimeOffset.Now);
+                _steerTimer.Change(_t.ControlTimeout, Timeout.InfiniteTimeSpan);
+                var more = new TurnEndedEvent(_turn, _turnUser, result, _state) { More = true };
+                tell = () => Emit(more);
+            }
+            else tell = EndTurn(result);
+        }
+        tell();
+    }
+
+    /// <summary>
+    /// 턴 끝: 보낸 말이 아직 턴을 못 받았으면 응답 중 그대로, 상한이 지난 작업을 끄지 못했으면 닫기, 아니면 쉼 (작업이 없으면 자동 턴을 잠깐 기다렸다 닫음).
+    /// 잠금 안에서 — 돌려준 알림은 잠금 밖에서 낸다.
+    /// </summary>
+    private Action EndTurn(ResultEvent result)
+    {
+        var (turn, user) = (_turn, _turnUser);
+        string? closeBy = null;
+        var left = 0;
+        _inTurn = false;
+        _turnUser = false;
+        (_held, _nextStarted) = (null, false);
+        if (_state == SessionState.Responding && _pending is null)
+        {
+            // 닫기는 TurnEnded를 내기 전에 정한다 — 그 알림을 받고 바로 보낸 말이 닫히는 프로세스로 가지 않게
+            if (_closeAtTurnEnd is { } pendingBy) closeBy = pendingBy;
+            else if (_caps.Values.Any(c => c.Stuck)) closeBy = "cap";
+            else if (_tasks.Count == 0 && _t.IdleGrace <= TimeSpan.Zero) closeBy = "done";
+            else
+            {
+                _state = SessionState.Idle;
+                if (_tasks.Count == 0) _idleTimer.Change(_t.IdleGrace, Timeout.InfiniteTimeSpan);
+            }
+            if (closeBy is not null) left = MarkClosing(closeBy);
+        }
+        var (next, tasks) = (_state, _tasks);
+        return () =>
+        {
+            Emit(new TurnEndedEvent(turn, user, result, next));
+            if (closeBy is not null) FinishClosing(closeBy, left);
+            else if (next == SessionState.Idle) Emit(new SessionIdleEvent(tasks));
+        };
     }
 }

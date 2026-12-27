@@ -574,7 +574,7 @@ public sealed class RoomRestTests : IDisposable
     }
 
     /// <summary>
-    /// 쉬는 실행에서 답하는 도중 끼어들기: 프로세스를 끊지 않고 interrupt만 보낸다 — 그 턴은 "끼어들기로 멈춤", 백그라운드 작업은 살고,
+    /// 쉬는 실행에서 답하는 도중 끼어들기: 프로세스를 끊지 않고 interrupt만 보낸다 — 그 턴은 "멈추고 보내기로 멈춤", 백그라운드 작업은 살고,
     /// 새 말은 같은 프로세스로 답한다 (결정 "끼어들기만 살림", 2.1.316 실측 2026-11-04).
     /// </summary>
     [Fact]
@@ -588,7 +588,7 @@ public sealed class RoomRestTests : IDisposable
         await UntilAll(ch, e => e.Kind == "start" && e.Prompt == "fg 8000");
         await UntilAnsweringUser(room.Id); // 프로세스가 그 말을 받아 답하는 중이 되게
         Assert.Null(_hub.Interrupt(room.Id, "say after"));
-        var seen = await UntilAll(ch, e => e.Kind == "end" && e.Text == "끼어들기로 멈춤", e => e.Kind == "end" && e.Ok == true, Idle);
+        var seen = await UntilAll(ch, e => e.Kind == "end" && e.Text == "멈추고 보내기로 멈춤", e => e.Kind == "end" && e.Ok == true, Idle);
         Assert.Equal(1, _hub.InterruptsSent);
         Assert.Equal(1, _launched);
         Assert.True(_hub.IsResting(room.Id));
@@ -611,7 +611,7 @@ public sealed class RoomRestTests : IDisposable
         await UntilAll(ch, e => e.Kind == "start" && e.Prompt == "fg 8000");
         await UntilAnsweringUser(room.Id);
         Assert.Null(_hub.Interrupt(room.Id, "say after"));
-        await UntilAll(ch, e => e.Kind == "end" && e.Text == "끼어들기로 멈춤", e => e.Kind == "end" && e.Ok == true, Idle);
+        await UntilAll(ch, e => e.Kind == "end" && e.Text == "멈추고 보내기로 멈춤", e => e.Kind == "end" && e.Ok == true, Idle);
         Assert.Equal(1, _hub.InterruptsSent); // interrupt를 보냈고, 거절돼 예전 길로
         Assert.Equal(2, _launched);
     }

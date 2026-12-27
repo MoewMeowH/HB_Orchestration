@@ -56,10 +56,13 @@ public sealed partial class RoomHub
         public LimitWindow? Limit;
 
         /// <summary>
-        /// 이 화면 턴에 끼어들기로 interrupt를 보냈다 — 성공 아닌 result로 끝나면 중지된 턴("끼어들기로 멈춤")으로 남긴다. 턴마다 따로라
+        /// 이 화면 턴에 멈추고 보내기로 interrupt를 보냈다 — 성공 아닌 result로 끝나면 중지된 턴("멈추고 보내기로 멈춤")으로 남긴다. 턴마다 따로라
         /// 다른 턴(다음 말 · 자동 턴)의 결과에 번지지 않는다.
         /// </summary>
         public volatile bool Interrupting;
+
+        /// <summary>넣은 말로 이어지기 전에 오류로 끝난 답의 까닭. 읽기 고리에서만.</summary>
+        public string? Failed;
 
         public void Track(StreamEvent ev)
         {
@@ -142,7 +145,7 @@ public sealed partial class RoomHub
     }
 
     /// <summary>
-    /// 끼어들기 · 지금 보내기 (잠금 안에서): 쉬는 실행이 지금 화면 턴을 답하는 중이면 프로세스를 끊지 않고 interrupt만 보낸다 — 지금 답만 멈추고
+    /// 멈추고 보내기 · 지금 보내기 (잠금 안에서): 쉬는 실행이 지금 화면 턴을 답하는 중이면 프로세스를 끊지 않고 interrupt만 보낸다 — 지금 답만 멈추고
     /// 백그라운드 작업은 산다 (결정 "끼어들기만 살림", 2.1.316 실측 2026-11-04). 그 턴은 result로 끝나고, 다음 차례(맨 앞의 새 말)가 같은 프로세스로 간다.
     /// interrupt가 실패하면(답 없음 · 오류) 예전처럼 실행을 취소해 프로세스를 끝낸다. 이 길을 탔으면 true — 아니면 부른 쪽이 예전처럼 취소한다.
     /// </summary>
@@ -244,17 +247,42 @@ public sealed partial class RoomHub
         lock (live.Gate) wait = run.Wait;
         switch (ev)
         {
-            case TurnBeganEvent:
+            case TurnBeganEvent began:
                 view(ev); // 같은 오류 반복 세기를 턴마다 비운다
+                // 넣은 말로 이어진 턴 — 화면은 한 답이지만 기록은 갈린다. 다음 쓰기가 섞이기 전에 앞 턴의 지문을 그 말보다 앞선 때로 남긴다
+                if (began.Before is { } before && wait is not null && store.Get(roomId) is { } room)
+                {
+                    MarkTurn(room, live, before);
+                    lock (live.Gate) live.Cards.SetTrust(false); // "이 턴 동안 묻지 않기"는 끝난 답의 것이다
+                    if (wait.Failed is { } failed) Notice(live, "앞 답이 오류로 끝나고 넣은 말로 이어졌어요 — " + failed); // 끝 알림은 마지막 것만 말한다
+                    wait.Failed = null;
+                }
                 // 닫는 중(지금 끝내기 · 상한 · 설정 바뀜)에 시작한 턴은 화면 턴으로 열지 않는다 — 곧 정리된다 (self C10)
                 if (wait is null && run.Proc.State != SessionState.Closing) StartAutoTurn(roomId, live, run);
                 return;
+            case ReplayEvent when wait is { Auto: false }:
+                var fits = store.Get(roomId) is { } now && !Outdated(now, run);
+                lock (live.Gate)
+                    if (live.Generation == run.Generation) Heard(live, fits);
+                break;
+            case SteerReadEvent read:
+                SteerRead(live, read.Uuid);
+                return;
+            case SteerDroppedEvent dropped:
+                SteerDropped(live, dropped.Uuid, dropped.Lost);
+                return;
             case TurnEndedEvent ended:
                 if (wait is null) return;
+                if (ended.More) // 넣은 말로 이어진다 — 화면 턴은 그 끝까지
+                {
+                    wait.Failed = ended.Result.Ok ? null : ResultError(ended.Result);
+                    return;
+                }
                 if (wait.Auto || ended.User)
                 {
                     lock (live.Gate)
                     {
+                        if (live.Steered.RemoveAll(s => s.Read) > 0) SaveQueue(live, removing: true); // 답까지 끝났다
                         if (run.Wait == wait) run.Wait = null;
                         // 화면 턴으로 열기 전에 끝났다 — 버리지 않고 LoopAsync가 다음 차례에 연다 (1-F1)
                         if (wait.Auto && !wait.Shown) live.Unshown.Enqueue((run, wait));
@@ -360,15 +388,17 @@ public sealed partial class RoomHub
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
     }
 
+    private static string ResultError(ResultEvent r) => $"실행 오류 ({r.Subtype}): {r.Text}";
+
     /// <summary>턴 결과 → 방 결과. 프로세스가 턴 도중 끝났으면(ended null) 그 끝 정보로 실패 · 중지 (앱이 멈춘 까닭이 있으면 그 문구).</summary>
     private static async Task<RunResult> TurnResultAsync(RoomRun run, TurnWait wait, TurnEndedEvent? ended, bool cancelled)
     {
         if (ended is { Result: var r })
         {
-            // 끼어들기(interrupt)로 멈춘 턴: CLI는 error_during_execution으로 끝낸다 — 실패가 아니라 중지된 턴으로 (화면 "끼어들기로 멈춤")
+            // 멈추고 보내기(interrupt)로 멈춘 턴: CLI는 error_during_execution으로 끝낸다 — 실패가 아니라 중지된 턴으로 (화면 "멈추고 보내기로 멈춤")
             var interrupted = wait.Interrupting && !r.Ok;
             var limit = r.LimitReached && !r.Ok && !interrupted ? new LimitHit(wait.Limit?.Label, wait.Limit?.ResetsAt) : null;
-            return new RunResult(r.Ok, interrupted, r.Ok ? null : interrupted ? "끼어들기로 멈춤" : limit?.Text ?? $"실행 오류 ({r.Subtype}): {r.Text}", r.Text, r.CostUsd,
+            return new RunResult(r.Ok, interrupted, r.Ok ? null : interrupted ? "멈추고 보내기로 멈춤" : limit?.Text ?? ResultError(r), r.Text, r.CostUsd,
                 wait.SessionId, r.Denials, wait.Other, null)
             {
                 ContextTokens = wait.Context, ContextWindow = r.WindowFor(wait.ContextModel), Status = wait.Status, Limit = limit,
@@ -401,7 +431,12 @@ public sealed partial class RoomHub
         started(run);
         resources.Adopted = true;
         run.Resources = resources;
-        lock (live.Gate) live.Session = run;
+        var fits = store.Get(roomId) is { } now && !Outdated(now, run);
+        lock (live.Gate)
+        {
+            live.Session = run;
+            if (live.Heard) Heard(live, fits); // 방에 붙기 전에 벌써 받았다 — 그때는 넣지 못했다
+        }
         _ = WatchRunAsync(roomId, live, run);
         TurnEndedEvent? ended;
         using (ct.Register(() => proc.Stop()))
@@ -412,6 +447,10 @@ public sealed partial class RoomHub
     /// <summary>보내기 전에 막힌 말 — 세션 기록에 들어가지 않았다 (화면이 입력칸에 돌려준다).</summary>
     private RunResult NotSent(Room room, string error) => Record(room, new RunResult(false, false, error, null, null, null, 0, 0, null) { NotStarted = true });
 
+    /// <summary>이 실행을 띄운 뒤 방 설정(단계 · 붙인 것 · 계획 먼저)이 바뀌었나 — 바뀌었으면 다음 말은 새로 띄운 실행이 받는다.</summary>
+    private bool Outdated(Room room, RoomRun run) =>
+        run.Key != SettingsOf(room).Key || room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null && !run.Plan;
+
     /// <summary>
     /// 쉬는 실행에 이 말을 보낸다 (이어 쓰기). 쓸 수 없으면(없음 · 세대 · 열쇠 · 닫힘) 쉬는 실행을 끝내고 null — 부른 쪽이 새로 띄운다.
     /// 옛 실행이 끝나지 않으면 새로 띄우지 않고 보내지 못함으로 (같은 방 설정 파일을 겹쳐 쓰지 않게 — security C5).
@@ -421,12 +460,11 @@ public sealed partial class RoomHub
         RoomRun? run;
         lock (live.Gate) run = live.Session;
         if (run is null) return null;
-        var key = SettingsOf(room).Key;
-        var wantsPlan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null;
+        var outdated = Outdated(room, run);
         bool picked;
         lock (live.Gate) picked = live.CurrentPick is not null;
         // + 요청 창 말은 run_mode를 묻는 인자가 있어야 카드로 받는다 — 없이 띄운 실행이면 새로
-        var changed = run.Key != key || wantsPlan && !run.Plan || picked && !run.AskRunMode;
+        var changed = outdated || picked && !run.AskRunMode;
         if (run.Generation != generation || changed || run.Proc.State is SessionState.Closing or SessionState.Exited)
             return await RetireAsync(live, run, changed ? "방 설정이 바뀌어" : null) ? null : NotSent(room, StillRunning);
         // 모델 · 강도도 띄울 때와 같은 검사 — 쉬는 실행에서 허용 목록 밖 값을 그대로 넘기지 않게 (self C7)

@@ -47,7 +47,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         await page.EvalAsync(Fake);
         await page.EvalAsync($"window.rec = [{record}]");
         await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
-        await page.WaitForAsync($"window.es?.url.endsWith({Js(room.Id)}) && document.querySelector('.island .switch-chip')", "붙음");
+        await page.WaitForAsync($"window.es?.url.endsWith({Js(room.Id)}) && document.querySelector('.composer .hint')", "붙음");
         await EmitAsync(page, events.Length == 0 ? [Idle] : events);
         return page;
     }
@@ -269,6 +269,96 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         await using var page = await OpenAsync("say('user', 1, 'q')");
         await EmitAsync(page, Start("일해 줘"), Ev(new { kind = "face", face = "Tool", text = "mcp__hb-orchestration__run_mode" }));
         Assert.EndsWith(" · run_mode", await page.EvalAsync<string>("document.querySelector('.hdr-sub').textContent"));
+        page.AssertNoErrors();
+    }
+
+    // ---- 답하는 중에 넣은 말 ----
+
+    private static object[] Q(params string[] texts) => [.. texts.Select(t => new { id = "id-" + t, text = t, canSteer = !t.StartsWith('/') })];
+    private static string Said(string text, params string[] left) => Ev(new { kind = "said", text, steered = Q(left) });
+    private static Task<string> QueueAsync(ChatPage page) =>
+        page.EvalAsync<string>("[...document.querySelectorAll('.queue')].map((q) => q.querySelector('.muted').textContent + ': ' + [...q.querySelectorAll('.queued')].map((c) => c.querySelector('.cut').textContent + [...c.querySelectorAll('.link')].map((b) => '[' + b.textContent + ']').join('')).join(', ')).join(' / ')");
+
+    /// <summary>넣은 말은 입력칸 위에 있다가 읽히는 순간 대화의 그 자리로 옮겨 간다. 답이 끝나 기록으로 바뀌어도 한 번씩만 보인다.</summary>
+    [ReactFact]
+    public async Task Steered_MovesIntoTheAnswer_WhenRead()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("일해 줘"), Delta("앞 글"), Ev(new { kind = "queued", pendingItems = Q("나중 말", "/compact"), steered = Q("하나", "둘") }));
+        Assert.Equal("곧 읽을 말 2: 하나, 둘 / 기다리는 말 2: 나중 말[끼어들기][멈추고 보내기], /compact[멈추고 보내기]", await QueueAsync(page));
+        Assert.Equal(["q", "일해 줘", "앞 글"], await SeenAsync(page));
+        await EmitAsync(page, Said("하나", "둘"), Said("둘"), Delta("뒤 글"));
+        Assert.Equal("", await QueueAsync(page));
+        Assert.Equal(["q", "일해 줘", "앞 글", "하나", "둘", "뒤 글"], await SeenAsync(page));
+        await RecordAsync(page, "say('user', 3, '일해 줘'), say('conductor', 4, '앞 글'), say('user', 5, '하나'), say('user', 6, '둘'), say('conductor', 7, '뒤 글')");
+        await EmitAsync(page, Done, Ev(new { kind = "idle" }));
+        Assert.Equal(["q", "일해 줘", "앞 글", "하나", "둘", "뒤 글"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>읽힌 뒤 새로 연 화면: 기록에 아직 없으면 알림의 것을, 벌써 있으면 기록의 것만 보인다. 이 턴 전에 했던 같은 말은 이 말이 아니다.</summary>
+    [ReactTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Steered_ReadThenReopened_ShowsOnce(bool recorded)
+    {
+        await using var page = await OpenAsync(
+            "say('user', 1, '넣은 말'), say('conductor', 2, 'a'), say('user', 3, '일해 줘', { at: '2026-01-01T00:01:00Z' }), say('conductor', 4, '앞 글')" + (recorded ? ", say('user', 5, '넣은 말', { at: '2026-01-01T00:01:09Z' })" : ""),
+            null, Ev(new { kind = "snapshot", busy = true, said = new[] { "넣은 말" }, startedAt = "2026-01-01T00:01:00Z", text = "뒤 글", steered = Q("아직") }));
+        string[] want = ["넣은 말", "a", "일해 줘", "앞 글", "넣은 말", "뒤 글"];
+        Assert.Equal("곧 읽을 말 1: 아직", await QueueAsync(page));
+        Assert.Equal(want, await SeenAsync(page));
+        await RecordAsync(page, (recorded ? "" : "say('user', 5, '넣은 말', { at: '2026-01-01T00:01:09Z' }), ") + "say('conductor', 6, '뒤 글')");
+        await EmitAsync(page, Done, Ev(new { kind = "idle" }));
+        Assert.Equal(want, await SeenAsync(page));
+        Assert.Equal("", await QueueAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>첫 말과 같은 말을 넣은 뒤 새로 연 화면: 기록에 첫 말만 있으면 넣은 말도 보인다.</summary>
+    [ReactFact]
+    public async Task Steered_SameWordsAsFirst_ReopenedShowsBoth()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q'), say('conductor', 2, 'a'), say('user', 3, '계속', { at: '2026-01-01T00:01:00Z' })",
+            null, Ev(new { kind = "snapshot", busy = true, prompt = "계속", said = new[] { "계속" }, startedAt = "2026-01-01T00:01:00Z", text = "뒤 글" }));
+        Assert.Equal(["q", "a", "계속", "계속", "뒤 글"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>멈췄는데 기록에 들어가지 않은 말과 글은 그 차례대로 남는다. 안 읽힌 말은 곧 읽을 말에서 사라진다.</summary>
+    [ReactFact]
+    public async Task Steered_StoppedBeforeRecorded_StaysInPlace()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("계속"), Delta("앞 글"), Said("계속", "안 읽힘"), Delta("쓰던 글"));
+        await RecordAsync(page, "say('user', 3, '계속'), say('conductor', 4, '앞 글')");
+        await EmitAsync(page, Stopped);
+        Assert.Equal(["q", "계속", "앞 글", "계속", "?쓰던 글"], await SeenAsync(page));
+        Assert.Equal("", await QueueAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>Codex 방에는 끼어들기가 없다 — 단추도 칩에도.</summary>
+    [ReactFact]
+    public async Task Steer_IsHiddenInCodexRooms()
+    {
+        var room = app.Store.Create("ws", PermissionLevel.Command, "", "코덱스 끼어들기", shape: r => r with { Engine = RoomEngines.Codex });
+        await using var page = await OpenAsync("say('user', 1, 'q')", room);
+        await EmitAsync(page, Start("일해 줘"), Ev(new { kind = "queued", pendingItems = Q("나중 말") }));
+        Assert.Equal("기다리는 말 1: 나중 말[멈추고 보내기]", await QueueAsync(page));
+        Assert.Equal("중지|멈추고 보내기|보내기", await page.EvalAsync<string>("[...document.querySelectorAll('.island-acts .btn')].map(b => b.textContent).join('|')"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>넣은 말과 같은 말을 이어 보내도 앞 답의 것을 가리지 않는다.</summary>
+    [ReactFact]
+    public async Task Steered_SameWordsNext_KeepBoth()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("일해 줘"), Said("계속"), Delta("a"));
+        await RecordAsync(page, "say('user', 3, '일해 줘'), say('user', 4, '계속'), say('conductor', 5, 'a'), say('user', 6, '계속')");
+        await EmitAsync(page, Done, Start("계속"), Delta("b"));
+        Assert.Equal(["q", "일해 줘", "계속", "a", "계속", "b"], await SeenAsync(page));
         page.AssertNoErrors();
     }
 

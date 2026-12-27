@@ -1,6 +1,6 @@
 import type { BgTaskView, CutJson, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson, UnityJson } from "../api-types";
 import { errorText, roomJson, roomUrl, getJson } from "../shared/api";
-import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem } from "./live";
+import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem, type WaitingMessage } from "./live";
 
 /** 세션 기록에 없어 화면이 들고 있는 말 (보내지 못한 말 · 중지된 글). after는 그때까지의 기록 줄 — 그 뒤에 끼워 그린다. */
 export interface Kept { after: number; item: LiveItem }
@@ -20,7 +20,8 @@ export interface ChatState {
   busy: boolean;
   /** 이 화면을 연 뒤 턴이 돌았다 — 처음 받은 '마지막 실행 실패'를 더 보이지 않는다. */
   ran: boolean;
-  queue: QueuedMessage[];
+  /** 넣었는데 아직 읽히지 않은 말(steered) 먼저, 그 뒤에 답이 끝나기를 기다리는 말. */
+  queue: WaitingMessage[];
   /** 보내지 못한 말 — 앱이 꺼졌거나 실행을 시작하지 못한 것. 저절로 가지 않는다. */
   unsent: QueuedMessage[];
   face: { name: string; tool?: string; first: boolean } | null;
@@ -60,6 +61,7 @@ function samePrompt(m: MessageJson, prompt: string): boolean {
   return m.chars > head.length ? said.startsWith(gist(head)) : said === gist(head);
 }
 const isSaid = (m: MessageJson) => m.kind === "user" || m.kind === "conductor" || m.kind === "stopped";
+const waiting = (ev: LiveEvent): WaitingMessage[] => [...(ev.steered ?? []).map((q) => ({ ...q, steered: true })), ...(ev.pendingItems ?? [])];
 const isRecordLine = (m: MessageJson) => m.line != null;
 
 /**
@@ -81,6 +83,7 @@ export class ChatStore {
   private talkLine = -1; // 진행 칸의 글과 견줄 기록은 이 줄 뒤부터
   private prompt: string | null = null; // 이번 턴의 말 가운데 기록에서 아직 못 본 것
   private lastPrompt: string | null = null; // 이번(끝났으면 마지막) 턴의 말
+  private said: string[] = []; // 이번(끝났으면 마지막) 턴이 답하는 중에 읽은 말
   private stale = false; // 쪽 전체를 다시 받아야 하는데 턴이 도는 중이다
   private older: Promise<boolean> | null = null;
   private page = 0; // 쪽을 통째로 바꿀 때마다 오른다 — 그 전에 떠난 앞 쪽 요청을 버리게
@@ -146,7 +149,10 @@ export class ChatStore {
       case "idle":
         if (this.stale) this.push({ kind: Reload });
         return this.set({ busy: false, queue: [] });
-      case "queued": return this.set({ queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [] });
+      case "queued": return this.set({ queue: waiting(ev), unsent: ev.unsent ?? [] });
+      case "said":
+        this.said.push(ev.text ?? "");
+        return this.set({ live: reduceLive(s.live, ev), queue: waiting(ev), unsent: ev.unsent ?? [] });
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
       case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" && ev.text ? shortTool(ev.text) : undefined, first: false } });
@@ -179,8 +185,9 @@ export class ChatStore {
     this.turn++;
     this.turnLine = this.talkLine = Math.min(lastLine, this.state.lastLine);
     this.prompt = this.lastPrompt = prompt;
+    this.said = [];
     this.set({
-      busy: true, ran: true, notice: null, queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [],
+      busy: true, ran: true, notice: null, queue: waiting(ev), unsent: ev.unsent ?? [],
       live: [...live.filter((i) => i.kind === "shell"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
     });
   }
@@ -192,13 +199,15 @@ export class ChatStore {
     const synced = await this.sync();
     if (synced && !ok) await this.pullBack(this.turnLine);
     if (this.closed) return;
-    const { live, items, trailing } = this.state;
+    const { live, items, trailing, queue } = this.state;
     const kept: Kept[] = [];
     const keep = (i: LiveItem) => kept.push({ after: this.state.lastLine, item: i });
     let rest = live;
     if (synced) {
-      if (!ok && !ev.prompt && this.prompt !== null && !after(items, this.turnLine).some((m) => samePrompt(m, this.prompt!))) keep(item({ kind: "user", text: this.prompt }));
-      if (!ok) unsavedTalk(live, after(items, this.talkLine)).forEach(keep);
+      if (!ok) {
+        const lost = [...(ev.prompt ? [] : unsavedSaid(live, after(items, this.turnLine))), ...unsavedTalk(live, after(items, this.talkLine))];
+        live.flatMap((i) => lost.find((l) => l.key === i.key) ?? []).forEach(keep);
+      }
       rest = afterTurn(live, ok, (key) => items.some((m) => m.key === key) || trailing.some((m) => m.key === key));
     } else {
       rest = [item({ kind: "line", text: "말풍선을 다시 받지 못했어요 — 새로고침하면 보여요.", warn: true }), ...live];
@@ -210,7 +219,7 @@ export class ChatStore {
       this.onReturned(ev.prompt, ev.unsent?.at(-1)?.id);
     }
     this.prompt = null;
-    this.set({ live: rest, kept: [...this.state.kept, ...kept], unsent: ev.unsent ?? [], background: [], ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
+    this.set({ live: rest, kept: [...this.state.kept, ...kept], queue: queue.filter((q) => !q.steered), unsent: ev.unsent ?? [], background: [], ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
   }
 
   /** 처음 붙거나 다시 붙었다. 그 사이 끝난 턴이 있을 수 있어 기록부터 맞추고 진행 칸을 서버 상태로 새로 그린다. */
@@ -230,6 +239,8 @@ export class ChatStore {
     let left = kept;
     this.turnLine = this.talkLine = before;
     this.lastPrompt = busy ? prompt : lost;
+    this.said = (busy && ev.said) || [];
+    let first: MessageJson | undefined; // 이 턴의 첫 말 — 넣은 말의 기록이 아니다
     if (synced) {
       // 끊긴 사이 끝난 턴의 말이 기록에 없으면 화면에 남긴다
       if (ended && !after(items, started).some((m) => samePrompt(m, lost)))
@@ -237,6 +248,7 @@ export class ChatStore {
       if (busy) {
         const own = this.recorded(prompt, before, ev.startedAt);
         if (own) { // 이미 기록에 있는 말은 두 번 보이지 않게
+          if (prompt !== null) first = own;
           this.turnLine = own.line! - 1;
           this.lastPrompt ??= own.head ?? null;
           prompt = null;
@@ -247,12 +259,14 @@ export class ChatStore {
     }
     const next: LiveItem[] = live.filter((i) => i.kind === "shell" && i.state);
     if (busy && prompt !== null) next.push(item({ kind: "user", text: prompt }));
+    // 읽힌 말이 벌써 기록에 있기도 하다 — 서버는 다음 답 줄이 와야 안다
+    next.push(...unsavedSaid(this.said.map((text) => item({ kind: "user", text })), items.filter((m) => m !== first && m.at && ev.startedAt && Date.parse(m.at) >= Date.parse(ev.startedAt))));
     if (busy && ev.text) next.push(item({ kind: "talk", text: ev.text, chips: [] }));
     this.prompt = busy ? prompt : null;
     let shown = reduceLive(next, { kind: "subagents", subagents: ev.subagents ?? [] });
     if (ev.shell) shown = reduceLive(shown, { kind: "shell-start", shell: ev.shell });
     this.set({
-      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: ev.tasks ?? [],
+      live: shown, kept: left, busy, queue: busy ? waiting(ev) : [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: ev.tasks ?? [],
       face: ev.face ? { name: ev.face, first: this.state.face === null } : this.state.face,
     });
     if (busy) void this.loadRuns(1);
@@ -268,9 +282,9 @@ export class ChatStore {
       ?? (startedAt ? items.findLast((m) => samePrompt(m, prompt) && m.at && Date.parse(m.at) >= Date.parse(startedAt)) : undefined); // 답까지 기록됐는데 서버가 아직 못 본 순간
   }
 
-  /** 다음 턴의 말이 이미 기록에 있으면 그 줄부터 가린다 — 진행 칸이 보여 준다. 끝난 턴도 같은 말이었으면 첫째는 그 턴의 것. */
+  /** 다음 턴의 말이 이미 기록에 있으면 그 줄부터 가린다 — 진행 칸이 보여 준다. 끝난 턴의 말에도 같은 것이 있었으면 앞의 그만큼은 그 턴의 것. */
   private hideNextTurn(prompt: string) {
-    const own = this.lastPrompt !== null && gist(this.lastPrompt) === gist(prompt) ? 1 : 0;
+    const own = [this.lastPrompt, ...this.said].filter((t) => t !== null && gist(t) === gist(prompt)).length;
     const same = after(this.state.items, this.turnLine).filter((m) => samePrompt(m, prompt));
     if (same.length > own) this.cut(same[own]!.line!);
   }
@@ -419,6 +433,17 @@ function reuse(old: MessageJson[], next: MessageJson[]): MessageJson[] {
   return next.map((m) => {
     const o = byKey.get(m.key);
     return o && JSON.stringify(o) === JSON.stringify(m) ? o : m;
+  });
+}
+
+/** 이번 턴의 내 말 가운데 기록에 들어가지 않은 것. 같은 말이 여럿이면 기록에 있는 수만큼 뺀다. */
+function unsavedSaid(live: LiveItem[], fresh: MessageJson[]): Kind<"user">[] {
+  const left = [...fresh];
+  return live.filter((i): i is Kind<"user"> => {
+    if (i.kind !== "user") return false;
+    const n = left.findIndex((m) => samePrompt(m, i.text));
+    if (n >= 0) left.splice(n, 1);
+    return n < 0;
   });
 }
 

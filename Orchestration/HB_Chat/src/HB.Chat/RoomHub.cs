@@ -7,7 +7,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 방 화면에 보내는 실시간 알림 (SSE data 한 줄 = JSON 하나).
-/// kind: snapshot · start · delta · tool · denied · retry · end · queued · notice · idle · approval · approval-done · question · question-done ·
+/// kind: snapshot · start · delta · tool · denied · retry · end · queued · said(넣은 말을 지휘자가 읽음, Text = 그 말) · notice · idle · approval · approval-done · question · question-done ·
 /// files(지휘자가 보여 준 파일) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
 /// rooms(방 목록 줄이 바뀌었을 수 있음, Text = 그 방 ID — 어느 방이든).
 /// Prompt는 지금 처리 중인 사용자 말, Pending은 큐에서 기다리는 말들. Approval은 승인 카드(approval) · 끝난 카드의 ID(approval-done, Text = 결정).
@@ -18,7 +18,7 @@ public sealed record LiveEvent(string Kind)
     public string? Text { get; init; }
     public string? Prompt { get; init; }
 
-    /// <summary>snapshot: 도는 턴이 시작한 때 — 그 뒤에 기록된 같은 말은 이 턴의 것이다. 화면에 줄 Prompt가 없으면 null.</summary>
+    /// <summary>snapshot: 도는 턴이 시작한 때 — 그 뒤에 기록된 같은 말은 이 턴의 것이다. 화면에 줄 Prompt · Said가 없으면 null.</summary>
     public DateTimeOffset? StartedAt { get; init; }
     public bool? Ok { get; init; }
     public bool? Busy { get; init; }
@@ -28,6 +28,12 @@ public sealed record LiveEvent(string Kind)
 
     /// <summary>기다리는 말 (ID 붙음 — 화면이 하나씩 취소). Pending과 같은 차례.</summary>
     public IReadOnlyList<QueuedMessage>? PendingItems { get; init; }
+
+    /// <summary>답하는 중에 넣었는데 지휘자가 아직 읽지 않은 말 (PendingItems와 같은 알림에). 없으면 null.</summary>
+    public IReadOnlyList<QueuedMessage>? Steered { get; init; }
+
+    /// <summary>snapshot: 지휘자가 읽었지만 세션 기록에 들어간 것을 아직 못 본 넣은 말. 없으면 null.</summary>
+    public IReadOnlyList<string>? Said { get; init; }
 
     /// <summary>보내지 못한 말 — 앱이 꺼졌거나 실행을 시작하지 못한 것 (snapshot · start · queued · end). 저절로 가지 않는다. 없으면 null.</summary>
     public IReadOnlyList<QueuedMessage>? Unsent { get; init; }
@@ -187,6 +193,12 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public readonly List<QueuedMessage> Unsent = [];
         public bool UnsentLoaded;
         public QueuedMessage? Running;
+
+        /// <summary>답하는 중에 넣은 말, 넣은 차례 (<see cref="RoomHub.Steer"/>) — 읽힌 말은 기록에 들어간 것을 볼 때까지 둔다. 잠금 안에서.</summary>
+        public readonly List<SteeredMessage> Steered = [];
+
+        /// <summary>지휘자가 이 턴의 말을 받았다 — 그 뒤에야 말을 넣을 수 있다. 스스로 시작한 턴이면 처음부터 참. 잠금 안에서.</summary>
+        public bool Heard;
         public CancellationTokenSource? Cts;
 
         public string? Current;
@@ -211,7 +223,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public Face Phase = Face.Idle;
         public TurnEnd? LastEnd;
 
-        /// <summary>지금 실행을 끼어들기로 끝냈다 — end 알림 글을 "끼어들기로 멈춤"으로 (지휘자 검토 R5).</summary>
+        /// <summary>지금 실행을 멈추고 보내기로 끝냈다 — end 알림 글을 "멈추고 보내기로 멈춤"으로 (지휘자 검토 R5).</summary>
         public bool Interrupted;
 
         /// <summary>
@@ -614,15 +626,15 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     public string? Send(string roomId, string text, ModePick pick, bool interrupt) => Enqueue(roomId, text, interrupt, pick);
 
     /// <summary>
-    /// 끼어들기: 이 말을 큐 맨 앞에 넣고 지금 실행만 끝낸다 — 세대는 올리지 않아 큐의 다른 말은 그대로 남는다.
-    /// 기다리던 승인은 "끼어들기"로 거절. 끊긴 턴은 세션에 결과 없이 남고 다음 말(이 말)이 이어 간다 (1차 실제 확인).
+    /// 멈추고 보내기: 이 말을 큐 맨 앞에 넣고 지금 실행만 끝낸다 — 세대는 올리지 않아 큐의 다른 말은 그대로 남는다.
+    /// 기다리던 승인은 "멈추고 보내기"로 거절. 끊긴 턴은 세션에 결과 없이 남고 다음 말(이 말)이 이어 간다 (1차 실제 확인).
     /// 실행 중이 아니면 보통 보내기와 같다.
     /// </summary>
     public string? Interrupt(string roomId, string text) => Enqueue(roomId, text, interrupt: true);
 
     /// <summary>
-    /// 기다리는 말 하나를 지금 보내기 (3차 b, 노션 "지금보내기"): 큐 맨 앞으로 옮기고 지금 실행만 끝낸다 — 끼어들기와 같은 길이라
-    /// 다른 기다리는 말은 남고, 기다리던 승인 · 질문은 "끼어들기"로 끝난다. 실행 중이 아니면 맨 앞으로만 옮긴다(곧 차례가 온다).
+    /// 기다리는 말 하나를 지금 보내기 (3차 b, 노션 "지금보내기"): 큐 맨 앞으로 옮기고 지금 실행만 끝낸다 — 멈추고 보내기와 같은 길이라
+    /// 다른 기다리는 말은 남고, 기다리던 승인 · 질문은 "멈추고 보내기"로 끝난다. 실행 중이 아니면 맨 앞으로만 옮긴다(곧 차례가 온다).
     /// </summary>
     public string? SendNow(string roomId, string queuedId)
     {
@@ -635,7 +647,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             live.Pending.RemoveAt(i);
             live.Pending.Insert(0, message);
             SaveQueue(live);
-            if (live.Busy) InterruptTurn(live);
+            if (live.Busy) InterruptTurn(live, message);
             Broadcast(live, QueueEvent("queued", live));
         }
         return null;
@@ -659,15 +671,20 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <param name="reports">하위 방 보고를 전하는 말이면 그 보고 ID — 방이 바쁘면 큐에 넣지 않고 거절한다.</param>
     /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
     /// <param name="resume">끊긴 답을 잇는 말 (<see cref="Continue"/>).</param>
-    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false, bool resume = false)
+    /// <param name="steer">답하는 중이면 멈추지 않고 넣는다 (<see cref="Steer"/>).</param>
+    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false, bool resume = false,
+        bool steer = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않아요.";
         if (text.Length > MaxPromptChars) return $"글이 너무 길어요 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
         if (store.Get(roomId) is not { } room) return "없는 방이에요.";
         if (room.DeletedAt is not null) return "휴지통에 있는 방이에요 — 되살린 뒤 보내세요.";
         if (store.LoadError is not null) return "방 색인을 읽지 못해 보내지 않아요.";
+        steer &= !room.IsCodexConductor;
+        if (steer && TooLong(text) is { } tooLong) return tooLong;
 
         var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
+        var fits = steer && SettingsFit(room, live);
         lock (_startGate) // 잠금 차례: _startGate → 방 Gate (TryHoldStarts와 같다)
         lock (live.Gate)
         {
@@ -679,9 +696,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (interrupt)
                 {
                     live.Pending.Insert(0, message);
-                    InterruptTurn(live);
+                    InterruptTurn(live, message);
                 }
-                else live.Pending.Add(message);
+                else if (!steer || !fits || !TrySteer(live, message)) live.Pending.Add(message with { SteerSoon = steer && message.CanSteer && BeforeHeard(live) });
                 SaveQueue(live);
                 Broadcast(live, QueueEvent("queued", live));
                 return null;
@@ -701,6 +718,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         Queued = live.Pending.Count,
         Pending = [.. live.Pending.Select(p => p.Text)],
         PendingItems = [.. live.Pending],
+        Steered = live.Steered.Any(s => !s.Read) ? [.. live.Steered.Where(s => !s.Read).Select(s => s.Message)] : null,
         Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
     };
 
@@ -714,10 +732,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate) live.Session?.Proc.WrapUp();
     }
 
-    /// <summary>중지: 큐를 비우고 진행 중 실행을 끝낸다. 기다리던 승인은 거절로 돌려준다.</summary>
+    /// <summary>중지: 큐 · 넣은 말을 비우고 진행 중 실행을 끝낸다. 기다리던 승인은 거절로 돌려준다.</summary>
     public void Stop(string roomId) => EndTurn(roomId, keepQueue: false);
 
-    /// <summary>지금 턴만 끝낸다 — 기다리는 말은 그대로 다음 실행으로 간다 (앱 단계에서 내릴 때).</summary>
+    /// <summary>지금 턴만 끝낸다 — 기다리는 말은 그대로 다음 실행으로, 넣었는데 아직 읽히지 않은 말은 보내지 못한 말로 간다 (앱 단계에서 내릴 때).</summary>
     public void StopTurn(string roomId) => EndTurn(roomId, keepQueue: true);
 
     private void EndTurn(string roomId, bool keepQueue)
@@ -728,9 +746,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             live.Generation++;
             if (live.UnityRun is not null) ClearUnity(live);
             if (live.Busy || Resting(live)) live.ReportHold = true;
-            if (!keepQueue && live.Pending.Count > 0)
+            if (!keepQueue && live.Pending.Count + live.Steered.Count > 0)
             {
                 live.Pending.Clear();
+                live.Steered.Clear();
                 SaveQueue(live, removing: true);
             }
             live.Cards.SetTrust(false);
@@ -743,24 +762,26 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     }
 
     /// <summary>
-    /// 끼어들기 · 지금 보내기 (잠금 안에서): 지금 실행만 멈춘다 — 루프는 같은 세대로 큐 맨 앞(새 말)을 이어 돈다. 쉬는 실행이 이 턴을 답하는 중이면
+    /// 멈추고 보내기 · 지금 보내기 (잠금 안에서): 지금 실행만 멈춘다 — 루프는 같은 세대로 큐 맨 앞(새 말)을 이어 돈다. 쉬는 실행이 이 턴을 답하는 중이면
     /// interrupt로 답만 멈춰 백그라운드 작업을 살리고(결정 "끼어들기만 살림"), 그때는 서브에이전트가 낸 카드는 남긴다 — 그 서브에이전트도 산다
     ///. 아니면 예전처럼 카드를 모두 끝내고 실행을 취소한다 (끝나는 실행의 토큰도 비운다).
+    /// 넣었는데 아직 읽히지 않은 말은 CLI가 거두면 새 말(next) 바로 뒤에서 기다린다.
     /// </summary>
-    private void InterruptTurn(Live live)
+    private void InterruptTurn(Live live, QueuedMessage next)
     {
+        SteeredGoAfter(live, next);
         if (live.Cts is not { } running)
         {
-            live.Cards.End("끼어들기");
+            live.Cards.End("멈추고 보내기");
             return;
         }
         live.Interrupted = true;
         if (TryInterruptRest(live))
         {
-            live.Cards.End("끼어들기", keepAgents: true);
+            live.Cards.End("멈추고 보내기", keepAgents: true);
             return;
         }
-        live.Cards.End("끼어들기");
+        live.Cards.End("멈추고 보내기");
         running.Cancel();
     }
 
@@ -780,13 +801,15 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (!LoadUnsent(live)) live.Notice ??= UnsentUnreadable;
             // 표정도 Busy · Partial과 같은 잠금에서 정한다
             var face = LiveFace(live, transient: true) ?? (room is null ? Face.Idle : RestFace(room));
+            string[] said = [.. live.Steered.Where(s => s.Read).Select(s => s.Message.Text)];
             ch.Writer.TryWrite(QueueEvent("snapshot", live) with
             {
                 Face = face.ToString(),
                 Busy = live.Busy,
                 Text = live.Busy ? live.Partial.ToString(live.PartialLogged, live.Partial.Length - live.PartialLogged).TrimStart() : null,
                 Prompt = live.TurnLogged ? null : live.Current,
-                StartedAt = live.TurnLogged || live.Current is null ? null : live.StartedAt,
+                Said = said.Length > 0 ? said : null,
+                StartedAt = said.Length == 0 && (live.TurnLogged || live.Current is null) ? null : live.StartedAt,
                 Steps = live.Steps,
                 Status = room?.Status,
                 // 쉬는 실행이면 답이 끝난 뒤(Busy 아님)에도 작업 줄을 보인다
@@ -873,6 +896,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     live.CurrentPick = null;
                 }
                 live.PickUsed = false;
+                live.Heard = text is null;
                 live.Current = text;
                 (live.Said, live.Resuming, live.CutSaved) = (text is not null && reports is null, text is not null && resume, false);
                 live.StartedAt = DateTimeOffset.Now;
@@ -937,7 +961,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             lock (live.Gate)
             {
                 live.Cts = null;
-                if (result.NotStarted) KeepNotStarted(live);
+                SettleSteered(live, result.Cancelled);
+                if (result.NotStarted) KeepNotStarted(live); // 목록 끝에 — 화면이 입력칸에 돌려받은 말로 보고 뺀다
                 else ClearRunning(live);
                 if (!Resting(live))
                 {
@@ -949,7 +974,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
                 live.LastEnd = new(result.Ok ? TurnOutcome.Ok : result.Cancelled ? TurnOutcome.Stopped : TurnOutcome.Failed, DateTimeOffset.Now);
                 live.Phase = Face.Idle; // 다음 턴의 start가 생각 중으로 바꾼다
-                var endText = result.Cancelled && live.Interrupted ? "끼어들기로 멈춤" : result.Error;
+                var endText = result.Cancelled && live.Interrupted ? "멈추고 보내기로 멈춤" : result.Error;
                 live.Interrupted = false;
                 Broadcast(live, new LiveEvent("end")
                 {
@@ -1370,12 +1395,18 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         var hash = RoomRules.Hash(rules);
         var noted = continued && room.RulesHash != hash && !text.TrimStart().StartsWith('/');
         var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        // stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 보내기 전에 막고 말은 입력칸으로.
-        // 실제로 쓰는 줄처럼 uuid를 붙여 잰다
-        var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D")));
-        var tooLong = bytes > ClaudeRunner.MaxStdinLineBytes
+        return (prompt, !continued || noted ? hash : null, TooLong(prompt));
+    }
+
+    /// <summary>
+    /// stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 보내기 전에 막고 말은 입력칸으로.
+    /// 실제로 쓰는 줄처럼 uuid를 붙여 잰다 — 가장 긴 모양(넣는 말)으로. 까닭, 되면 null.
+    /// </summary>
+    private static string? TooLong(string prompt)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D"), next: true));
+        return bytes > ClaudeRunner.MaxStdinLineBytes
             ? $"말이 너무 길어요 ({bytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요." : null;
-        return (prompt, !continued || noted ? hash : null, tooLong);
     }
 
     /// <summary>
@@ -1739,6 +1770,12 @@ public sealed record QueuedMessage(string Id, string Text)
 
     /// <summary>끊긴 답을 잇는 말 (<see cref="RoomHub.Continue"/>).</summary>
     internal bool Resume { get; init; }
+
+    /// <summary>지휘자가 지금 턴의 말을 받으면 그 답에 넣을 말 (<see cref="RoomHub.Steer"/>).</summary>
+    internal bool SteerSoon { get; init; }
+
+    /// <summary>도는 답에 넣을 수 있는 말인가 — 그 말의 실행에 묶인 값이 있으면 안 되고, '/명령'은 CLI가 도는 턴에서 읽지 않는다 (2.1.358 실측).</summary>
+    public bool CanSteer => Pick is null && !FromLead && Kept && !Text.TrimStart().StartsWith('/');
 
     /// <summary>앱이 꺼져도 "보내지 못한 말"로 남길 말인지.</summary>
     internal bool Kept => Reports is null && !Resume;

@@ -307,7 +307,7 @@ public sealed class RoomHubTests : IDisposable
         Assert.Null(_hub.SendNow(room.Id, items[1].Id));
         var seen = await Until(ch, e => e.Kind == "idle");
         Assert.Equal("Stopped", seen.First(e => e.Kind == "end").Face);
-        Assert.Equal("끼어들기로 멈춤", seen.First(e => e.Kind == "end").Text);
+        Assert.Equal("멈추고 보내기로 멈춤", seen.First(e => e.Kind == "end").Text);
         Assert.Equal(["hello two", "hello one"], seen.Where(e => e.Kind == "start").Select(e => e.Prompt));
         Assert.NotNull(_hub.SendNow(room.Id, items[1].Id)); // 이미 보냄
     }
@@ -382,7 +382,7 @@ public sealed class RoomHubTests : IDisposable
         await Until(ch, e => e.Kind == "delta");
         Assert.Null(_hub.Interrupt(room.Id, "hello now"));
         var seen = await Until(ch, e => e.Kind == "idle");
-        Assert.Equal("끼어들기로 멈춤", seen.First(e => e.Kind == "end").Text); // "중지됨"이 아니라 (지휘자 검토 R5)
+        Assert.Equal("멈추고 보내기로 멈춤", seen.First(e => e.Kind == "end").Text); // "중지됨"이 아니라 (지휘자 검토 R5)
     }
 
     [Fact]

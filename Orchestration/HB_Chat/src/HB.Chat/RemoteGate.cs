@@ -32,7 +32,7 @@ public sealed class RemoteGate : IPageFilter
             "InfoJson", "SideRunsJson", "SubRoomsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
             "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
         .. Handlers("/Room", "Post",
-            "Send", "Interrupt", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
+            "Send", "Interrupt", "Steer", "SteerQueued", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
             "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut"),
     ];

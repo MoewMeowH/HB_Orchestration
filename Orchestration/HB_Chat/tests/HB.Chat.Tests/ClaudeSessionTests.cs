@@ -231,6 +231,206 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal(("settings", false), ((await Exit(10)).ClosedBy, (await session.Completion).Cut));
     }
 
+    // ---- 안 멈추고 끼어들기 (2.1.358 실측 2026-12-27) ----
+
+    private async Task<ClaudeSession> Answering(string prompt)
+    {
+        var session = await Start(prompt);
+        await Next<ReplayEvent>();
+        return session;
+    }
+
+    /// <summary>도구가 도는 중에 넣은 말은 도구가 끝난 뒤 그 턴에서 넣은 차례대로 읽힌다 — 턴은 하나다.</summary>
+    [Fact]
+    public async Task Steer_DuringTool_IsReadInSameTurn()
+    {
+        var session = await Answering($"tools {Gate("t")} {Gate("end")}");
+        var first = session.Steer("one");
+        var second = session.Steer("two");
+        Open("t");
+        Assert.Equal(first, (await Next<SteerReadEvent>()).Uuid);
+        Assert.Equal(second, (await Next<SteerReadEvent>()).Uuid);
+        Open("end");
+        var end = await Next<TurnEndedEvent>();
+        Assert.Equal((true, false, "tools done + one + two", SessionState.Idle), (end.User, end.More, end.Result.Text, end.Next));
+        Assert.Null(session.Steer("late"));
+    }
+
+    /// <summary>글만 쓰다 끝난 턴이면 CLI가 새 턴으로 읽는다 — 그 사이 쉬지 않고, 끝은 넣은 말까지 다 답한 뒤 한 번이다. 셋째는 이어지는 턴에 넣은 것.</summary>
+    [Fact]
+    public async Task Steer_WhenTurnEndsFirst_ContinuesAsNextTurn()
+    {
+        var session = await Answering($"fgfile {Gate("fg")}");
+        session.Steer("say one");
+        session.Steer($"fgfile {Gate("fg2")}");
+        var asked = DateTimeOffset.Now;
+        Open("fg");
+        var first = await Next<TurnEndedEvent>();
+        Assert.Equal((true, true, "fg done", SessionState.Responding), (first.User, first.More, first.Result.Text, first.Next));
+        await Next<SteerReadEvent>();
+        var began = await Next<TurnBeganEvent>();
+        Assert.False(began.Auto);
+        Assert.InRange(began.Before!.Value, asked, DateTimeOffset.Now);
+        Assert.Equal((true, "one"), ((await Next<TurnEndedEvent>()) is var one && one.More, one.Result.Text));
+        await Next<TurnBeganEvent>();
+        Assert.Equal(SendStatus.Busy, await session.SendAsync("say queued"));
+        Assert.NotNull(session.Steer("say three"));
+        Open("fg2");
+        Assert.True((await Next<TurnEndedEvent>()).More);
+        var last = await Next<TurnEndedEvent>();
+        Assert.Equal((true, false, "three", SessionState.Idle), (last.User, last.More, last.Result.Text, last.Next));
+    }
+
+    /// <summary>첫 말을 받기 전 · 쉬는 중 · 이 답 끝에 닫기로 한 뒤에는 넣지 않는다.</summary>
+    [Fact]
+    public async Task Steer_IsRefused_WhenNotAnswering()
+    {
+        var session = await Start("server s20");
+        if (session.State == SessionState.Responding && !session.AnsweringUser) Assert.Null(session.Steer("early"));
+        await Next<SessionIdleEvent>();
+        Assert.Null(session.Steer("idle"));
+        await session.SendAsync($"fgfile {Gate("fg")}");
+        await Next<ReplayEvent>();
+        Assert.True(session.WrapUp());
+        Assert.Null(session.Steer("closing"));
+        Open("fg");
+        Assert.False((await Next<TurnEndedEvent>()).More);
+    }
+
+    /// <summary>무르기: 안 읽힌 말은 빠지고 답에 반영되지 않는다. 읽힌 말은 못 무른다.</summary>
+    [Fact]
+    public async Task CancelSteer_OnlyBeforeRead()
+    {
+        var session = await Answering($"tools {Gate("t")} {Gate("end")}");
+        var gone = session.Steer("gone")!;
+        var kept = session.Steer("kept")!;
+        Assert.True(await session.CancelSteerAsync(gone));
+        Assert.Equal((gone, false), ((await Next<SteerDroppedEvent>()) is var d ? d.Uuid : "", d.Lost));
+        Open("t");
+        Assert.Equal(kept, (await Next<SteerReadEvent>()).Uuid);
+        Assert.False(await session.CancelSteerAsync(kept));
+        Open("end");
+        Assert.Equal("tools done + kept", (await Next<TurnEndedEvent>()).Result.Text);
+    }
+
+    /// <summary>멈추면 안 읽힌 말도 거둔다 — 턴 끝보다 먼저 알려 오고 새 턴으로 돌지 않는다.</summary>
+    [Fact]
+    public async Task Interrupt_DropsSteered()
+    {
+        var session = await Answering($"fgfile {Gate("fg")}");
+        var uuid = session.Steer("say mine");
+        Assert.True(await session.InterruptUserTurn()!);
+        Assert.Equal(uuid, (await Next<SteerDroppedEvent>()).Uuid);
+        var end = await Next<TurnEndedEvent>();
+        Assert.Equal((false, false, SessionState.Idle), (end.Result.Ok, end.More, end.Next));
+        Assert.Equal("done", (await Next<SessionClosingEvent>()).By);
+        Assert.DoesNotContain(_events, e => e is TurnBeganEvent);
+    }
+
+    /// <summary>답 끝에 닫기로 하면(설정 바뀜) 안 읽힌 말을 거두고 그 턴만 마친다.</summary>
+    [Fact]
+    public async Task EndAfterTurn_DropsSteered()
+    {
+        var session = await Answering($"fgfile {Gate("fg")}");
+        var uuid = session.Steer("say mine");
+        session.EndAfterTurn("settings");
+        Assert.Equal(uuid, (await Next<SteerDroppedEvent>()).Uuid);
+        Open("fg");
+        var end = await Next<TurnEndedEvent>();
+        Assert.Equal((false, "fg done", SessionState.Closing), (end.More, end.Result.Text, end.Next));
+    }
+
+    /// <summary>턴이 끝났는데 CLI가 넣은 말을 시작하지 않으면 제한 시간 뒤 포기하고 턴을 끝낸다. 그 사이 무르면 바로 끝난다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Steer_NeverStarted_EndsTurn(bool cancel)
+    {
+        _timings = _timings with { ControlTimeout = TimeSpan.FromSeconds(cancel ? 15 : 2) };
+        var session = await Answering($"deaf {Gate("d")}");
+        var uuid = session.Steer("say never")!;
+        Open("d");
+        Assert.True((await Next<TurnEndedEvent>()).More);
+        Assert.Equal(SessionState.Responding, session.State);
+        if (cancel) Assert.True(await session.CancelSteerAsync(uuid));
+        Assert.Equal((uuid, !cancel), ((await Next<SteerDroppedEvent>(seconds: 10)) is var d ? d.Uuid : "", d.Lost));
+        var end = await Next<TurnEndedEvent>();
+        Assert.Equal((true, false, "deaf done"), (end.User, end.More, end.Result.Text));
+    }
+
+    /// <summary>포기할 때 턴 끝이 먼저 정해진다 — 그 알림을 받고 넣은 말이 끝을 막지 않는다. CLI에 남은 말도 거둬 다음 턴을 막거나 늦게 돌지 않는다.</summary>
+    [Fact]
+    public async Task Steer_NeverStarted_LeavesNothingBehind()
+    {
+        _timings = _timings with { ControlTimeout = TimeSpan.FromSeconds(2), IdleGrace = TimeSpan.FromSeconds(20) };
+        var session = await Answering($"deaf {Gate("d")}");
+        var late = "안 옴";
+        _slow = ev => { if (ev is SteerDroppedEvent) late = session.Steer("say late"); };
+        session.Steer("say never");
+        Open("d");
+        Assert.True((await Next<TurnEndedEvent>()).More);
+        Assert.False((await Next<TurnEndedEvent>(seconds: 10)).More);
+        Assert.Null(late);
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("say after"));
+        Assert.Equal("after", (await Next<TurnEndedEvent>()).Result.Text);
+    }
+
+    /// <summary>쓰지 못한 말은 들어갔는지 알 수 없다 — 다시 보낼 말로 돌리지 않는다.</summary>
+    [Fact]
+    public async Task Steer_WriteFails_IsLost()
+    {
+        var session = await Answering($"shutin {Gate("x")}");
+        var uuid = session.Steer("say mine");
+        Assert.Equal((uuid, true), ((await Next<SteerDroppedEvent>()) is var d ? d.Uuid : "", d.Lost));
+        Open("x");
+        Assert.Equal("shutin done", (await Next<TurnEndedEvent>()).Result.Text);
+    }
+
+    /// <summary>읽히기 전에 실행이 죽으면 끊긴 것이고, 읽혔다는 알림은 없다.</summary>
+    [Fact]
+    public async Task Steer_ProcessDies_IsCut()
+    {
+        var session = await Answering($"diefile {Gate("x")}");
+        Assert.NotNull(session.Steer("say lost"));
+        Open("x");
+        Assert.True((await Exit()).Cut);
+        Assert.DoesNotContain(_events, e => e is SteerReadEvent or SteerDroppedEvent);
+    }
+
+    /// <summary>카드가 떠 있을 때 넣어도 카드는 그대로다 — 허용하면 이어지고 넣은 말도 읽힌다.</summary>
+    [Fact]
+    public async Task Steer_DuringApproval_KeepsCard()
+    {
+        var answer = new TaskCompletionSource<string>();
+        var (session, _) = await ClaudeSession.StartAsync(Fake(ClaudeSession.ReplayFlag), "ask", _events.Enqueue, (p, aborted) =>
+        {
+            lock (_asked) _asked.Add(p);
+            return answer.Task.WaitAsync(aborted);
+        }, _timings);
+        _session = session!;
+        for (var i = 0; i < 1000 && _asked.Count == 0; i++) await Task.Delay(20);
+        Assert.NotNull(_session.Steer("say mine"));
+        answer.SetResult(PermissionDecision.Allow(_asked[0].InputJson));
+        Assert.Equal((true, "allowed"), ((await Next<TurnEndedEvent>()) is var first && first.More, first.Result.Text));
+        Assert.Equal("mine", (await Next<TurnEndedEvent>()).Result.Text);
+    }
+
+    /// <summary>스스로 시작한 턴에도 넣는다.</summary>
+    [Fact]
+    public async Task Steer_DuringAutoTurn_IsRead()
+    {
+        var session = await Start($"autotools {Gate("bg")} a1 {Gate("t")} {Gate("end")}");
+        await Next<SessionIdleEvent>();
+        Open("bg");
+        Assert.True((await Next<TurnBeganEvent>()).Auto);
+        var uuid = session.Steer("mine");
+        Open("t");
+        Assert.Equal(uuid, (await Next<SteerReadEvent>()).Uuid);
+        Open("end");
+        var end = await Next<TurnEndedEvent>();
+        Assert.Equal((false, false, "auto a1 + mine"), (end.User, end.More, end.Result.Text));
+    }
+
     /// <summary>지금 도는 작업이 이 목록이 될 때까지.</summary>
     private async Task Running(params string[] ids)
     {

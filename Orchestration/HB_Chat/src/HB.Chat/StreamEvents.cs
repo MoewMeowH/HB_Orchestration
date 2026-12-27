@@ -218,6 +218,12 @@ public sealed record ControlResponseEvent(string RequestId, bool Ok, string? Err
 public sealed record ReplayEvent(string? Uuid) : StreamEvent;
 
 /// <summary>
+/// command_lifecycle: 앱이 보낸 말의 상태 (2.1.358 실측) — queued · started(읽었다) · completed · cancelled(무름). At은 그 일이 난 때.
+/// 도는 턴에 넣은 말은 되돌림 바로 뒤에, 새 턴이 된 말은 그 턴의 init보다 먼저 started가 온다.
+/// </summary>
+public sealed record LifecycleEvent(string Uuid, string State, DateTimeOffset? At) : StreamEvent;
+
+/// <summary>
 /// system/background_tasks_changed: 지금 도는 백그라운드 작업 전체 목록 (2.1.316 실측 — 바뀔 때마다 옴, 끝나면 빠짐).
 /// 전경 Bash는 들지 않는다. 서브에이전트가 띄운 명령은 ParentTaskId가 있다.
 /// </summary>
@@ -253,6 +259,8 @@ public static class StreamParser
                     new ControlResponseEvent(crId, Str(cr, "subtype") == "success", Cap(Str(cr, "error"), StatusChars),
                         cr.TryGetProperty("response", out var crBody) && crBody.ValueKind == JsonValueKind.Object ? crBody.GetRawText() : null),
                 "user" when e.TryGetProperty("isReplay", out var replay) && replay.ValueKind == JsonValueKind.True => new ReplayEvent(Cap(Str(e, "uuid"), 80)),
+                "command_lifecycle" when Str(e, "command_uuid") is { Length: > 0 } said =>
+                    new LifecycleEvent(said, Str(e, "state") ?? "", e.TryGetProperty("written_at", out var at) && at.TryGetDateTimeOffset(out var when) ? when : null),
                 "system" when subtype == "background_tasks_changed" => ParseBackgroundTasks(e),
                 "system" when subtype == "init" => new InitEvent(Str(e, "session_id"), Str(e, "claude_code_version"), McpServers(e))
                 {

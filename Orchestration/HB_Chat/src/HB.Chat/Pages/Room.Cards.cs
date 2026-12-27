@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
 
-/// <summary>방 화면의 카드 · 기다리는 말 처리기: 승인 · 질문 · 지금 보내기 · 끼어들기.</summary>
+/// <summary>방 화면의 카드 · 기다리는 말 처리기: 승인 · 질문 · 지금 보내기 · 멈추고 보내기 · 끼어들기.</summary>
 public sealed partial class RoomModel
 {
     /// <summary>"이 턴 동안 묻지 않기" 끄기.</summary>
@@ -70,7 +70,7 @@ public sealed partial class RoomModel
         return hub.Answer(id, question, parsed) is { } error ? CardError(error) : new JsonResult(new { ok = true });
     }
 
-    /// <summary>끼어들기: 지금 턴을 멈추고 이 말을 바로 보낸다. 큐의 다른 말은 남는다.</summary>
+    /// <summary>멈추고 보내기: 지금 턴을 멈추고 이 말을 바로 보낸다. 큐의 다른 말은 남는다.</summary>
     public IActionResult OnPostInterrupt(string id, string? text)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
@@ -79,11 +79,27 @@ public sealed partial class RoomModel
         return hub.Interrupt(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 
-    /// <summary>기다리는 말 하나 취소.</summary>
-    public IActionResult OnPostCancelQueued(string id, string? queued)
+    /// <summary>끼어들기: 답하는 중이면 멈추지 않고 이 말을 넣는다.</summary>
+    public IActionResult OnPostSteer(string id, string? text)
+    {
+        if (!RoomStore.IsRoomId(id)) return NotFound();
+        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지예요.");
+        if (SlashRefusal(text) is { } slash) return BadRequest(slash);
+        return hub.Steer(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+    }
+
+    /// <summary>기다리는 말 하나를 멈추지 않고 지금 답에 넣는다.</summary>
+    public IActionResult OnPostSteerQueued(string id, string? queued)
     {
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
-        return hub.CancelQueued(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+        return hub.SteerQueued(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+    }
+
+    /// <summary>기다리는 말 · 넣었는데 아직 읽히지 않은 말 하나 취소.</summary>
+    public async Task<IActionResult> OnPostCancelQueuedAsync(string id, string? queued)
+    {
+        if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
+        return await hub.CancelQueuedAsync(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 
     /// <summary>앱이 꺼지기 전에 보내지 못한 말 하나를 보낸다.</summary>

@@ -52,7 +52,8 @@ public sealed partial class RoomHub
             foreach (var id in failed) live.TurnWrites.Remove(id);
     }
 
-    private void MarkTurn(Room room, Live live)
+    /// <param name="at">이 턴의 때 — 바로 이어진 턴이 벌써 시작했으면 그보다 앞이어야 한다. 없으면 지금.</param>
+    private void MarkTurn(Room room, Live live, DateTimeOffset? at = null)
     {
         List<(string Path, bool Agent)> files;
         int commands;
@@ -69,7 +70,7 @@ public sealed partial class RoomHub
             && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
         live.TurnTodo = now; // 바로 이어지는 자동 턴은 시작을 늦게 알게 되어 여기 것을 쓴다
         if (files.Count == 0 && commands == 0 && todo is null) return;
-        _undo.AddMark(room.Id, new TurnMark(DateTimeOffset.Now,
+        _undo.AddMark(room.Id, new TurnMark(at ?? DateTimeOffset.Now,
             [.. files.Select(f => (f, Hash: RoomUndo.HashOf(f.Path))).Where(x => x.Hash is not null).Select(x => new FileMark(x.f.Path, x.Hash!, x.f.Agent))], commands, todo));
     }
 
