@@ -370,9 +370,11 @@ public static partial class ClaudeArgs
 
     /// <summary>
     /// 질문 + 할 일 도구 (3차 b — 진행 단계). 2.1.312에는 TodoWrite가 없고 Task* 넷이 승인 없이 돈다 (0번 실측 B). 상태는 ~/.claude/tasks에만 쓴다.
-    /// 읽기 · 명령 단계의 --tools 끝에 붙는다.
+    /// ToolSearch가 있으면 CLI가 도구 설명을 처음부터 싣지 않고 필요할 때 불러온다 (시작 토큰 약 1/4 줄어듦, 이름은 처음부터 보임).
+    /// 설명을 처음부터 실을 앱 도구는 <see cref="AppTools.AlwaysLoad"/>로 표시한다.
+    /// 모든 단계의 --tools에 붙는다.
     /// </summary>
-    public const string HostTools = AskTool + ",TaskCreate,TaskGet,TaskList,TaskUpdate";
+    public const string HostTools = AskTool + ",TaskCreate,TaskGet,TaskList,TaskUpdate,ToolSearch";
 
     /// <summary>
     /// 웹 도구 (사용자 결정): WebSearch는 카드 없이(검색어만 Anthropic으로), WebFetch는 공개 사이트면 카드 없이 · 로컬 · 사설망 주소는 거절 —

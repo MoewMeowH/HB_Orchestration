@@ -19,6 +19,7 @@ public sealed class FileTools(RunTokens tokens, RoomStore store, RoomHub hub, IO
     private const string Ticket = "file_show:";
 
     [McpServerTool(Name = "file_show")]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("파일이나 그림을 사용자 화면의 대화에 보인다 — 그림(png · jpg · gif · webp)과 문서(md · txt · log · csv · docx)는 바로 보이고, 그 밖은 내려받기 단추로. 보낸 때의 사본이 방에 남는다. " +
                  "그림이 아닌 파일은 작업 폴더(워크트리 방은 원래 작업 폴더도) · 이 방 임시 폴더 · 설정의 늘 허용 폴더 밖이면 사용자 승인 카드를 거친다. .env · 키 같은 비밀 파일은 거절된다. 파일 내용은 돌려주지 않는다.")]
     public string Show(

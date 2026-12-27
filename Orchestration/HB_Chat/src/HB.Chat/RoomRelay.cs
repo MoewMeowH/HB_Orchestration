@@ -223,6 +223,7 @@ public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, I
     }
 
     [McpServerTool(Name = RoomRelay.ReportTool)]
+    [McpMeta(AppTools.AlwaysLoad, true)]
     [Description("이 방(하위 방)의 총괄 방에 보고를 남긴다 — 맡은 일이 끝났을 때, 또는 막혀서 총괄이나 사용자의 결정이 필요할 때. " +
                  "이 방이 답을 끝내면 앱이 총괄 방에 전한다. 아직 전하지 않은 앞 보고는 새 보고로 바뀐다.")]
     public string Report(

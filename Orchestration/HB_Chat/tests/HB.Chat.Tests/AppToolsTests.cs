@@ -111,6 +111,23 @@ public sealed class AppToolsTests
         Assert.Equal(inCode, services.BuildServiceProvider().GetServices<McpServerTool>().Select(t => t.ProtocolTool.Name).Order());
     }
 
+    /// <summary>ToolSearch는 세 단계에 모두 있고, 지휘자가 스스로 챙길 도구만 설명을 처음부터 싣는다 (나머지는 찾아서 불러온다).</summary>
+    [Fact]
+    public void ToolSearch_EveryLevel_KeepsSelfStartedToolsLoaded()
+    {
+        foreach (var level in Enum.GetValues<PermissionLevel>())
+        {
+            var args = ClaudeArgs.Build(Spec(level, false), ["opus"]).ToList();
+            Assert.Contains("ToolSearch", args[args.IndexOf("--tools") + 1].Split(','));
+        }
+
+        var services = new ServiceCollection();
+        services.AddMcpServer().WithTools(AppTools.Types);
+        var loaded = services.BuildServiceProvider().GetServices<McpServerTool>()
+            .Where(t => t.ProtocolTool.Meta?["anthropic/alwaysLoad"]?.ToJsonString() == "true").Select(t => t.ProtocolTool.Name); // 글자 "true"가 아니라 참값이어야 CLI가 읽는다
+        Assert.Equal(["file_show", "room_memo_read", "room_memo_write", "room_read", "room_report", "room_search"], loaded.Order());
+    }
+
     [Fact]
     public void Constants_PointAtTable()
     {
