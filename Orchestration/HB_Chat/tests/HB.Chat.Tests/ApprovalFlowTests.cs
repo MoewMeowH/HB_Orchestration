@@ -1128,7 +1128,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Interrupt(room.Id, "hello instead"));
         var done = await Until(ch, e => e.Kind == "approval-done");
         Assert.Equal(card.Id, done.Last().Approval!.Id);
-        Assert.Equal("끼어들기", done.Last().Text);
+        Assert.Equal("멈추고 보내기", done.Last().Text);
         var seen = await Until(ch, e => e.Kind == "start");
         Assert.Equal("hello instead", seen.Last().Prompt);
         await Until(ch, e => e.Kind == "idle");
@@ -1367,7 +1367,7 @@ public sealed class ApprovalFlowTests : IDisposable
         _hub.Interrupt(room.Id, "right now");
         Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var seen = await Until(ch, e => e.Kind == "idle");
-        Assert.Equal("끼어들기", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal("멈추고 보내기", seen.Single(e => e.Kind == "approval-done").Text);
         Assert.Equal(["right now", "waiting one"], Prompts(seen));
     }
 

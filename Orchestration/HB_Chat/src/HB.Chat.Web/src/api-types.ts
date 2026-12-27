@@ -527,6 +527,8 @@ export interface LiveEvent {
   costUsd?: number | null;
   pending?: string[] | null;
   pendingItems?: QueuedMessage[] | null;
+  steered?: QueuedMessage[] | null;
+  said?: string[] | null;
   unsent?: QueuedMessage[] | null;
   approval?: ApprovalView | null;
   question?: QuestionView | null;
@@ -794,6 +796,7 @@ export interface QueuedMessage {
   text: string;
   pick?: ModePick | null;
   unsure?: boolean | null;
+  canSteer: boolean;
 }
 
 export interface QuickDeletedJson {

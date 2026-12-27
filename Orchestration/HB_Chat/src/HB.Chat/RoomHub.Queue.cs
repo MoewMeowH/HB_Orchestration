@@ -30,6 +30,7 @@ public sealed partial class RoomHub
         [
             .. live.Unsent,
             .. live.Running is { } running ? [running with { Unsure = true, Running = true }] : Array.Empty<QueuedMessage>(),
+            .. live.Steered.Select(s => s.Message with { Unsure = true }),
             .. live.Pending.Where(p => p.Kept),
         ]);
         if (error is not null)
@@ -37,11 +38,13 @@ public sealed partial class RoomHub
                 : "기다리는 말을 파일에 남기지 못했어요 — 앱을 끄면 사라질 수 있어요: ") + error);
     }
 
-    /// <summary>이 턴의 말이 세션 기록에 들어갔다. 방 잠금 안에서.</summary>
+    /// <summary>이 턴의 말과 그 사이 읽힌 넣은 말이 세션 기록에 들어갔다. 방 잠금 안에서.</summary>
     private void SetLogged(Live live)
     {
         live.TurnLogged = true;
-        ClearRunning(live);
+        var steered = live.Steered.RemoveAll(s => s.Read) > 0;
+        if (live.Running is not null) ClearRunning(live);
+        else if (steered) SaveQueue(live, removing: true);
     }
 
     private void ClearRunning(Live live)

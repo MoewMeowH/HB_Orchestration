@@ -9,7 +9,7 @@ import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
 import { boxOf, changeDraft, countUpload, MaxQuotes, quoteBlock, rememberSent, sameQuote, useBox, type Attached, type Draft, type Quote } from "./draft";
-import { displayText } from "./live";
+import { displayText, type WaitingMessage } from "./live";
 import { ModePick } from "./ModePick";
 import { tableText } from "./pasteTable";
 
@@ -24,7 +24,7 @@ export interface ComposerHandle {
 }
 
 interface Props {
-  ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
+  ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: WaitingMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
   /** 옆 질문을 한다. 물음이 비면 칸만 연다. */
   onSideAsk: (question: string) => Promise<void>;
   askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void; onAttached: () => void;
@@ -100,7 +100,8 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     upload: (files) => void upload(files),
   }));
 
-  const send = async (interrupt: boolean) => {
+  /** 답하는 중이면 Send는 기다렸다가, Interrupt는 답을 멈추고, Steer는 멈추지 않고 넣는다. */
+  const send = async (how: "Send" | "Interrupt" | "Steer") => {
     const { draft: d, uploading: left } = boxOf(room);
     const text = d.text.trim();
     if (!text && d.attached.length === 0) { box.current?.focus(); return; }
@@ -134,8 +135,8 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         const files = d.attached.map((a) => `[첨부] ${a.path}`).join("\n");
         const full = files ? (said.trim() ? `${said.trimEnd()}\n\n${files}` : files) : said;
         rememberSent(room, full, d);
-        if (d.request) await postInOrder(room, "ModeRequest", { text: full, ...d.request.fields, ...(interrupt ? { interrupt: "true" } : {}) });
-        else await postInOrder(room, interrupt ? "Interrupt" : "Send", { text: full });
+        if (d.request) await postInOrder(room, "ModeRequest", { text: full, ...d.request.fields, ...(how === "Interrupt" ? { interrupt: "true" } : {}) });
+        else await postInOrder(room, how, { text: full });
       }
       onSent();
     } catch (e) {
@@ -149,7 +150,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return; // 한글 조합 중 Enter는 글자 확정이다
     if (list.onKey(e)) return;
-    if (e.key === "Enter" && !e.shiftKey && !touch) { e.preventDefault(); void send(false); }
+    if (e.key === "Enter" && !e.shiftKey && !touch) { e.preventDefault(); void send("Send"); }
   };
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const { files, types } = e.clipboardData;
@@ -174,14 +175,16 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   };
   const stop = useAction(room);
   const { quotes, attached, request } = draft;
+  const canSteer = !chat?.codex;
+  const canBreakIn = busy && (!mini || !!draft.text.trim() || attached.length > 0);
   return (
     <div className="composer">
       {!mini && peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
       {unsent.length > 0 && <Unsent room={room} items={unsent} />}
-      {queue.length > 0 && <Queue room={room} items={queue} />}
+      {queue.length > 0 && <Queue room={room} items={queue} canSteer={canSteer} onError={setError} />}
       {picking && <ModePick room={room} current={request} onClose={() => { setPicking(false); box.current?.focus(); }} onPick={(r) => { change(() => ({ request: r })); setPicking(false); box.current?.focus(); }} />}
       {list.view}
-      <form className="island" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void send(false); }}>
+      <form className="island" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void send("Send"); }}>
         {!mini && <StepsTray steps={steps} />}
         {quotes.map((q, i) => <Tag key={i} onRemove={() => change((d) => ({ quotes: d.quotes.filter((o) => o !== q) }))} label="인용 빼기">{q.who}{q.when && ` ${q.when}`}: {q.text.replace(/\s+/g, " ").slice(0, 120)}</Tag>)}
         {request && <Tag onRemove={() => change(() => ({ request: null }))} label="외부 요청 빼기">외부 요청: {request.label} — 이 말과 함께 보내요</Tag>}
@@ -211,7 +214,8 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
           {chat && !mini && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onSwitched={onSwitched} onError={setError} />}
           <span className="push island-acts">
             {busy && <button type="button" className="btn danger" disabled={stop.busy} {...named("중지")} onClick={() => void stop.run("Stop")}>{mini ? <Icon name="stop" /> : "중지"}</button>}
-            {busy && (!mini || draft.text.trim() || attached.length > 0) && <button type="button" className="btn" {...named("끼어들기")} title="지금 턴을 멈추고 이 말을 바로 보내요 (기다리는 말은 남아요)" onClick={() => void send(true)}>{mini ? <Icon name="bolt" /> : "끼어들기"}</button>}
+            {canBreakIn && <button type="button" className="btn" {...named("멈추고 보내기")} title="멈추고 보내기 — 답을 멈추고 이 말을 바로 보내요 (기다리는 말은 남아요)" onClick={() => void send("Interrupt")}>{mini ? <Icon name="bolt" /> : "멈추고 보내기"}</button>}
+            {canBreakIn && canSteer && !request && <button type="button" className="btn" {...named("끼어들기")} title={`끼어들기 — 답을 멈추지 않고 이 말을 넣어요. ${SteerWhen}`} onClick={() => void send("Steer")}>{mini ? <Icon name="chevronRight" /> : "끼어들기"}</button>}
             <button type="submit" className="btn primary" {...named("보내기")}>{mini ? <Icon name="send" /> : "보내기"}</button>
           </span>
         </div>
@@ -220,6 +224,8 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     </div>
   );
 }
+
+const SteerWhen = "하던 도구가 끝나면 읽어요. 글만 쓰는 중이면 그 글을 다 쓴 뒤에 읽어요.";
 
 /** 미니 창의 단추는 그림뿐이라 이름을 따로 단다. */
 const named = (name: string) => (mini ? { "aria-label": name, title: name } : {});
@@ -241,19 +247,19 @@ function StepsTray({ steps }: { steps: StepItem[] }) {
   );
 }
 
-/** 앱이 꺼졌거나 실행을 시작하지 못해 남은 말: 하나씩 보내기 · 지우기. */
+/** 앱이 꺼졌거나 실행이 시작하지 못했거나 도중에 끝나 남은 말: 하나씩 보내기 · 지우기. */
 function Unsent({ room, items }: { room: string; items: QueuedMessage[] }) {
   const { busy, error, run } = useAction(room);
   return (
     <section className="unsent" aria-label="보내지 못한 말">
-      <div className="muted">보내지 못한 말 {items.length} — 앱이 꺼졌거나 시작하지 못해 남은 말이에요. 저절로 보내지 않아요.</div>
+      <div className="muted">보내지 못한 말 {items.length} — 앱이나 답이 끊기거나 시작하지 못해 남은 말이에요. 저절로 보내지 않아요.</div>
       <ul>
         {items.map((q) => {
           const text = displayText(q.text);
           return (
             <li key={q.id} title={text.slice(0, 500)}>
               <span className="cut">{text.slice(0, 300).replace(/\s+/g, " ").trim()}</span>
-              {q.unsure && <span className="unsure" title="보내는 중에 앱이 꺼졌어요. 대화에 이 말이 있는지 보고 고르세요.">보냈는지 확실하지 않아요</span>}
+              {q.unsure && <span className="unsure" title="보내는 중에 앱이나 답이 끊겼어요. 대화에 이 말이 있는지 보고 고르세요.">보냈는지 확실하지 않아요</span>}
               <button type="button" className="link" disabled={busy} onClick={() => void run("SendUnsent", { queued: q.id })}>보내기</button>
               <button type="button" className="link" disabled={busy} onClick={() => void run("DropUnsent", { queued: q.id })}>지우기</button>
             </li>
@@ -265,25 +271,32 @@ function Unsent({ room, items }: { room: string; items: QueuedMessage[] }) {
   );
 }
 
-/** 턴이 끝나기를 기다리는 말: 하나씩 지금 보내기 · 취소. */
-function Queue({ room, items }: { room: string; items: QueuedMessage[] }) {
-  const { busy, error, run } = useAction(room);
+/** 곧 읽을 말(답하는 중에 넣음)과 턴이 끝나기를 기다리는 말: 하나씩 넣기 · 지금 보내기 · 취소. 까닭은 입력칸에 — 그 사이 읽혔으면 이 칸은 사라진다. */
+function Queue({ room, items, canSteer, onError }: { room: string; items: WaitingMessage[]; canSteer: boolean; onError: (text: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (handler: string, q: WaitingMessage) => {
+    setBusy(true);
+    onError(null);
+    try { await post(room, handler, { queued: q.id }); } catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+  };
+  const chip = (q: WaitingMessage) => {
+    const text = displayText(q.text);
+    const line = text.replace(/\s+/g, " ").trim();
+    return (
+      <span key={q.id} className="chip queued" title={text.slice(0, 500)}>
+        <span className="cut">{line.length > 40 ? `${line.slice(0, 40)}…` : line}</span>
+        {!q.steered && canSteer && q.canSteer && <button type="button" className="link" disabled={busy} title={`답을 멈추지 않고 이 말을 넣어요. ${SteerWhen}`} onClick={() => void run("SteerQueued", q)}>끼어들기</button>}
+        {!q.steered && <button type="button" className="link" disabled={busy} title="답을 멈추고 이 말을 바로 보내요" onClick={() => void run("SendNow", q)}>멈추고 보내기</button>}
+        <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", q)}><Icon name="x" size={12} /></button>
+      </span>
+    );
+  };
+  const soon = items.filter((q) => q.steered), later = items.filter((q) => !q.steered);
   return (
-    <div className="queue">
-      <span className="muted">기다리는 말 {items.length}</span>
-      {items.map((q) => {
-        const text = displayText(q.text);
-        const line = text.replace(/\s+/g, " ").trim();
-        return (
-          <span key={q.id} className="chip queued" title={text.slice(0, 500)}>
-            <span className="cut">{line.length > 40 ? `${line.slice(0, 40)}…` : line}</span>
-            <button type="button" className="link" disabled={busy} title="지금 턴을 멈추고 이 말을 바로 보내요" onClick={() => void run("SendNow", { queued: q.id })}>지금</button>
-            <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", { queued: q.id })}><Icon name="x" size={12} /></button>
-          </span>
-        );
-      })}
-      {error && <span className="error-line" role="alert">{error}</span>}
-    </div>
+    <>
+      {soon.length > 0 && <div className="queue"><span className="muted" title={SteerWhen}>곧 읽을 말 {soon.length}</span>{soon.map(chip)}{!mini && <span className="muted">{SteerWhen}</span>}</div>}
+      {later.length > 0 && <div className="queue"><span className="muted">기다리는 말 {later.length}</span>{later.map(chip)}</div>}
+    </>
   );
 }
 

@@ -77,6 +77,16 @@ public sealed class StreamParserTests
         Assert.IsType<OtherEvent>(StreamParser.Parse("""{"type":"control_cancel_request"}"""));
     }
 
+    /// <summary>말마다 오는 수명 줄 (2.1.358 실측 2026-12-27).</summary>
+    [Fact]
+    public void ParsesLifecycle()
+    {
+        var ev = Assert.IsType<LifecycleEvent>(StreamParser.Parse(
+            """{"type":"command_lifecycle","command_uuid":"u1","state":"started","written_at":"2026-12-27T01:02:03.456Z","session_id":"s"}"""));
+        Assert.Equal(("u1", "started", new DateTimeOffset(2026, 12, 27, 1, 2, 3, 456, TimeSpan.Zero)), (ev.Uuid, ev.State, ev.At!.Value));
+        Assert.Null(Assert.IsType<LifecycleEvent>(StreamParser.Parse("""{"type":"command_lifecycle","command_uuid":"u1","state":"queued"}""")).At);
+    }
+
     /// <summary>--replay-user-messages의 되돌림 줄 (2.1.316 실측) — isReplay가 아닌 user 줄은 지금처럼 도구 결과로.</summary>
     [Fact]
     public void Replay_KeepsUuid()

@@ -132,6 +132,29 @@ public sealed class RoomUndoTests : IDisposable
 
     // ---- 되돌리기 ----
 
+    /// <summary>답하는 중에 넣은 말이 새 턴으로 읽히면 화면은 한 답이어도 그 말부터만 되돌린다 — 앞 답이 바꾼 파일은 앞 답 것이다.</summary>
+    [Fact]
+    public async Task Undo_CutsOnlyTheSteeredMessage()
+    {
+        var room = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "edit a.txt=one b.txt=b next"));
+        await Until(ch, e => e.Kind == "tool");
+        Assert.Null(_hub.Steer(room.Id, "edit a.txt=two c.txt=c"));
+        await Until(ch, e => e.Kind == "end");
+        await Idle(room);
+        Assert.Equal(["edit a.txt=one b.txt=b next", "edit a.txt=two c.txt=c"], Said(room));
+        Assert.Equal(["a.txt b.txt", "a.txt c.txt"], _undo.Marks(room.Id).Select(m => string.Join(' ', m.Files.Select(f => Path.GetFileName(f.Path)).Order())));
+
+        var (preview, _) = await _hub.PreviewUndoAsync(room.Id);
+        await Idle(room);
+        Assert.Equal(["a.txt", "c.txt"], preview!.Files.Order());
+        Assert.Empty(preview.Skipped);
+        Assert.Equal("edit a.txt=two c.txt=c", (await Undo(room)).Prompt);
+        Assert.Equal(("one", "b", null), (Text("a.txt"), Text("b.txt"), Text("c.txt")));
+        Assert.Equal(["edit a.txt=one b.txt=b next"], Said(room));
+    }
+
     [Fact]
     public async Task Undo_CutsTheLastAnswer_AndPutsItsFilesBack()
     {

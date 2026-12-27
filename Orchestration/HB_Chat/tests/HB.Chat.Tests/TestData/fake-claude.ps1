@@ -68,6 +68,9 @@ if ($mode -in 'ghost', 'ghostfail') {
     else { Emit '{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":0,"permission_denials":[]}' }
 }
 
+# a message put into the running answer (priority next) that was not read before the turn ended starts the next turn by itself (2.1.358)
+if ($user.priority -eq 'next') { Emit ('{"type":"command_lifecycle","command_uuid":"' + $user.uuid + '","state":"started","written_at":"' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + '"}') }
+
 $useSid = if ($mode -eq 'other') { '00000000-0000-0000-0000-000000000000' } else { $Sid }
 Init $useSid
 if ($user.uuid) { Emit ('{"type":"user","message":{"role":"user","content":' + (ConvertTo-Json $prompt -Compress) + '},"session_id":"' + $Sid + '","parent_tool_use_id":null,"uuid":"' + $user.uuid + '","isReplay":true}') }
@@ -193,6 +196,7 @@ switch ($mode) {
         $lines += '{"isSnapshotUpdate":false,"messageId":"' + $user.uuid + '","snapshot":{"messageId":"' + $user.uuid + '","trackedFileBackups":{' + $tracked + '}},"type":"file-history-snapshot"}'
         foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
             if ($pair -eq 'sleep') { Start-Sleep -Seconds 60; continue } # the turn is stopped after an edit
+            if ($pair -eq 'next') { if ($inbox.Count -eq 0) { $inbox.Enqueue((NextUser)) }; continue } # the turn goes on until another message comes in
             if ($pair -eq 'agent') { continue } # a background subagent stays after the turn (below)
             if ($pair -match '^(fail|deny):(.+)$') {
                 # a write that changed nothing: the tool failed, or the CLI denied it

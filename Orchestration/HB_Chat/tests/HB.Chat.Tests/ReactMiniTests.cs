@@ -35,12 +35,12 @@ public sealed class ReactMiniTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync(Inside(".approve-card .btn.primary") + " && " + Inside(".approve-card .btn.danger"), "허용 · 거절이 스크롤 없이 보임");
         await page.WaitForAsync(Inside(".approve-cmd"), "명령도 함께 보임");
         await TypeAsync(page, "#text", string.Join("\n", Enumerable.Range(1, 12).Select(i => $"{i}번째 줄")));
-        await page.WaitForAsync("document.querySelectorAll('.island-acts .btn').length === 3", "중지 · 끼어들기 · 보내기");
+        await page.WaitForAsync("document.querySelectorAll('.island-acts .btn').length === 4", "중지 · 멈추고 보내기 · 끼어들기 · 보내기");
         var outside = await page.EvalAsync<string>("[...document.querySelectorAll('.hdr *, .island *, .approve-card *')].filter(e => { const r = e.getBoundingClientRect(); " +
             "return r.width && (r.left < 0 || r.right > innerWidth + 1 || (e.closest('.island') && r.bottom > innerHeight)); }).map(e => e.outerHTML.slice(0, 60)).join('|')");
         Assert.Equal("", outside);
         Assert.True(await page.EvalAsync<double>("document.querySelector('.feed').clientHeight") >= height * 0.4, "긴 글을 써도 대화 자리가 남는다");
-        Assert.Equal("중지|끼어들기|보내기", await page.EvalAsync<string>("[...document.querySelectorAll('.island-acts .btn')].map(b => b.ariaLabel).join('|')"));
+        Assert.Equal("중지|멈추고 보내기|끼어들기|보내기", await page.EvalAsync<string>("[...document.querySelectorAll('.island-acts .btn')].map(b => b.ariaLabel).join('|')"));
         if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots)
         {
             await page.ScreenshotAsync(Path.Combine(shots, $"mini-{width}-long.png"));

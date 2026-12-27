@@ -537,7 +537,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync(Count(".queued", 2), "기다리는 말 둘");
         await page.EvalAsync("[...document.querySelectorAll('.queued')].find(q => q.textContent.includes('say 7')).querySelector('.chip-x').click()");
         await page.WaitForAsync(Count(".queued", 1), "취소");
-        await ClickAsync(page, ".queued .link", "지금");
+        await ClickAsync(page, ".queued .link", "멈추고 보내기");
         await page.WaitForAsync(Has(Said, "say-1"), "지금 보낸 말의 답", ChatPage.TurnWait);
         await OverAsync(page);
         // 멈춘 턴의 말과 글은 그 자리에 남고, 취소한 말은 없다
@@ -548,10 +548,39 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await SendAsync(page, "sleep");
         await page.WaitForAsync("document.querySelector('.island-acts .danger')", "도는 중", ChatPage.TurnWait);
         await TypeAsync(page, "#text", "say 2");
-        await ClickAsync(page, ".island-acts .btn", "끼어들기");
-        await page.WaitForAsync(Has(Said, "say-2"), "끼어든 말의 답", ChatPage.TurnWait);
+        await ClickAsync(page, ".island-acts .btn", "멈추고 보내기");
+        await page.WaitForAsync(Has(Said, "say-2"), "멈추고 보낸 말의 답", ChatPage.TurnWait);
         await OverAsync(page);
         Assert.Equal(["q", "sleep", "say 1", "sleep", "say 2"], await TextsAsync(page, ".msg.user .body"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>끼어들기: 답은 끊기지 않고 넣은 말까지 한 답으로 이어진다. 기다리는 말도 칩에서 넣을 수 있고, 중지하면 안 읽힌 말도 사라진다.</summary>
+    [ReactFact]
+    public async Task Steer_KeepsTheAnswerGoing()
+    {
+        var room = app.Room("끼어들기", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "edit next");
+        await page.WaitForAsync("document.querySelector('.island-acts .danger')", "도는 중", ChatPage.TurnWait);
+        await TypeAsync(page, "#text", "say 2");
+        await ClickAsync(page, ".island-acts .btn", "끼어들기");
+        await page.WaitForAsync(Has(Said, "say-2"), "넣은 말의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "edit next", "say 2"], await TextsAsync(page, ".msg.user .body"));
+        Assert.Equal(["edited", "say-1", "say-2"], await TextsAsync(page, ".msg.conductor .body"));
+
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        await SendAsync(page, "say 1");
+        await page.WaitForAsync(Count(".queued", 1), "기다리는 말");
+        await ClickAsync(page, ".queued .link", "끼어들기");
+        await page.WaitForAsync("document.querySelector('.queue')?.textContent.startsWith('곧 읽을 말 1say 1')", "곧 읽을 말로");
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.queued .link').length"));
+        await ClickAsync(page, ".island-acts .danger", "중지");
+        await OverAsync(page);
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.queue').length"));
+        Assert.Equal(["q", "edit next", "say 2", "sleep"], await TextsAsync(page, ".msg.user .body"));
         page.AssertNoErrors();
     }
 

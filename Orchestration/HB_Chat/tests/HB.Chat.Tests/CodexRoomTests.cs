@@ -131,6 +131,28 @@ public sealed class CodexRoomTests : IDisposable
         Assert.False(left);
     }
 
+    /// <summary>Codex 방에는 끼어들 수 없다 — 넣으려던 말은 기다렸다가 답이 끝나면 간다.</summary>
+    [Fact]
+    public async Task Steer_WaitsForTheAnswerToEnd()
+    {
+        var room = CodexRoom();
+        var go = new TaskCompletionSource();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await go.Task;
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "안녕"));
+        await Until(ch, e => e.Kind == "start");
+        Assert.Null(_hub.Steer(room.Id, "끼어들기"));
+        var waiting = (await Until(ch, e => e.Kind == "queued"))[^1];
+        Assert.Equal(("끼어들기", null), (Assert.Single(waiting.PendingItems!).Text, waiting.Steered));
+        Assert.NotNull(_hub.SteerQueued(room.Id, waiting.PendingItems![0].Id));
+        go.SetResult();
+        Assert.Equal(["안녕", "끼어들기"], ((string[])["안녕", .. (await Until(ch, e => e.Kind == "idle")).Where(e => e.Kind == "start").Select(e => e.Prompt!)]));
+    }
+
     /// <summary>Codex가 말을 받기 전에 앱이 꺼지면 "보내지 못한 말"로 남고, 이을 답으로 보지 않는다.</summary>
     [Fact]
     public async Task Exit_BeforeCodexTakesThePrompt_KeepsItUnsent()

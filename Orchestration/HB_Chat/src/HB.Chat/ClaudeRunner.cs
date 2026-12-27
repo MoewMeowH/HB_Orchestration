@@ -119,15 +119,21 @@ public static class ClaudeRunner
     public const int MaxStdinLineBytes = 120 * 1024;
 
     /// <summary>uuid를 단 사용자 말 한 줄 — <c>--replay-user-messages</c>가 그 uuid로 되돌려 준다 (2.1.316 실측).
-    /// 한글은 \uXXXX(6바이트)로 바꾸지 않고 UTF-8 그대로 — 줄이 약 절반 (위 상한 때문).</summary>
-    internal static string UserLine(string prompt, string uuid) => JsonSerializer.Serialize(new
+    /// 한글은 \uXXXX(6바이트)로 바꾸지 않고 UTF-8 그대로 — 줄이 약 절반 (위 상한 때문).
+    /// next면 도는 턴을 멈추지 않고 넣는다 — 하던 도구가 끝나면 읽고, 그 전에 턴이 끝나면 바로 새 턴으로 읽는다 (2.1.358 실측).</summary>
+    internal static string UserLine(string prompt, string uuid, bool next = false)
     {
-        type = "user",
-        message = new { role = "user", content = prompt },
-        parent_tool_use_id = (string?)null,
-        session_id = "",
-        uuid,
-    }, LineJson);
+        var line = new Dictionary<string, object?>
+        {
+            ["type"] = "user",
+            ["message"] = new { role = "user", content = prompt },
+            ["parent_tool_use_id"] = null,
+            ["session_id"] = "",
+            ["uuid"] = uuid,
+        };
+        if (next) line["priority"] = "next";
+        return JsonSerializer.Serialize(line, LineJson);
+    }
 
     /// <summary>앱이 CLI에 보내는 제어 요청 한 줄 (set_model · apply_flag_settings · stop_task — 2.1.316 실측 모양).</summary>
     internal static string ControlLine(string requestId, object request) => JsonSerializer.Serialize(new

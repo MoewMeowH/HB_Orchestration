@@ -1,4 +1,4 @@
-import type { ChipJson, LiveEvent, MessageJson, ShownView, SubagentBubble, TaskEvent } from "../api-types";
+import type { ChipJson, LiveEvent, MessageJson, QueuedMessage, ShownView, SubagentBubble, TaskEvent } from "../api-types";
 
 /** 진행 중인 턴의 한 칸. 기록(MessageJson)이 오면 그것으로 바뀐다. */
 export type LiveItem = { key: string } & (
@@ -16,6 +16,8 @@ export type LiveItem = { key: string } & (
   | { kind: "card"; id: string; open: boolean }
   | { kind: "shell"; command: string; output: string; state?: string; ok?: boolean }
 );
+/** 입력칸 위에서 기다리는 말. steered는 답하는 중에 넣었는데 지휘자가 아직 읽지 않은 것. */
+export type WaitingMessage = QueuedMessage & { steered?: boolean };
 type Bare<T> = T extends unknown ? Omit<T, "key"> : never;
 export type Kind<K extends LiveItem["kind"]> = Extract<LiveItem, { kind: K }>;
 
@@ -69,6 +71,7 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
       return talk && !talk.text ? swapLast(items, { ...talk, chips: addChip(talk.chips, label) })
         : [...items, item({ kind: "talk", text: "", chips: addChip([], label) })];
     }
+    case "said": return [...items, item({ kind: "user", text: ev.text ?? "" })]; // 답하는 중에 넣은 말을 지금 읽었다
     case "narration": return [...items, item({ kind: "talk", text: ev.text ?? "", chips: [], narration: true })];
     case "denied": return [...items, item({ kind: "line", text: `거절됨 — ${ev.text ?? ""}`, warn: true, recorded: !!ev.logged })];
     case "background-closed": { // 답과 상관없는 때에 온다 — 쓰던 말풍선을 나누지 않게 그 앞에
