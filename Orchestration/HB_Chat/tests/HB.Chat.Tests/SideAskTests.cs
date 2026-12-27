@@ -14,6 +14,7 @@ public sealed class SideAskTests : IDisposable
     private readonly UsageShares _shares;
     private readonly ChatOptions _options;
     private string? _claude; // 옆 질문이 띄울 프로그램 (없으면 가짜)
+    private Action? _asking; // 방을 확인한 뒤, 옆 질문을 올리기 전에
 
     public SideAskTests()
     {
@@ -38,7 +39,11 @@ public sealed class SideAskTests : IDisposable
             // 실제 DNS 없이 — private.로 시작하는 이름만 사설망으로 풀린다고 본다
             WebFetchResolveCheck = (u, _) => Task.FromResult<string?>(u.Host.StartsWith("private.", StringComparison.Ordinal) ? "사설망 주소로 풀려요." : null),
             ProcessFactory = (_, spec, workspace) => Fake("fake-claude-session.ps1", workspace, spec.SessionId),
-            SideAskFactory = (_, workspace) => _claude is { } path ? new ProcessSpec(path, [], workspace) : Fake("fake-side-ask.ps1", workspace),
+            SideAskFactory = (_, workspace) =>
+            {
+                _asking?.Invoke();
+                return _claude is { } path ? new ProcessSpec(path, [], workspace) : Fake("fake-side-ask.ps1", workspace);
+            },
             SessionTimings = new() { IdleGrace = TimeSpan.Zero, CloseGrace = TimeSpan.FromSeconds(1) },
         };
     }
@@ -155,7 +160,8 @@ public sealed class SideAskTests : IDisposable
         Assert.Equal(pid.ToString(), await AskAsync(room, "pid", first.Id));
         Assert.Equal(["say 안녕하세요", "pid", "pid"], Now(room)!.Turns.Select(t => t.Question));
         Assert.True(Now(room)!.Open);
-        Assert.DoesNotContain("<system-reminder>", await AskAsync(room, "prompt", first.Id)); // 안내는 첫 말에만
+        Assert.DoesNotContain("쓸 수 있는 것은", await AskAsync(room, "prompt", first.Id)); // 긴 안내는 첫 말에만
+        Assert.StartsWith("<system-reminder>", Now(room)!.Turns[^1].Answer); // '/'로 시작하는 물음이 CLI 명령이 되지 않게
 
         // 글 조각과 통째 알림을 차례로 이으면 지금 상태와 같다
         SideAskView? view = null;
@@ -204,6 +210,67 @@ public sealed class SideAskTests : IDisposable
         Assert.Equal(0, _hub.SideAsks.Answering);
     }
 
+    /// <summary>묻자마자 닫거나 멈추면 claude를 띄우지도 않는다. 그 틈에 CLI를 바꾸지 않게 띄우기를 그만둘 때까지 센다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosedOrStoppedBeforeStart_NeverStarts(bool close)
+    {
+        var started = Gate("started");
+        var rooms = new Rooms();
+        using var asks = new SideAsks(rooms);
+        var during = -1;
+        rooms.First = () => // 올린 뒤 첫 알림 — 아직 띄우기 전
+        {
+            if (close) asks.Close("r");
+            else _ = asks.StopAsync("r", asks.Snapshot("r")!.Id);
+            during = asks.Answering;
+        };
+        Assert.Null(asks.Ask("r", "s", "물음", "물음", new("cmd.exe", ["/c", "echo", "1", ">", started], _dir)));
+        Assert.Equal(1, during);
+        await UntilAsync(() => asks.Answering == 0, "그만둠");
+        await Task.Delay(700); // 띄웠다면 파일이 생길 시간
+        Assert.False(File.Exists(started));
+        Assert.Equal(close ? null : "멈췄어요.", asks.Snapshot("r")?.Turns[0].Note);
+    }
+
+    private sealed class Rooms : ISideAskRooms
+    {
+        public Action? First;
+        public void InRoom(string roomId, Func<LiveEvent?> change)
+        {
+            change();
+            Interlocked.Exchange(ref First, null)?.Invoke();
+        }
+        public Task<string?> WhyNotResolved(Uri url, CancellationToken ct) => Task.FromResult<string?>(null);
+        public void SaveLimits(RateLimitEvent limits) { }
+        public void Used(string sessionId, double use) { }
+    }
+
+    [Fact]
+    public async Task RoomTrashedWhileAsking_LeavesNothing()
+    {
+        var room = Talked();
+        _asking = () =>
+        {
+            _store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+            _hub.CloseSideAsk(room.Id);
+        };
+        Assert.Contains("휴지통", _hub.AskSide(room.Id, "pid", null));
+        Assert.Null(Now(room));
+        await UntilAsync(() => _hub.SideAsks.Answering == 0, "그만둠");
+    }
+
+    [Fact]
+    public async Task FollowUp_ChecksTheFolderAgain()
+    {
+        var room = Talked();
+        await AskAsync(room, "say 하나");
+        _options.Workspaces.Remove("ws");
+        Assert.Contains("허용 목록", _hub.AskSide(room.Id, "say 둘", Now(room)!.Id));
+        Assert.Single(Now(room)!.Turns);
+    }
+
     [Fact]
     public async Task Close_Idle_Dispose_EndTheProcess()
     {
@@ -238,6 +305,20 @@ public sealed class SideAskTests : IDisposable
         var view = await AnsweredAsync(room);
         Assert.Contains("분을 넘어 끝냈어요", view.Turns[0].Note);
         await UntilAsync(() => Now(room) is { Open: false }, "끝남");
+    }
+
+    /// <summary>앞 답의 상한이 이어 물은 답을 끊지 않는다.</summary>
+    [Fact]
+    public async Task AnswerLimit_IsPerAnswer()
+    {
+        var room = Talked();
+        _hub.SideAsks.AnswerLimit = TimeSpan.FromSeconds(6);
+        await AskAsync(room, "say 하나");
+        _hub.SideAsks.AnswerLimit = TimeSpan.FromMinutes(10);
+        Assert.Null(_hub.AskSide(room.Id, $"wait {Gate("late")}", Now(room)!.Id));
+        await Task.Delay(TimeSpan.FromSeconds(7));
+        Open("late");
+        Assert.Equal(("half done", null), ((await AnsweredAsync(room)).Turns[^1].Answer, Now(room)!.Turns[^1].Note));
     }
 
     [Fact]
@@ -325,6 +406,19 @@ public sealed class SideAskTests : IDisposable
         await AskAsync(room, "use 10");
         await AskAsync(room, "use 4", Now(room)!.Id);
         Assert.Equal([(room.SessionId, 70.0)], _shares.Used(false, 5, DateTimeOffset.Now).Select(u => (u.Session, u.Total))); // (10 + 4) × 5
+    }
+
+    /// <summary>글자 수는 되지만 CLI가 한 줄로 못 받는 크기 (한글은 한 글자가 3바이트).</summary>
+    [Fact]
+    public async Task TooManyBytes_Refused_FirstAndFollowUp()
+    {
+        var room = Talked();
+        var big = new string('가', 50_000);
+        Assert.Contains("120KB까지", _hub.AskSide(room.Id, big, null));
+        Assert.Null(Now(room));
+        await AskAsync(room, "say 하나");
+        Assert.Contains("120KB까지", _hub.AskSide(room.Id, big, Now(room)!.Id));
+        Assert.Single(Now(room)!.Turns);
     }
 
     [Fact]

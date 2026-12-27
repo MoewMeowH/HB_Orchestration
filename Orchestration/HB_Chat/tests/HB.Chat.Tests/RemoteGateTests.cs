@@ -146,8 +146,8 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [Fact]
     public void ForPhone_LeavesOutTerminalsAndShell()
     {
-        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
-        var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀") });
+        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end", "side-ask", "side-ask-delta" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
+        var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀"), SideAsk = new("a", [], false, true, null) });
         Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
     }
 

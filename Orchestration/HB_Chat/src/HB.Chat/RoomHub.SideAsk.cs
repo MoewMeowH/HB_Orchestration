@@ -19,10 +19,14 @@ public sealed partial class RoomHub : ISideAskRooms
         if (question.Length > MaxPromptChars) return $"물음이 너무 길어요 ({question.Length:N0}자). {MaxPromptChars:N0}자까지예요.";
         if (store.Get(roomId) is not { } room) return "없는 방이에요.";
         if (room.DeletedAt is not null) return "휴지통에 있는 방이에요.";
-        if (!string.IsNullOrEmpty(id)) return Start(() => SideAsks.More(roomId, id, question));
-
         if (room.IsCodexConductor) return "Codex 방에서는 옆 질문을 할 수 없어요.";
         if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return blocked;
+        var prompt = string.IsNullOrEmpty(id) ? SideAsks.Prompt(question, IsBusy(roomId)) : SideAsks.FollowUp(question);
+        // 방의 말과 같은 상한 (PreparePrompt) — 넘으면 CLI가 답하지 않고 멈춘다
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D")));
+        if (bytes > ClaudeRunner.MaxStdinLineBytes) return $"물음이 너무 길어요 ({bytes / 1024:N0}KB). {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지예요.";
+        if (!string.IsNullOrEmpty(id)) return Start(() => SideAsks.More(roomId, id, question, prompt));
+
         if (transcripts.Size(room.SessionId) is null)
             return room.ForkOf is null ? "아직 대화가 없어요. 먼저 한 번 말한 뒤 물어보세요." : "복제한 방은 한 번 말한 뒤부터 옆 질문을 할 수 있어요.";
         ProcessSpec spec;
@@ -32,11 +36,15 @@ public sealed partial class RoomHub : ISideAskRooms
                 ClaudeArgs.SideAsk(room.SessionId, Guid.NewGuid().ToString("D"), room.Model, room.Effort, SideAskFolders(room), [.. options.Value.ModelList]), workspace);
         }
         catch (ArgumentException ex) { return ex.Message; }
-        return Start(() => SideAsks.Ask(roomId, room.SessionId, question, SideAsks.Prompt(question, IsBusy(roomId)), spec));
+        return Start(() => SideAsks.Ask(roomId, room.SessionId, question, prompt, spec));
 
         string? Start(Func<string?> ask)
         {
-            lock (_startGate) return _startsHeld ? StartsHeldError : ask();
+            string? error;
+            lock (_startGate) error = _startsHeld ? StartsHeldError : ask();
+            if (error is not null || store.Get(roomId) is { DeletedAt: null }) return error;
+            CloseSideAsk(roomId); // 위에서 방을 본 뒤 지워졌다 — 지우는 쪽은 저장한 뒤에 닫으니 둘 가운데 하나는 본다
+            return "휴지통에 있는 방이에요.";
         }
     }
 

@@ -171,7 +171,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
             <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청 · 옆 질문" up>
               {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 돼요 (하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB, ${chat.maxAttachments}개까지)`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
               {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
-              <button type="button" title="이 대화를 아는 채로 잠깐 물어요. 본 대화에는 남지 않아요 (/btw 물음)" onClick={() => void onSideAsk("")}>옆 질문</button>
+              {!chat?.codex && <button type="button" title="이 대화를 아는 채로 잠깐 물어요. 본 대화에는 남지 않아요 (/btw 물음)" onClick={() => void onSideAsk("")}>옆 질문</button>}
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />

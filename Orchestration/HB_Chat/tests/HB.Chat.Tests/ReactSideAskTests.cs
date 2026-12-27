@@ -24,6 +24,13 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
     private static Task EnterAsync(ChatPage page, string selector) =>
         page.EvalAsync($"document.querySelector('{selector}').dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true, cancelable: true }}))");
 
+    /// <summary>+ 메뉴를 연다 — 단추는 방 정보가 온 뒤에 생긴다.</summary>
+    private static async Task OpenPlusAsync(ChatPage page)
+    {
+        await page.WaitForAsync("document.querySelector('.island .menu > button')", "+ 단추");
+        await ClickAsync(page, ".island .menu > button");
+    }
+
     private static async Task SayAsync(ChatPage page, string text)
     {
         await TypeAsync(page, Input, text);
@@ -36,7 +43,7 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
         var room = app.Room("옆 질문", ChatApp.User("안녕", 1), ChatApp.Conductor("반가워요", 2));
         await using var page = await OpenAsync(room);
         Assert.False(await page.EvalAsync<bool>($"!!document.querySelector('{Box}')"));
-        await ClickAsync(page, ".island .menu > button");
+        await OpenPlusAsync(page);
         await ClickAsync(page, ".menu-items.up button", "옆 질문");
         await page.WaitForAsync($"document.activeElement === document.querySelector('{Ask}')", "칸이 열리고 초점");
         Assert.True(await page.EvalAsync<bool>($"document.querySelector('{Box}').nextElementSibling.matches('.composer')")); // 입력칸 바로 위
@@ -48,7 +55,7 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
         await ShotAsync(page, "sideask-wide.png");
 
         // 이어 묻기
-        await page.WaitForAsync($"document.querySelector('{Ask}')?.placeholder === '이어서 묻기'", "이어 물을 수 있음", ChatPage.TurnWait);
+        await page.WaitForAsync($"document.querySelector('{Ask}')?.placeholder === '이어서 묻기' && document.querySelector('{Box} .cut').textContent.startsWith('처음 물은 때까지')", "이어 물을 수 있음", ChatPage.TurnWait);
         await TypeAsync(page, Ask, "say 둘째");
         await ClickAsync(page, Send);
         await page.WaitForAsync($"{Answers} === '굵은 답|둘째' && document.querySelectorAll('.side-ask-turn .side-ask-acts').length === 2", "이어진 답", ChatPage.TurnWait);
@@ -70,7 +77,6 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
         var first = Now(room)!.Id;
         await ClickAsync(page, Box + " .btn", "새로 묻기");
         await page.WaitForAsync($"!document.querySelector('.side-ask-turn') && document.activeElement === document.querySelector('{Ask}')", "빈 칸");
-        Assert.Null(Now(room));
         await TypeAsync(page, Ask, "say 셋째");
         await ClickAsync(page, Send);
         await page.WaitForAsync($"{Answers} === '셋째'", "새 답", ChatPage.TurnWait);
@@ -78,6 +84,7 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
 
         await ClickAsync(page, Box + " [aria-label='옆 질문 닫기']");
         await page.WaitForAsync($"!document.querySelector('{Box}')", "닫힘");
+        for (var i = 0; i < 100 && Now(room) is not null; i++) await Task.Delay(50); // 칸은 서버의 답을 기다리지 않고 닫힌다
         Assert.Null(Now(room));
         page.AssertNoErrors();
     }
@@ -137,6 +144,59 @@ public sealed class ReactSideAskTests(ChatApp app, ChatBrowser browser) : IClass
         await ClickAsync(other, Send);
         await other.WaitForAsync($"document.querySelector('{Box} .error-line')?.textContent.startsWith('아직 대화가 없어요')", "까닭");
         Assert.Equal("물음", await ValueAsync(other, Ask));
+    }
+
+    /// <summary>물음을 보내는 중에 닫으면 다시 열리지 않고 서버에도 남지 않는다. 보내는 동안 고쳐 쓴 물음은 남는다.</summary>
+    [ReactFact]
+    public async Task SlowSend_CloseStaysClosed_EditedTextStays()
+    {
+        var room = app.Room("느린 방", ChatApp.User("안녕", 1), ChatApp.Conductor("반가워요", 2));
+        await using var page = await OpenAsync(room);
+        await page.EvalAsync("""
+            window.sent = 0; window.closes = 0; const real = fetch;
+            window.fetch = async (url, o) => {
+              const ask = String(url).endsWith('handler=SideAsk');
+              if (ask) { sent++; await new Promise(r => { window.release = r; }); }
+              const res = await real(url, o);
+              if (String(url).endsWith('handler=SideAskClose')) closes++;
+              return res;
+            };
+            window.shown = 0; new MutationObserver(() => { if (document.querySelector('.side-ask')) shown++; }).observe(document.body, { childList: true, subtree: true });
+            """);
+        await SayAsync(page, "/btw");
+        await page.WaitForAsync($"document.activeElement === document.querySelector('{Ask}')", "칸");
+        await TypeAsync(page, Ask, $"wait {Gate("never")}");
+        await ClickAsync(page, Send);
+        await page.WaitForAsync("sent === 1 && window.release", "보내는 중");
+        await ClickAsync(page, Box + " [aria-label='옆 질문 닫기']");
+        await page.WaitForAsync($"!document.querySelector('{Box}')", "닫힘");
+        await page.EvalAsync("shown = 0; release(); window.release = null;");
+        await page.WaitForAsync("closes === 1", "서버에서도 닫음", ChatPage.TurnWait);
+        await page.EvalAsync("new Promise(r => setTimeout(r, 300))");
+        Assert.Equal(0, await page.EvalAsync<int>("shown"));
+        Assert.Null(Now(room));
+
+        await SayAsync(page, "/btw");
+        await page.WaitForAsync($"document.activeElement === document.querySelector('{Ask}')", "다시 열림");
+        await TypeAsync(page, Ask, "say 첫째");
+        await ClickAsync(page, Send);
+        await page.WaitForAsync("sent === 2 && window.release", "보내는 중");
+        await TypeAsync(page, Ask, "다음 물음");
+        await page.EvalAsync("release()");
+        await page.WaitForAsync($"{Answers} === '첫째'", "답", ChatPage.TurnWait);
+        Assert.Equal("다음 물음", await ValueAsync(page, Ask));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task CodexRoom_HasNoMenuItems()
+    {
+        const string Items = "[...document.querySelectorAll('.menu-items button')].map(b => b.textContent).join('|')";
+        var room = app.Store.Create("ws", PermissionLevel.Read, "", "코덱스", shape: r => r with { Engine = RoomEngines.Codex });
+        await using var page = await OpenAsync(room);
+        await OpenPlusAsync(page);
+        await page.WaitForAsync($"{Items}.includes('파일 첨부')", "메뉴");
+        Assert.DoesNotContain("옆 질문", await page.EvalAsync<string>(Items));
     }
 
     [ReactTheory]

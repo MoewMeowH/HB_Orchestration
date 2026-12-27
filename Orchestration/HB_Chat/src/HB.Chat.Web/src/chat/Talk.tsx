@@ -221,7 +221,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     } };
     const whole = quoteOf(msg), part = copy[0] && picked!.toString().trim();
     const quote = whole && (part ? { ...whole, text: part } : whole);
-    menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), quote && { name: "옆에서 묻기", run: () => onSideAsk(quote) }, "-", press("되돌리기", ".undo")]);
+    menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), quote && !chat?.codex && { name: "옆에서 묻기", run: () => onSideAsk(quote) }, "-", press("되돌리기", ".undo")]);
   };
 
   const undone = (done: UndoOutcome) => {

@@ -34,7 +34,11 @@ function useSideAsk(subscribe: Subscribe): SideAskView | null {
 
 /** 옆 질문 칸: 본 대화를 아는 채로 잠깐 묻고, 닫으면 지워진다. */
 export function SideAsk({ ref, room, subscribe, maxChars, onQuote }: { ref: Ref<SideAskHandle>; room: string; subscribe: Subscribe; maxChars?: number; onQuote: (q: Quote) => void }) {
-  const view = useSideAsk(subscribe);
+  const now = useSideAsk(subscribe);
+  const [closed, setClosed] = useState<string | null>(null); // 닫은 옆 질문 — 알림이 늦게 와도 다시 보이지 않는다
+  const [hiding, setHiding] = useState(false); // 보내는 중에 닫았다 — id를 받아 닫을 때까지 숨긴다
+  const asking = useRef<{ dropped: boolean } | null>(null);
+  const view = hiding || now?.id === closed ? null : now;
   const [fresh, setFresh] = useState(false); // 새 물음을 기다린다 (아직 묻지 않았다)
   const [text, setText] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -43,14 +47,29 @@ export function SideAsk({ ref, room, subscribe, maxChars, onQuote }: { ref: Ref<
   const [focus, setFocus] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (focus) box.current?.focus(); }, [focus]);
+  const id = view?.id;
+  useEffect(() => { if (id) setFresh(false); }, [id]); // 물음의 답보다 알림이 늦을 수 있어, 온 뒤에 내린다
 
+  const remove = async (gone: string) => {
+    setClosed(gone);
+    try { await post(room, "SideAskClose", { ask: gone }); } catch (e) { setClosed(null); throw e; }
+  };
   const ask = async (question: string) => {
-    await post(room, "SideAsk", { text: question, ...(view && (view.busy || view.open) ? { ask: view.id } : {}) });
-    setFresh(false);
-    setError(null);
+    const to = view && (view.busy || view.open) ? view.id : null;
+    const mine = (asking.current = { dropped: false });
+    try {
+      const res = (await (await post(room, "SideAsk", { text: question, ...(to ? { ask: to } : {}) })).json()) as { ask?: string | null };
+      if (mine.dropped) { if (res.ask) await remove(res.ask); return; }
+      if (to) setFresh(false);
+      setError(null);
+    } finally {
+      if (asking.current === mine) asking.current = null;
+      if (mine.dropped) setHiding(false);
+    }
   };
   const open = (q?: Quote) => {
     setFresh(true);
+    setError(null);
     if (q) setQuote(q);
     setFocus((n) => n + 1);
   };
@@ -65,12 +84,18 @@ export function SideAsk({ ref, room, subscribe, maxChars, onQuote }: { ref: Ref<
     if (!text.trim() || sending || view?.busy) { box.current?.focus(); return; }
     void run(async () => {
       await ask(quote ? `${quoteBlock(quote)}\n\n${text.trim()}` : text.trim());
-      setText("");
-      setQuote(null);
+      // 보내는 동안 고쳐 쓴 것은 남긴다
+      setText((t) => (t === text ? "" : t));
+      setQuote((q) => (q === quote ? null : q));
     });
   };
-  const drop = () => run(async () => { if (view) await post(room, "SideAskClose", { ask: view.id }); });
-  const close = () => { setFresh(false); setText(""); setQuote(null); void drop(); };
+  const drop = async () => { // 기다리게 하지 않는다 — id로 닫으니 그사이 새로 물어도 그것은 닫히지 않는다
+    try { if (view) await remove(view.id); } catch (e) { setError(errorText(e)); }
+  };
+  const close = () => {
+    if (asking.current) { asking.current.dropped = true; setHiding(true); }
+    setFresh(false); setText(""); setQuote(null); void drop();
+  };
   const again = () => { open(); void drop(); };
 
   const touch = useMedia("(pointer: coarse)"); // 본 입력칸과 같게 — 폰에서 Enter는 줄바꿈
@@ -84,7 +109,7 @@ export function SideAsk({ ref, room, subscribe, maxChars, onQuote }: { ref: Ref<
   return (
     <section className="side-ask" aria-label="옆 질문">
       <div className="side-ask-head">
-        <b>옆 질문</b><span className="muted cut">본 대화에는 남지 않고, 닫으면 지워져요</span>
+        <b>옆 질문</b><span className="muted cut">{more ? "처음 물은 때까지의 대화만 알아요. 닫으면 지워져요" : "본 대화에는 남지 않고, 닫으면 지워져요"}</span>
         <span className="push side-ask-acts">
           {view && !view.busy && <button type="button" className="btn" disabled={sending} title="지금 옆 질문을 지우고, 지금까지의 본 대화로 새로 물어요" onClick={again}>새로 묻기</button>}
           <button type="button" className="btn" title="닫기" aria-label="옆 질문 닫기" onClick={close}><Icon name="x" size={14} /></button>

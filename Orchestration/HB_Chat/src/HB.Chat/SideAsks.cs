@@ -49,6 +49,7 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, SideAsk> _asks = new(StringComparer.Ordinal);
+    private readonly HashSet<SideAsk> _starting = []; // claude를 띄우는 중 — 그사이 닫힌 것도 있다
     private bool _disposed;
 
     private sealed class Turn(string question)
@@ -72,6 +73,8 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
         public string? EndWhy;
         public string? Doing;
         public DateTimeOffset LastAt = DateTimeOffset.Now;
+        /// <summary>지금 답의 상한. 답이 끝나면 치운다.</summary>
+        public Timer? Limit;
     }
 
     /// <summary>새로 묻는다 — 이 방의 앞 옆 질문은 지운다. 앱 전체가 꽉 찼으면 가장 오래 쉰 다른 방의 claude를 끝낸다.</summary>
@@ -98,6 +101,7 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
             oldSession = old?.Session;
             ask = new(roomId, sessionId) { Busy = true, Turns = { new Turn(question) } };
             _asks[roomId] = ask;
+            _starting.Add(ask);
         }
         oldSession?.Stop();
         restedSession?.Stop();
@@ -108,7 +112,8 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
     }
 
     /// <summary>앞 옆 질문에 이어 묻는다.</summary>
-    public string? More(string roomId, string? id, string question)
+    /// <param name="prompt">안내를 붙인 말 (<see cref="FollowUp"/>).</param>
+    public string? More(string roomId, string? id, string question, string prompt)
     {
         SideAsk ask;
         ClaudeSession session;
@@ -125,7 +130,7 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
         Show(roomId);
         _ = Task.Run(async () =>
         {
-            if (await session.SendAsync(question) == SendStatus.Sent) LimitTurn(ask, turn, session);
+            if (await session.SendAsync(prompt) == SendStatus.Sent) LimitTurn(ask, turn, session);
             else Finish(ask, turn, EndedError); // 그사이 쉬는 시간이 다 됐다
         });
         return null;
@@ -162,8 +167,8 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
         Show(roomId);
     }
 
-    /// <summary>답하는 옆 질문 수.</summary>
-    public int Answering { get { lock (_gate) return _asks.Values.Count(a => a.Busy); } }
+    /// <summary>답하는 옆 질문 수 — 띄우는 중에 닫힌 것도 claude가 뜰 수 있어 센다.</summary>
+    public int Answering { get { lock (_gate) return _asks.Values.Count(a => a.Busy) + _starting.Count(a => !Current(a)); } }
 
     /// <summary>쉬는 claude를 모두 끝낸다 — CLI를 바꾸기 전에. 글은 남는다.</summary>
     public void EndIdle()
@@ -214,6 +219,10 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
         (roomBusy ? "본 대화는 지금도 따로 답하는 중이다. 결과가 없거나 끊긴 것으로 적힌 도구 호출은 끊긴 것이 아니라 본 대화에서 아직 도는 중이다.\n" : "") +
         "</system-reminder>\n\n" + question;
 
+    /// <summary>이어 묻는 말. 안내가 앞에 있어야 '/'로 시작하는 물음이 CLI 명령이 되지 않는다 — /model은 모델이 바뀌고 /clear는 이어받은 대화를 잃는다 (2.1.358 실측).</summary>
+    public static string FollowUp(string question) =>
+        "<system-reminder>\n옆 질문에 이어서 묻는 말이다. 본 대화는 그사이 더 나아갔을 수 있고, 그 내용은 여기 전해지지 않는다.\n</system-reminder>\n\n" + question;
+
     private SideAsk? Find(string roomId, string? id) => _asks.GetValueOrDefault(roomId) is { } ask && ask.Id == id ? ask : null;
 
     private bool Current(SideAsk ask) => _asks.GetValueOrDefault(ask.RoomId) == ask;
@@ -225,17 +234,20 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
     {
         var turn = ask.Turns[0];
         var timings = ClaudeSession.DefaultTimings with { IdleGrace = IdleFor };
-        var (session, error) = await ClaudeSession.StartAsync(ClaudeSession.WithReplay(spec), prompt, ev => On(ask, ev), (p, ct) => DecideAsync(ask, p, ct), timings);
+        bool unwanted;
+        lock (_gate) unwanted = ask.Stopped || !Current(ask);
+        var (session, error) = unwanted ? (null, StoppedNote)
+            : await ClaudeSession.StartAsync(ClaudeSession.WithReplay(spec), prompt, ev => On(ask, ev), (p, ct) => DecideAsync(ask, p, ct), timings);
+        lock (_gate)
+        {
+            _starting.Remove(ask);
+            ask.Session = session;
+            unwanted = ask.Stopped || !Current(ask);
+        }
         if (session is null)
         {
             Finish(ask, turn, error);
             return;
-        }
-        bool unwanted;
-        lock (_gate)
-        {
-            ask.Session = session;
-            unwanted = ask.Stopped || !Current(ask);
         }
         if (unwanted) session.Stop();
         else LimitTurn(ask, turn, session);
@@ -253,16 +265,21 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
     }
 
     /// <summary>답 하나가 <see cref="AnswerLimit"/>를 넘으면 claude를 끝낸다.</summary>
-    private void LimitTurn(SideAsk ask, Turn turn, ClaudeSession session) => _ = Task.Run(async () =>
+    private void LimitTurn(SideAsk ask, Turn turn, ClaudeSession session)
     {
-        await Task.WhenAny(session.Completion, Task.Delay(AnswerLimit));
         lock (_gate)
+            if (ask.Busy && ask.Turns[^1] == turn) ask.Limit = new Timer(_ => Over(), null, AnswerLimit, Timeout.InfiniteTimeSpan);
+
+        void Over()
         {
-            if (!ask.Busy || ask.Turns[^1] != turn || session.Completion.IsCompleted) return;
-            ask.EndWhy = $"답이 {AnswerLimit.TotalMinutes:0}분을 넘어 끝냈어요.";
+            lock (_gate)
+            {
+                if (!ask.Busy || ask.Turns[^1] != turn || session.Completion.IsCompleted) return;
+                ask.EndWhy = $"답이 {AnswerLimit.TotalMinutes:0}분을 넘어 끝냈어요.";
+            }
+            session.Stop();
         }
-        session.Stop();
-    });
+    }
 
     /// <summary>답 하나를 끝낸다 — 사용자가 멈춘 답이면 까닭 대신 "멈춤".</summary>
     private void Finish(SideAsk ask, Turn turn, string? why)
@@ -273,6 +290,7 @@ internal sealed class SideAsks(ISideAskRooms rooms) : IDisposable
             turn.Note = why is null ? null : ask.Stopped ? StoppedNote : ask.EndWhy ?? why;
             ask.Busy = false;
             ask.Doing = null;
+            ask.Limit?.Dispose();
             ask.LastAt = DateTimeOffset.Now;
         }
         Show(ask);
