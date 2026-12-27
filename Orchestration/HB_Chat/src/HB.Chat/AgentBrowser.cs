@@ -269,7 +269,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
     {
         var view = (await s.Cdp.CallAsync("Page.getLayoutMetrics", ct: ct))["cssVisualViewport"]!;
         var (width, height, scrollX, scrollY) = (s.Width, s.Height, (double)view["pageX"]!, (double)view["pageY"]!);
-        // 사용자가 보고 누른 그림이 지금 화면과 다르면 엉뚱한 것이 잡힌다
+        // 사용자가 보고 누른 그림이 지금 화면과 다르면 엉뚱한 것이 잡힌다 (크기와 굴린 자리는 같고 페이지 안의 내용만 막 바뀐 것은 모른다)
         if (s.Shown is not { } shown || shown.Width != width || shown.Height != height || Math.Abs(shown.ScrollX - scrollX) > 1 || Math.Abs(shown.ScrollY - scrollY) > 1)
         {
             FreshenOnce(s);
@@ -281,16 +281,17 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
             ["x"] = (int)(Math.Min(x * width, width - 1) + scrollX), ["y"] = (int)(Math.Min(y * height, height - 1) + scrollY),
         }, ct);
         var frameId = (string)at["frameId"]!;
+        var group = Guid.NewGuid().ToString("N"); // 이 짚기에서 받은 객체 묶음 — 끝나면 한꺼번에 놓는다
         var world = await s.Cdp.CallAsync("Page.createIsolatedWorld", new JsonObject { ["frameId"] = frameId, ["worldName"] = "hbchat-pick" }, ct);
-        var node = await s.Cdp.CallAsync("DOM.resolveNode", new JsonObject { ["backendNodeId"] = (int)at["backendNodeId"]!, ["executionContextId"] = (int)world["executionContextId"]! }, ct);
-        if ((string?)node["object"]!["className"] == "CSSPseudoElement") // ::before · ::after로 그린 그림 — 그것이 달린 요소로
-            node = new JsonObject { ["object"] = (await s.Cdp.CallAsync("Runtime.callFunctionOn", new JsonObject
-            {
-                ["objectId"] = (string)node["object"]!["objectId"]!, ["functionDeclaration"] = "function () { return this.element; }",
-            }, ct))["result"]!.DeepClone() };
-        var objectId = (string)node["object"]!["objectId"]!;
+        var node = await s.Cdp.CallAsync("DOM.resolveNode", new JsonObject { ["backendNodeId"] = (int)at["backendNodeId"]!, ["executionContextId"] = (int)world["executionContextId"]!, ["objectGroup"] = group }, ct);
         try
         {
+            var objectId = (string)node["object"]!["objectId"]!;
+            if ((string?)node["object"]!["className"] == "CSSPseudoElement") // ::before · ::after로 그린 그림 — 그것이 달린 요소로
+                objectId = (string)(await s.Cdp.CallAsync("Runtime.callFunctionOn", new JsonObject
+                {
+                    ["objectId"] = objectId, ["functionDeclaration"] = "function () { return this.element; }", ["objectGroup"] = group,
+                }, ct))["result"]!["objectId"]!;
             var result = await s.Cdp.CallAsync("Runtime.callFunctionOn", new JsonObject
             {
                 ["objectId"] = objectId, ["functionDeclaration"] = PickedElement.ReadScript, ["arguments"] = new JsonArray(new JsonObject { ["value"] = press }), ["returnByValue"] = true,
@@ -309,7 +310,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                 (left + e.Rect[0]) / width, (top + e.Rect[1]) / height, e.Rect[2] / width, e.Rect[3] / height,
                 press ? PickedElement.Text(e, left + e.Rect[0], top + e.Rect[1], width, height, s.Url, inFrame ? read.Url : null) : null))]);
         }
-        finally { _ = Safe(s.Cdp.CallAsync("Runtime.releaseObject", new JsonObject { ["objectId"] = objectId })); }
+        finally { _ = Safe(s.Cdp.CallAsync("Runtime.releaseObjectGroup", new JsonObject { ["objectGroup"] = group })); }
     }
 
     private static BrowserPickJson NoPick(string why) => new(why, []);
@@ -508,6 +509,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                     break;
                 case "Page.frameNavigated" when p is not null && p["frame"] is JsonObject main && main["parentId"] is null:
                     s.Url = main["url"]?.GetValue<string>();
+                    s.Shown = null; // 새 페이지를 그리기 전까지 곁칸에는 앞 페이지가 보인다
                     _ = UpdateTitle(s);
                     break;
                 case "Page.navigatedWithinDocument" when p is not null:
@@ -667,7 +669,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         public volatile string? Title;
         public volatile string? Blocked;
         public volatile byte[]? LastFrame;
-        /// <summary><see cref="LastFrame"/>을 그린 때의 화면 크기와 굴린 자리.</summary>
+        /// <summary><see cref="LastFrame"/>을 그린 때의 화면 크기와 굴린 자리. 다른 페이지로 옮긴 뒤 새 그림이 오기 전이면 null.</summary>
         public volatile ShownView? Shown;
         public volatile Task? Fresh;
         public string? Dialog;

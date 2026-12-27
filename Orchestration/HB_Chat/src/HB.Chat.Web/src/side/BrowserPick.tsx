@@ -12,7 +12,7 @@ const percent = (v: number) => `${v * 100}%`;
  * 곁칸 브라우저 화면에서 요소 고르기: 켜고 가리키면 테두리가 뜨고, 누르면 그 요소를 설명하는 글이 입력칸에 인용으로 붙고 꺼진다.
  * 페이지는 눌리지 않는다. children은 화면 그림, src는 그 그림 (바뀌면 가리키던 자리를 다시 묻는다).
  */
-export function BrowserPick({ room, src, children }: { room: string; src: string | null; children: ReactNode }) {
+export function BrowserPick({ room, shown, src, children }: { room: string; shown: boolean; src: string | null; children: ReactNode }) {
   const [on, setOn] = useState(false);
   const [mark, setMark] = useState<PickedJson | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -104,13 +104,18 @@ export function BrowserPick({ room, src, children }: { room: string; src: string
     else if (pointer.current) void hover();
   });
   useEffect(() => onFrame(), [src]);
+  const onHide = useEffectEvent(() => { stop(); setMark(null); });
+  useEffect(() => { if (!shown) onHide(); }, [shown]); // 다른 탭으로 가도 이 칸은 남아 있다
 
   const quote = got && quoteOf(got.picks[got.at]!);
   const attached = !!quote && quotes.some((q) => sameQuote(q, quote));
   const widen = () => {
     const next = { picks: got!.picks, at: got!.at + 1 };
     const wide = quoteOf(next.picks[next.at]!);
-    changeDraft(room, (d) => ({ quotes: d.quotes.map((q) => (sameQuote(q, quote!) ? wide : q)) }));
+    changeDraft(room, (d) => {
+      const had = d.quotes.some((q) => sameQuote(q, wide)); // 앞서 붙인 것과 같아지면 하나만
+      return { quotes: d.quotes.flatMap((q) => (!sameQuote(q, quote!) ? [q] : had ? [] : [wide])) };
+    });
     setGot(next);
     setMark(next.picks[next.at]!);
   };

@@ -177,6 +177,41 @@ public sealed class ReactBrowserPickTests(ChatApp app, ChatBrowser browser) : IC
         await page.WaitForAsync($"!document.querySelector('{Toggle}')", "닫히면 사라짐");
     }
 
+    /// <summary>쓰던 글은 그대로 둔다. 이미 붙인 바깥 요소로 넓히면 하나로 남는다. 다른 탭으로 가면 고르기가 꺼져 Esc가 곁칸을 닫는다.</summary>
+    [ReactFact]
+    public async Task Pick_KeepsDraft_NoSameQuoteTwice_StopsWhenTabHides()
+    {
+        using var site = new PickSite();
+        var room = app.Store.Create("ws", PermissionLevel.Command, "opus", "짚기 곁");
+        await using var page = await OpenAsync(room, site);
+        try
+        {
+            await ReactScreenTests.TypeAsync(page, ".composer textarea", "쓰던 글\n  ");
+            await PickAsync(page, 940, 258, "button#pay · 130×36");
+            await page.WaitForAsync("document.activeElement.matches('.composer textarea') && document.querySelector('.picked')", "붙음");
+            Assert.Equal("쓰던 글\n  ", await page.EvalAsync<string>("document.querySelector('.composer textarea').value"));
+
+            await Click(page, ".picked .btn", "바깥 요소로 넓히기");
+            await page.WaitForAsync("document.querySelector('.picked pre').textContent.startsWith('`div.actions`')", "넓힘");
+            await PickAsync(page, 940, 258, "button#pay · 130×36");
+            await page.WaitForAsync("document.querySelectorAll('.composer .tag').length === 2 && document.querySelector('.picked pre').textContent.startsWith('`button#pay')", "둘째 인용");
+            await Click(page, ".picked .btn", "바깥 요소로 넓히기");
+            await page.WaitForAsync("document.querySelector('.picked pre').textContent.startsWith('`div.actions`')", "이미 붙인 것으로 넓힘");
+            Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.composer .tag').length"));
+
+            await Click(page, Toggle);
+            await page.WaitForAsync("document.querySelector('.pick-layer.on')", "켜짐");
+            await ReactScreenTests.TabAsync(page, "info");
+            await page.EvalAsync("document.querySelector('[data-tab=info]').focus(); 0"); // 진짜로 누르면 초점이 여기로 온다
+            await page.PressEscapeAsync();
+            await page.WaitForAsync("document.querySelector('.dock-host').hidden", "곁칸이 닫힘");
+            await ReactScreenTests.TabAsync(page, "browser");
+            await page.WaitForAsync($"document.querySelector('{Toggle}')?.ariaPressed === 'false'", "꺼져 있음");
+            page.AssertNoErrors();
+        }
+        finally { Conductor.Close(room.Id, "시험 끝"); }
+    }
+
     /// <summary>인용이 다섯이면 알리고 넣지 않는다. 화면 크기가 바뀌면 옛 그림을 보고 누르게 하지 않는다. 좁은 창에서는 고르면 곁칸이 닫힌다.</summary>
     [ReactFact]
     public async Task Pick_FullQuotes_ResizedPage_NarrowWindow()

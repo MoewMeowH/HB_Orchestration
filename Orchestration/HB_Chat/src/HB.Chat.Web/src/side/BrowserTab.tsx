@@ -38,7 +38,7 @@ export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps &
         {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있어요. 지휘자에게 페이지를 열어 달라고 하면 여기에 실시간으로 보여요." + (phone ? "" : " 그 화면의 단추나 칸을 짚어 말할 수도 있어요.")}
       </p>
       {open && view.blocked && <p className="warn-line">막은 이동: {view.blocked} (허용되지 않은 사이트)</p>}
-      {open && !phone ? <BrowserPick key={room} room={room} src={src}>{frame}</BrowserPick> : frame}
+      {open && !phone ? <BrowserPick key={room} room={room} shown={shown} src={src}>{frame}</BrowserPick> : frame}
     </div>
   );
 }

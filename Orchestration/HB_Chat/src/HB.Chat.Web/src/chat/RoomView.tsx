@@ -165,7 +165,8 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   };
   const insert = (text: string) => {
     if (narrow) setDockOpen(false); // 좁으면 곁칸이 입력칸을 덮는다
-    composer.current?.insert(text);
+    if (text) composer.current?.insert(text);
+    else composer.current?.focus(); // 넣을 글 없이 초점만 — 쓰던 글을 건드리지 않는다
   };
   const feed = useRef<HTMLDivElement>(null);
   const [dropping, setDropping] = useState(false);

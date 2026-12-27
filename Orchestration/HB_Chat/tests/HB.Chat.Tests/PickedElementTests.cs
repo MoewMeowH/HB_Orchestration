@@ -53,12 +53,25 @@ public sealed class PickedElementTests
     [Theory]
     [InlineData("https://user:pw@shop.example:8443/a/b?token=SECRET#frag", "https://shop.example:8443/a/b")]
     [InlineData("http://localhost/%EC%A3%BC%EB%AC%B8/%60%0Ax", "http://localhost/주문/' x")]
+    [InlineData("https://a.example/reset/9f8e7d6c5b4a39281706f5e4/form", "https://a.example/reset/…/form")] // 토큰 같은 조각
+    [InlineData("https://a.example/invite/Ab3_xY-9Kd_Lm2-Qp7_Zt/", "https://a.example/invite/…/")]
+    [InlineData("https://a.example/s/0a1b2c3d-1111-2222-3333-444455556666", "https://a.example/s/…")]
+    [InlineData("http://localhost/posts/how-to-make-2026-coffee-table/internationalization", "http://localhost/posts/how-to-make-2026-coffee-table/internationalization")]
     [InlineData("about:srcdoc", "about:")]
     [InlineData("data:text/html,SECRET", "data:")]
     [InlineData("blob:http://localhost/SECRET", "blob:")]
     [InlineData("", "")]
     [InlineData(null, "")]
     public void Address_NoQueryHashOrAccount(string? url, string want) => Assert.Equal(want, PickedElement.Address(url));
+
+    /// <summary>페이지는 아주 긴 주소를 만들 수 있다.</summary>
+    [Fact]
+    public void Address_HugePath_IsQuick()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.EndsWith("a…", PickedElement.Address("http://localhost/" + new string('a', 1_000_000)));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), clock.Elapsed.ToString());
+    }
 
     /// <summary>페이지가 정하는 칸마다 줄바꿈과 `를 넣어도 줄 수가 그대로고, 페이지 글은 모두 짝이 맞는 ` ` 안에 있다.</summary>
     [Fact]
