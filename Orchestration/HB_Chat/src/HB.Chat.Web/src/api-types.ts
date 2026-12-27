@@ -78,6 +78,13 @@ export interface ApprovalView {
   alwaysFolder?: string | null;
 }
 
+export interface AttachedJson {
+  name: string;
+  path: string;
+  url: string;
+  image: boolean;
+}
+
 export interface AttachmentJson {
   name: string;
   bytes: number;
@@ -789,6 +796,10 @@ export interface QueuedMessage {
   unsure?: boolean | null;
 }
 
+export interface QuickDeletedJson {
+  left: string[];
+}
+
 export interface RemoteDeviceJson {
   id: string;
   name: string;
@@ -943,6 +954,7 @@ export interface RoomRow {
   pinned: boolean;
   codex: boolean;
   waitUntil?: string | null;
+  quick: boolean;
 }
 
 export interface RoomStatus {
@@ -987,6 +999,7 @@ export interface SearchHitJson {
   who?: string | null;
   at?: string | null;
   snippet: string;
+  quick: boolean;
 }
 
 export interface SearchJson {

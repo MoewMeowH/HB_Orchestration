@@ -35,6 +35,9 @@ public sealed record RoomSummary(
     /// <summary>목록 맨 위 "고정"에 둔 방.</summary>
     public bool Pinned { get; init; }
 
+    /// <summary>빠른 질문 — 방 목록에 보이지 않는다.</summary>
+    public bool Quick { get; init; }
+
     /// <summary>Codex 방 (복제할 수 없다).</summary>
     public bool Codex { get; init; }
 
@@ -54,6 +57,9 @@ public sealed record SearchHit(string RoomId, string Title, int? Line, ChatSpeak
 {
     /// <summary>말한 사람 이름 (서브에이전트 종류 · 앱이 전한 다른 방의 글). 없으면 Speaker로 나 · 지휘자 이름.</summary>
     public string? Name { get; init; }
+
+    /// <summary>빠른 질문에서 찾은 것.</summary>
+    public bool Quick { get; init; }
 }
 
 /// <summary>
@@ -81,6 +87,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             StickerPack = room.StickerPack,
             Lead = room.Lead,
             Pinned = room.Pinned,
+            Quick = room.Quick,
             Codex = room.IsCodexConductor,
             WaitUntil = hub.WaitUntil(room.Id),
         };
@@ -89,9 +96,9 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     /// <summary>검색 결과 상한 · 검색어 길이 상한.</summary>
     public const int SearchMax = 50, QueryMax = 100;
 
-    /// <summary>휴지통 밖 모든 방에서 찾기 (제목 + 말 본문, 대소문자 무시). 최근 것부터 <see cref="SearchMax"/>개.</summary>
-    public IReadOnlyList<SearchHit> Search(string query) =>
-        Search(store.All().Where(r => r.DeletedAt is null).Select(r => (r, transcripts.Read(r.SessionId))), query);
+    /// <summary>휴지통 밖 모든 방에서 찾기 (제목 + 말 본문, 대소문자 무시). 최근 것부터 <see cref="SearchMax"/>개. quick이 false면 빠른 질문은 뺀다.</summary>
+    public IReadOnlyList<SearchHit> Search(string query, bool quick = true) =>
+        Search(store.All().Where(r => r.DeletedAt is null && (quick || !r.Quick)).Select(r => (r, transcripts.Read(r.SessionId))), query);
 
     public static IReadOnlyList<SearchHit> Search(IEnumerable<(Room Room, ChatTranscript? Transcript)> rooms, string query)
     {
@@ -103,7 +110,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             var title = TitleOf(room, transcript);
             // 붙인 이름 · 세션 이름만 제목으로 찾는다 — 이름이 없으면 제목이 첫 말이라 같은 말이 두 번 나온다
             if ((room.Title ?? transcript?.Title) is { } named && named.Contains(q, StringComparison.OrdinalIgnoreCase))
-                hits.Add(new SearchHit(room.Id, title, null, null, room.LastRunAt ?? room.CreatedAt, named));
+                hits.Add(new SearchHit(room.Id, title, null, null, room.LastRunAt ?? room.CreatedAt, named) { Quick = room.Quick });
             if (transcript?.FormatError is not null) continue;
             foreach (var e in transcript?.Entries ?? [])
             {
@@ -114,6 +121,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
                     {
                         // 서브에이전트는 종류 (없으면 화면이 "서브에이전트"), 앱이 전한 다른 방의 글은 그 이름
                         Name = e.Speaker switch { ChatSpeaker.Subagent => e.Agent, ChatSpeaker.User => RoomRelay.Speaker(e.Text), _ => null },
+                        Quick = room.Quick,
                     });
             }
             // 질문 카드 답 (4차 D1 보류 K1): 고른 답 · 질문 글도 찾는다. 답 말풍선은 줄 번호가 없어 그 다음 말(말풍선이 놓인 자리)로 데려간다
@@ -124,7 +132,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
                 var at = text.IndexOf(q, StringComparison.OrdinalIgnoreCase);
                 if (at < 0) continue;
                 var next = transcript!.Entries.FirstOrDefault(e => e.Line > a.Line);
-                hits.Add(new SearchHit(room.Id, title, next?.Line, ChatSpeaker.User, a.Timestamp, Snippet(text, at, q.Length)));
+                hits.Add(new SearchHit(room.Id, title, next?.Line, ChatSpeaker.User, a.Timestamp, Snippet(text, at, q.Length)) { Quick = room.Quick });
             }
         }
         return [.. hits.OrderByDescending(h => h.At ?? DateTimeOffset.MinValue).Take(SearchMax)];

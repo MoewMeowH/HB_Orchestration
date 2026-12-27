@@ -81,7 +81,7 @@ public sealed class MainForm : Form
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _trayMenu = new();
     private RoomWatcher? _watcher;
-    private Dictionary<string, RoomState>? _rooms;
+    private Dictionary<string, RoomState>? _rooms, _all; // _rooms는 빠른 질문을 뺀 것 (트레이 · 펫), _all은 모두 (알림)
     private readonly FailureMarks _unseenFailures = new();
     private string? _balloonRoom;
     private bool _exiting, _confirming;
@@ -96,6 +96,13 @@ public sealed class MainForm : Form
     private IReadOnlyList<HotkeyState> _hotkeyStates = [], _hotkeysTold = [];
     private readonly System.Windows.Forms.Timer _hotkeyPause = new();
 
+    // 빠른 질문 (방 없이 바로 묻기)
+    private readonly QuickAsk _quickAsk;
+    private readonly FolderMenu _folderMenu = new();
+    private bool _asking;
+    /// <summary>마지막에 본 방 — 그 방의 작업 폴더가 폴더 메뉴 맨 위에 온다.</summary>
+    private string? _lastViewed;
+
     // 바탕화면 펫
     private PetController? _pet;
     private readonly ToolStripMenuItem _petItem = new("펫 보이기");
@@ -106,12 +113,18 @@ public sealed class MainForm : Form
     {
         _settings = settings;
         // 다른 앱을 쓰는 중에도 듣는 단축키 — 여기 한 줄, 화면의 hotkeys 표(shortcuts.ts)에 한 줄
-        _hotkeys = Hotkeys.For(this, [new("mini", "미니 창", settings.Hotkey, () => ToggleMini())]);
+        _hotkeys = Hotkeys.For(this,
+        [
+            new("mini", "미니 창", settings.Hotkey, () => ToggleMini()),
+            new("quick", "빠른 질문", "Ctrl+Alt+Q", () => AskQuick(shot: false)),
+            new("shot", "캡처해서 묻기", "Ctrl+Alt+S", () => AskQuick(shot: true)),
+        ]);
         _hotkeyPause.Tick += (_, _) => { _hotkeyWish = _hotkeyWish! with { PausedMs = 0 }; ApplyHotkeys(); };
         _startWarning = startWarning;
         _show = show;
         _exitSignal = exit;
         _chatUrl = new Uri(settings.ChatUrl); // DesktopSettings.Load가 루프백 http만 남긴다
+        _quickAsk = new QuickAsk(_chatUrl);
         _dashboardUrl = new Uri(settings.DashboardUrl);
         _policy = new NavigationPolicy(_chatUrl, _dashboardUrl);
         _placementPath = Path.Combine(settings.DataFolder, "desktop-window.json");
@@ -166,6 +179,12 @@ public sealed class MainForm : Form
         // 트레이 (2-3 b): 닫기(X)는 여기로 숨김, 메뉴 열기 · 끝내기, 두 번 누르면 열기, 풍선을 누르면 그 방
         _trayMenu.Items.Add("열기", null, (_, _) => BringUp());
         _trayMenu.Items.Add("미니 창", null, (_, _) => ToggleMini());
+        _trayMenu.Items.Add("빠른 질문", null, (_, _) => AskQuick(shot: false));
+        _trayMenu.Items.Add("캡처해서 묻기", null, async (_, _) =>
+        {
+            await Task.Delay(200); // 이 메뉴가 화면에서 사라진 뒤에 찍는다
+            AskQuick(shot: true);
+        });
         _trayMenu.Items.Add(_petItem);
         _petItem.Click += (_, _) => _pet?.SetVisible(!_pet.Visible);
         _trayMenu.Items.Add(new ToolStripSeparator());
@@ -181,7 +200,7 @@ public sealed class MainForm : Form
         _trayMenu.Items.Add("끝내기", null, (_, _) => Exit());
         _tray = new NotifyIcon { Icon = _trayIcons[TrayLevel.Idle], Text = "HB Chat", ContextMenuStrip = _trayMenu, Visible = true };
         _tray.DoubleClick += (_, _) => BringUp();
-        _tray.BalloonTipClicked += (_, _) => OpenRoom(_balloonRoom);
+        _tray.BalloonTipClicked += (_, _) => OpenNotice(_balloonRoom);
         // 작업 표시줄 · Alt-Tab으로 앞에 오면 보고 있는 방의 안 본 실패를 지운다
         Activated += (_, _) => UpdateTray();
         Deactivate += (_, _) => ViewingChanged();
@@ -539,16 +558,20 @@ public sealed class MainForm : Form
         // 테마 저장(설정 화면 · 브라우저)도 앱 전체 신호를 보낸다 — 방이 없어도 (RoomHub.ProfilesChanged, 993ef3b338 C4)
         RefreshAppearance();
         var viewing = ViewingRoom();
-        var notices = Notices.Diff(_rooms, rooms, viewing);
-        _pet?.Update(_rooms, rooms, notices, viewing);
-        _rooms = rooms.ToDictionary(r => r.Id);
+        var notices = Notices.Diff(_all, rooms, viewing);
+        _all = rooms.ToDictionary(r => r.Id);
         _roomList = rooms;
         _mini?.UpdateRooms(rooms);
-        _unseenFailures.Update(notices, rooms, viewing);
+        IReadOnlyList<RoomState> listed = [.. rooms.Where(r => !r.Quick)];
+        IReadOnlyList<Notice> ofListed = [.. notices.Where(n => !n.Quick)];
+        _pet?.Update(_rooms, listed, ofListed, viewing);
+        _rooms = listed.ToDictionary(r => r.Id);
+        _unseenFailures.Update(ofListed, listed, viewing);
         UpdateTray();
         if (notices.Count == 0) return;
         Trace("알림 " + string.Join(", ", notices.Select(n => $"{n.Kind} {n.RoomId}"))); // 방 ID만 (제목은 남기지 않음)
-        if (_pet?.Showing == true) return; // 펫이 있으면 말풍선으로만 — 화면 구석에 둔 펫과 Windows 알림이 겹치지 않게
+        notices = Notices.ForWindows(notices, _pet?.Showing == true);
+        if (notices.Count == 0) return;
         if (ShowToasts(Toasts.For(notices, _notifyBody))) return;
         // 토스트를 못 띄우면(지원 안 되는 Windows · 등록 실패) 트레이 풍선으로
         var (title, text) = Notices.Balloon(notices, _notifyBody);
@@ -626,7 +649,7 @@ public sealed class MainForm : Form
             _pendingToastRoom = room;
             return;
         }
-        OnShowSignal(() => OpenRoom(room));
+        OnShowSignal(() => OpenNotice(room));
     }
 
     /// <summary>지휘자 프로필 그림을 토스트 로고로 내려 둔다 (주소가 바뀌었을 때만). 앱이 만든 이름 모양만, 실패하면 앱 아이콘.</summary>
@@ -682,7 +705,7 @@ public sealed class MainForm : Form
         _ = _chatServer?.DisconnectedAsync();
         _hotkeysTold = []; // 서버는 메모리에만 둔다 — 다시 이어지면 다시 알린다
         if (_rooms is null) return;
-        _rooms = null;
+        _rooms = _all = null;
         _pet?.Disconnected();
         _trayLevel = TrayLevel.Idle;
         _tray.Icon = _trayIcons[TrayLevel.Idle];
@@ -696,6 +719,7 @@ public sealed class MainForm : Form
         if (_closing || _rooms is null) return;
         var rooms = _rooms.Values.ToList();
         var viewing = ViewingRoom();
+        _lastViewed = viewing ?? _lastViewed;
         _pet?.SetViewing(viewing);
         _unseenFailures.Update([], rooms, viewing);
         // 그 방을 보면 그 방 토스트를 알림 센터에서 지운다
@@ -752,21 +776,76 @@ public sealed class MainForm : Form
         }
         // 만드는 중에 또 부르면(트레이 · 단축키가 겹침) 무시 — 둘 다 Toggle하면 보였다 바로 숨는다
         if (_miniReady is { IsCompleted: false }) return;
+        if (await MiniAsync(_env) is not { } mini) return;
+        if (near is { } pet) mini.ToggleNear(pet, roomId);
+        else mini.Toggle();
+        Trace($"미니 창 {(mini.Visible ? "보임" : "숨김")} {mini.Current}");
+    }
+
+    /// <summary>미니 창 (없으면 만든다). 만들지 못했으면 상태 줄에 까닭을 남기고 null, 앱이 닫히는 중이어도 null.</summary>
+    private async Task<MiniForm?> MiniAsync(CoreWebView2Environment env)
+    {
         try
         {
-            await (_miniReady ??= CreateMiniAsync(_env));
+            await (_miniReady ??= CreateMiniAsync(env));
         }
         catch (Exception ex)
         {
-            // async void라 여기서 다 받는다 — 다음에 다시 만든다
+            // 부르는 쪽이 async void라 여기서 다 받는다 — 다음에 다시 만든다
             _miniReady = null;
             if (!_closing) SetStatus("미니 창을 만들지 못했어요: " + ex.Message);
+            return null;
+        }
+        return _closing ? null : _mini;
+    }
+
+    /// <summary>
+    /// 빠른 질문 (단축키 · 트레이 메뉴): 캡처면 화면부터 찍고, 작업 폴더를 고르면 미니 창에서 연다. 찍은 그림은 그 방에 올려 입력칸에 붙인다.
+    /// 고르는 중에 또 부르면 무시한다. 그만두면 하던 창을 다시 앞에 둔다.
+    /// </summary>
+    private async void AskQuick(bool shot)
+    {
+        if (_closing || _asking) return;
+        if (_env is not { } env || ChatError is not null)
+        {
+            TellQuick("아직 준비 중이에요. 잠시 뒤에 다시 눌러 주세요.");
             return;
         }
-        if (_closing || _mini is null) return;
-        if (near is { } pet) _mini.ToggleNear(pet, roomId);
-        else _mini.Toggle();
-        Trace($"미니 창 {(_mini.Visible ? "보임" : "숨김")} {_mini.Current}");
+        _asking = true;
+        var front = ForegroundWindow.Now;
+        var opened = false;
+        try
+        {
+            var png = shot ? await ScreenShot.TakeAsync() : null;
+            if (shot && png is null) return;
+            var folders = await _quickAsk.FoldersAsync(_lastViewed, _cts.Token);
+            if (folders.Count == 0) throw new InvalidOperationException("작업 폴더가 없어요.");
+            if (await _folderMenu.PickAsync(folders) is not { } folder) return;
+            var room = await _quickAsk.OpenAsync(folder, _cts.Token);
+            var name = png is null ? null : await _quickAsk.AttachAsync(room, png, _cts.Token);
+            if (await MiniAsync(env) is not { } mini) return;
+            mini.OpenQuick(room, name);
+            opened = true;
+            Trace($"빠른 질문 {room}{(png is null ? "" : " + 캡처")}");
+        }
+        catch (Exception ex)
+        {
+            // async void라 여기서 다 받는다
+            if (_closing) return;
+            Trace("빠른 질문을 열지 못함: " + ex.GetType().Name + " " + ex.Message);
+            TellQuick("열지 못했어요: " + ex.Message);
+        }
+        finally
+        {
+            if (!opened) ForegroundWindow.GiveBack(front);
+            _asking = false;
+        }
+    }
+
+    private void TellQuick(string text)
+    {
+        _balloonRoom = null;
+        _tray.ShowBalloonTip(5000, "빠른 질문", text, ToolTipIcon.Warning);
     }
 
     private async Task CreateMiniAsync(CoreWebView2Environment env)
@@ -990,6 +1069,13 @@ public sealed class MainForm : Form
     {
         BringUp();
         if (IsRoomId(roomId)) ShowTab(AppTab.Chat, new Uri(_chatUrl, "/Room/" + roomId).AbsoluteUri);
+    }
+
+    /// <summary>알림을 누르면 그 방 — 빠른 질문은 미니 창에서.</summary>
+    private async void OpenNotice(string? roomId)
+    {
+        if (roomId is null || _all?.GetValueOrDefault(roomId) is not { Quick: true } || _env is null) OpenRoom(roomId);
+        else if (await MiniAsync(_env) is { } mini) mini.OpenQuick(roomId, null);
     }
 
     /// <summary>놀이방 창 (방마다 하나): 이미 있으면 앞으로, 없으면 채팅 탭과 같은 환경으로 새로 띄운다.</summary>
@@ -1297,6 +1383,8 @@ public sealed class MainForm : Form
             _chatView.Dispose();
             _dashView.Dispose();
             _hotkeyPause.Dispose();
+            _folderMenu.Dispose();
+            _quickAsk.Dispose();
             _http.Dispose();
             _job?.Dispose(); // 앱이 띄운 서버 · claude 트리를 끝낸다
             _cts.Dispose();

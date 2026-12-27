@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace HB.Chat.Pages;
 
 /// <summary>검색 결과 하나 (JSON). Line · Who가 없으면 방 이름에서 찾은 것.</summary>
-public sealed record SearchHitJson(string RoomId, string Title, int? Line, string? Who, DateTimeOffset? At, string Snippet);
+public sealed record SearchHitJson(string RoomId, string Title, int? Line, string? Who, DateTimeOffset? At, string Snippet, bool Quick);
 
 public sealed record SearchJson(IReadOnlyList<SearchHitJson> Hits, int Max, int MaxQuery);
 
@@ -45,17 +45,17 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
     }
 
-    /// <summary>검색 (JSON). 찾는 규칙은 <see cref="RoomList.Search(string)"/>.</summary>
-    public IActionResult OnGetSearchJson(string? q, [FromServices] ProfileView profiles)
+    /// <summary>검색 (JSON). 찾는 규칙은 <see cref="RoomList.Search(string, bool)"/>. 폰에는 빠른 질문을 보내지 않는다.</summary>
+    public IActionResult OnGetSearchJson(string? q, [FromServices] ProfileView profiles, [FromServices] RemoteGate? remote = null)
     {
         Response.Headers.CacheControl = "no-store";
-        return new JsonResult(new SearchJson([.. list.Search(q ?? "").Select(h => new SearchHitJson(h.RoomId, h.Title, h.Line, h.Line is null ? null : h.Speaker switch
+        return new JsonResult(new SearchJson([.. list.Search(q ?? "", quick: remote?.IsRemote(HttpContext) != true).Select(h => new SearchHitJson(h.RoomId, h.Title, h.Line, h.Line is null ? null : h.Speaker switch
         {
             ChatSpeaker.Subagent => profiles.SubName(h.Name),
             ChatSpeaker.User => h.Name ?? profiles.UserName,
             ChatSpeaker.Conductor => profiles.ConductorName,
             _ => "안내",
-        }, h.At, h.Snippet))], RoomList.SearchMax, RoomList.QueryMax), JsonSerializerOptions.Web);
+        }, h.At, h.Snippet, h.Quick))], RoomList.SearchMax, RoomList.QueryMax), JsonSerializerOptions.Web);
     }
 
     /// <summary>휴지통에서 되살리기 (휴지통 화면의 단추, 양식 POST).</summary>

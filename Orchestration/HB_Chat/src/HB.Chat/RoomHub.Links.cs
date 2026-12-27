@@ -13,6 +13,7 @@ public sealed partial class RoomHub
     public static string? WhyNotLead(Room? lead) =>
         lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있어요."
         : lead.IsCodexConductor ? "Codex 방에는 하위 방을 둘 수 없어요."
+        : lead.Quick ? "빠른 질문에는 하위 방을 둘 수 없어요 — 먼저 방으로 만드세요."
         : lead.IsSub ? "하위 방에는 하위 방을 둘 수 없어요."
         : null;
 
@@ -21,6 +22,7 @@ public sealed partial class RoomHub
         WhyNotLead(lead)
         ?? (room is null || room.DeletedAt is not null ? "넣을 방이 없거나 휴지통에 있어요."
         : room.Id == lead!.Id ? "자기 자신은 하위 방으로 넣을 수 없어요."
+        : room.Quick ? "빠른 질문은 하위 방이 될 수 없어요 — 먼저 방으로 만드세요."
         : room.IsCodexConductor ? "Codex 방은 하위 방이 될 수 없어요."
         : room.Lead == lead.Id ? "이미 이 방에 딸린 하위 방이에요."
         : room.Lead is { } other && store.Get(other) is { DeletedAt: null } ? "다른 총괄 방에 딸린 방이에요 — 먼저 그 방에서 빼야 해요."
@@ -107,7 +109,7 @@ public sealed partial class RoomHub
     {
         name = name.Trim();
         if (name.Length == 0) return null;
-        IReadOnlyList<Room> rooms = add ? [.. store.All().Where(r => r.DeletedAt is null && r.Id != leadId)] : SubRooms(leadId);
+        IReadOnlyList<Room> rooms = add ? [.. store.All().Where(r => r is { DeletedAt: null, Quick: false } && r.Id != leadId)] : SubRooms(leadId);
         LinkTarget Found(Room r, bool exact) => new(r, RoomRelay.OneLine(TitleOf(r)), add ? WhyNotLink(store.Get(leadId), r) : WhyNotUnlink(leadId, r), exact);
         if (rooms.FirstOrDefault(r => r.Id == name) is { } byId) return Found(byId, exact: true);
         var titled = rooms.Select(r => (Room: r, Title: TitleOf(r))).ToList();

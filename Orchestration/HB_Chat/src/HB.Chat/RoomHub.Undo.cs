@@ -279,7 +279,7 @@ public sealed partial class RoomHub
         {
             if (!done)
             {
-                DeleteCopy(session);
+                DeleteSession(session);
                 if (step is not null && _undo.Cancel(roomId, step, Backups(room)) is var (failed, left) && failed.Count + left.Count > 0)
                     Notice(live, "되돌리지 못해 파일을 제자리로 놓았어요." + RoomUndo.FailedText(failed) + RoomUndo.LeftText(left, "되돌리기 전 내용"));
             }
@@ -376,7 +376,7 @@ public sealed partial class RoomHub
             PastSessions = r.PastSessions?.Where(s => s != last.SessionId).ToList() is { Count: > 0 } past ? past : null,
         });
         var left = saved is null ? [] : _undo.Redo(roomId, saved);
-        DeleteCopy(room.SessionId); // 새 말이 없던 복사본은 앞 기록에 다 있다
+        DeleteSession(room.SessionId); // 새 말이 없던 복사본은 앞 기록에 다 있다
         Reloaded(live, last.SessionId, last.Status);
         var warning = saved is null ? "떠 둔 파일이 없어 대화만 되살렸어요." : left.Count > 0 ? RoomUndo.LeftText(left, "답이 쓴 내용").Trim() : null;
         return Task.FromResult<(UndoOutcome?, string?)>((new(last.Id, null, warning), null));
@@ -400,7 +400,7 @@ public sealed partial class RoomHub
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return; }
         _undo.DropSteps(roomId, undone.Select(u => u.Id));
-        foreach (var copy in copies) DeleteCopy(copy);
+        foreach (var copy in copies) DeleteSession(copy);
     }
 
     // ---- 세션 복사본 ----
@@ -417,24 +417,42 @@ public sealed partial class RoomHub
         }
         catch
         {
-            DeleteCopy(to);
+            DeleteSession(to);
             throw;
         }
     }
 
-    /// <summary>이 앱이 만든 세션 복사본을 지운다 — 쓰는 방이나 아직 이어받지 않은 갈래 방이 있으면 둔다.</summary>
-    private void DeleteCopy(string session)
+    /// <summary>세션 기록을 지운다 (되돌리기의 복사본 · 빠른 질문) — 쓰는 방이나 아직 이어받지 않은 갈래 방이 있으면 둔다.</summary>
+    /// <param name="patience">다른 프로그램이 잡고 있으면 이만큼 다시 해 본다 (방금 끝낸 claude가 아직 사라지는 중일 수 있다).</param>
+    /// <returns>지우지 못하고 남은 파일 · 폴더.</returns>
+    internal IReadOnlyList<string> DeleteSession(string session, TimeSpan patience = default)
     {
-        if (!Guid.TryParseExact(session, "D", out _)) return; // 경로에 넣는 이름
-        if (store.All().Any(r => r.Sessions.Append(r.ForkOf).Contains(session, StringComparer.OrdinalIgnoreCase))) return;
-        try
+        if (!Guid.TryParseExact(session, "D", out _)) return []; // 경로에 넣는 이름
+        if (store.All().Any(r => r.Sessions.Append(r.ForkOf).Contains(session, StringComparer.OrdinalIgnoreCase))) return [];
+        var path = transcripts.Find(session);
+        // 기록 옆의 같은 이름 폴더는 서브에이전트 기록과 큰 도구 결과다
+        List<string> left = [.. new[] { Path.GetDirectoryName(path), options.Value.FileHistoryRoot, options.Value.TasksRoot }.OfType<string>().Select(root => Path.Combine(root, session))];
+        if (path is not null) left.Insert(0, path);
+        var until = Environment.TickCount64 + (long)patience.TotalMilliseconds;
+        while (true)
         {
-            if (transcripts.Find(session) is { } path) File.Delete(path);
-            foreach (var root in new[] { options.Value.FileHistoryRoot, options.Value.TasksRoot }.OfType<string>())
-                if (Path.Combine(root, session) is var folder && Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            left.RemoveAll(Deleted); // 하나를 못 지워도 나머지는 지운다
+            if (left.Count == 0 || Environment.TickCount64 >= until) break;
+            Thread.Sleep(50);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 남아도 쓰는 방이 없다
         transcripts.Forget(session);
+        return left;
+
+        static bool Deleted(string item)
+        {
+            try
+            {
+                if (Directory.Exists(item)) Directory.Delete(item, recursive: true);
+                else if (File.Exists(item)) File.Delete(item);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        }
     }
 
     /// <summary>방이 다른 세션 기록을 쓴다 — 열린 화면이 대화 · 할 일 목록 · 방 머리를 다시 받게 한다.</summary>
@@ -470,7 +488,7 @@ public sealed partial class RoomHub
     private string? RecoverUndo(Room room)
     {
         var text = _undo.Recover(room, Backups(room), out var copy);
-        if (copy is not null) DeleteCopy(copy);
+        if (copy is not null) DeleteSession(copy);
         return text;
     }
 }

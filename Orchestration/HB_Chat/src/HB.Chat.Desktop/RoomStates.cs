@@ -6,9 +6,10 @@ namespace HB.Chat.Desktop;
 /// `/api/rooms`의 방 한 줄 (데스크톱이 쓰는 칸만). Preview는 늘 온다 (옛 서버는 설정을 켰을 때만) — 토스트 본문은 notifyBody로 가리고 펫 말풍선은 늘 보인다.
 /// FaceUrl은 그 방 스티커 팩의 지금 표정 그림 주소 (서버 기준 상대 경로 — 바탕화면 펫).
 /// Background는 답이 끝난 뒤에도 도는 백그라운드 작업 수 (칸이 없는 옛 서버는 0).
+/// Quick은 빠른 질문 — 알림만 하고 트레이 · 펫 · 미니 창의 방 고르기에는 넣지 않는다.
 /// </summary>
 public sealed record RoomState(string Id, string Title, string Activity, bool Failed, int Unread, string? Face = null, string? Preview = null,
-    string? FaceUrl = null, int Background = 0)
+    string? FaceUrl = null, int Background = 0, bool Quick = false)
 {
     public bool IsIdle => Activity.Equals("Idle", StringComparison.OrdinalIgnoreCase);
     /// <summary>승인 · 질문 카드가 답을 기다린다 (서버는 둘 다 Approval). 알림 · 트레이 우선순위는 같게 둔다.</summary>
@@ -102,8 +103,8 @@ public enum NoticeKind
     Limit,
 }
 
-/// <summary>알림 하나. Question: Approval 중 질문 카드 (풍선 글만 다름). Preview: 답 끝 · 실패일 때 방의 미리보기 (승인 · 질문은 싣지 않음).</summary>
-public sealed record Notice(NoticeKind Kind, string RoomId, string Title, bool Question = false, string? Preview = null);
+/// <summary>알림 하나. Question: Approval 중 질문 카드 (풍선 글만 다름). Preview: 답 끝 · 실패일 때 방의 미리보기 (승인 · 질문은 싣지 않음). Quick: 빠른 질문.</summary>
+public sealed record Notice(NoticeKind Kind, string RoomId, string Title, bool Question = false, string? Preview = null, bool Quick = false);
 
 /// <summary>
 /// 알림 판정: 앞 · 뒤 방 상태를 비교한다 — 승인 기다림이 되면 "승인 요청", 실행(Busy · Approval)이 쉼으로 끝나면 "답 끝" · "실패".
@@ -118,12 +119,15 @@ public static class Notices
         foreach (var room in after)
         {
             if (room.Id == viewingRoom || !before.TryGetValue(room.Id, out var was)) continue;
-            if (room.IsApproval && !was.IsApproval) notices.Add(new Notice(NoticeKind.Approval, room.Id, room.Title, room.IsQuestion));
+            if (room.IsApproval && !was.IsApproval) notices.Add(new Notice(NoticeKind.Approval, room.Id, room.Title, room.IsQuestion, Quick: room.Quick));
             else if (room.IsIdle && !was.IsIdle)
-                notices.Add(new Notice(room.Failed ? NoticeKind.Failed : NoticeKind.Done, room.Id, room.Title, Preview: room.Preview));
+                notices.Add(new Notice(room.Failed ? NoticeKind.Failed : NoticeKind.Done, room.Id, room.Title, Preview: room.Preview, Quick: room.Quick));
         }
         return notices;
     }
+
+    /// <summary>Windows 알림으로 낼 것: 펫이 보이면 말풍선으로만 — 화면 구석에 둔 펫과 겹치지 않게. 빠른 질문은 펫에 없으니 늘.</summary>
+    public static IReadOnlyList<Notice> ForWindows(IReadOnlyList<Notice> notices, bool petShowing) => petShowing ? [.. notices.Where(n => n.Quick)] : notices;
 
     /// <summary>
     /// 풍선 한 개의 제목 · 글. 여럿이면 첫 줄은 개수, 글은 방 제목들.

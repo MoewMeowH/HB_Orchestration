@@ -8,11 +8,11 @@ namespace HB.Chat;
 /// 데스크톱이 설정 "알림에 답 앞부분 보이기"(/api/appearance notifyBody)로 가린다.
 /// FaceUrl은 그 방 스티커 팩의 지금 표정 그림 주소 (상대 경로, 그림이 없는 태그면 null — 데스크톱 펫).
 /// Background는 답이 끝난 뒤에도 도는 백그라운드 작업 수 (데스크톱이 끌 때 묻는다).
-/// Steps("2/5") · Workspace · StatusLine(지휘자 상태 한 줄, NeedsYou면 사용자가 할 일) · Lead(하위 방의 총괄 방) · Pinned(목록 맨 위에 고정) · WaitUntil(가장 먼저 뜬 승인 · 질문 카드가 사라질 때 — 기다리는 방의 차례)는 React 화면이 쓴다.
+/// Steps("2/5") · Workspace · StatusLine(지휘자 상태 한 줄, NeedsYou면 사용자가 할 일) · Lead(하위 방의 총괄 방) · Pinned(목록 맨 위에 고정) · WaitUntil(가장 먼저 뜬 승인 · 질문 카드가 사라질 때 — 기다리는 방의 차례) · Quick(빠른 질문 — 방 목록에 보이지 않는다)은 React 화면이 쓴다.
 /// </summary>
 public sealed record RoomRow(string Id, string Title, string Activity, bool Failed, int Unread, string Face, DateTimeOffset LastAt, string? Preview = null,
     string? FaceUrl = null, int Background = 0, string? Steps = null, string Workspace = "", string? StatusLine = null, bool NeedsYou = false, string? Lead = null, bool Pinned = false, bool Codex = false,
-    DateTimeOffset? WaitUntil = null);
+    DateTimeOffset? WaitUntil = null, bool Quick = false);
 
 /// <summary>
 /// `GET /api/rooms`: 휴지통 밖 방 요약, 최근 활동 순. 데스크톱 앱이 서버가 HB Chat인지 확인하고
@@ -31,5 +31,5 @@ public static class RoomApi
     public static IReadOnlyList<RoomRow> Rows(IEnumerable<RoomSummary> rooms, bool withPreview = false, Func<RoomSummary, string?>? faceUrl = null) =>
         [.. rooms.Select(r => new RoomRow(r.Id, r.Title, r.Activity.ToString(), r.Failed, r.Unread, r.Face.ToString(), r.LastAt,
             withPreview ? r.Preview : null, faceUrl?.Invoke(r), r.Background, r.Steps, r.Workspace,
-            r.Status?.NeedsAction ?? r.Status?.Detail, r.Status?.NeedsAction is not null, r.Lead, r.Pinned, r.Codex, r.WaitUntil))];
+            r.Status?.NeedsAction ?? r.Status?.Detail, r.Status?.NeedsAction is not null, r.Lead, r.Pinned, r.Codex, r.WaitUntil, r.Quick))];
 }

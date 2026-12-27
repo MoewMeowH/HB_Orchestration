@@ -22,6 +22,7 @@ if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.File
 // 폰 전용 입구: 설정(Chat:Remote)이 있을 때만
 var remote = RemoteGate.Open(builder, out var remoteClosed);
 builder.Services.AddSingleton(new RemoteEntrance(remote?.Address.GetLeftPart(UriPartial.Authority), remoteClosed));
+if (remote is not null) builder.Services.AddSingleton(remote);
 builder.Services.AddRemoteLogin(remote);
 
 builder.Services.AddRazorPages(o =>
@@ -257,14 +258,14 @@ catch (Exception ex) when (ex is InvalidOperationException or IOException or Una
     app.Logger.LogWarning("읽음 표시를 옮기지 못했습니다 — 기존 방의 안 읽은 수가 0으로 보입니다: {Error}", ex.Message);
 }
 
-// 휴지통 30일: 켤 때 한 번, 그 뒤 하루마다. 세션 기록은 남긴다 (Trash).
+// 휴지통 · 빠른 질문 30일: 켤 때 한 번, 그 뒤 하루마다. 세션 기록은 빠른 질문의 것만 지운다 (Trash).
 void PurgeTrash()
 {
     try
     {
         var removed = app.Services.GetRequiredService<RoomRemover>().Purge(DateTimeOffset.Now);
         if (removed.Count > 0)
-            app.Logger.LogWarning("휴지통에서 30일 지난 방 {Count}개를 지웠습니다 (방 색인 · 딸린 파일, 세션 기록은 남김): {Ids}", removed.Count, string.Join(", ", removed));
+            app.Logger.LogWarning("30일 지난 휴지통 방 · 빠른 질문 {Count}개를 지웠습니다 (방 색인 · 딸린 파일, 세션 기록은 빠른 질문의 것만): {Ids}", removed.Count, string.Join(", ", removed));
     }
     catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
     {
@@ -415,7 +416,7 @@ app.MapGet("/api/rooms", (RoomList list, ProfileStore profiles, FaceCatalog face
 {
     ctx.Response.Headers.CacheControl = "no-store";
     // 미리보기는 늘 싣는다 — 펫 말풍선(4초, 알림 센터에 남지 않음)은 늘 보이고(결정 "말풍선은 늘"), 토스트 본문은 데스크톱이 notifyBody로 가린다
-    return Results.Json(RoomApi.Rows(list.All(), withPreview: true, faceUrl: s => faces.Url(s.Face, packs.For(packs.Effective(s.StickerPack)))),
+    return Results.Json(RoomApi.Rows(list.All().Where(r => !r.Quick || remote?.IsRemote(ctx) != true), withPreview: true, faceUrl: s => faces.Url(s.Face, packs.For(packs.Effective(s.StickerPack)))),
         RoomApi.Json);
 });
 // 데스크톱 앱: 최근 한도 문턱 알림 (오래된 것부터) — 앞에 못 본 것만 Windows 알림. 읽기만.
@@ -426,14 +427,14 @@ app.MapGet("/api/limits/alerts", (UsageLimits limits, HttpContext ctx) =>
 });
 app.MapGet("/events/{id}", async (string id, RoomStore store, RoomHub hub, HttpContext ctx) =>
 {
-    if (!RoomStore.IsRoomId(id) || store.Get(id) is null)
+    var phone = remote?.IsRemote(ctx) == true;
+    if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room || (room.Quick && phone))
     {
         ctx.Response.StatusCode = StatusCodes.Status404NotFound;
         return;
     }
     ctx.Response.Headers.ContentType = "text/event-stream";
     ctx.Response.Headers.CacheControl = "no-store";
-    var phone = remote?.IsRemote(ctx) == true;
     var ch = hub.Subscribe(id);
     try
     {

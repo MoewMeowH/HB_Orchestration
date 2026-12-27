@@ -69,6 +69,68 @@ public sealed class HotkeysTests
         Assert.Empty(Make(mini: " ").Apply(Saved())[0].Keys); // desktop.json에서 비운 것은 없음
     }
 
+    private static Dictionary<string, string> Both(string mini, string quick) => new() { ["mini"] = mini, ["quick"] = quick };
+    private static IEnumerable<string> Held(IEnumerable<HotkeyState> states) => states.Select(s => s.Held);
+
+    [Fact]
+    public void Apply_SwapsTwoKeys()
+    {
+        var keys = Make(quick: "Ctrl+Alt+Q");
+        keys.Apply(Saved());
+        var states = keys.Apply(Both("Ctrl+Alt+KeyQ", "Ctrl+Alt+Space"));
+        Assert.Equal(["Ctrl+Alt+KeyQ", "Ctrl+Alt+Space"], Held(states));
+        Assert.All(states, s => Assert.Null(s.Error));
+        Assert.Equal(2, _held.Count);
+        keys.Run(_held.Single(h => h.Value == Key("Ctrl+Alt+Q")).Key);
+        Assert.Equal(["mini"], _ran);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Alt+KeyQ", "Ctrl+Alt+KeyM")] // 앞줄이 뒷줄의 키를
+    [InlineData("Ctrl+Alt+KeyM", "Ctrl+Alt+Space")] // 뒷줄이 앞줄의 키를
+    public void Apply_TakesKeyTheOtherRowLeaves(string mini, string quick)
+    {
+        var keys = Make(quick: "Ctrl+Alt+Q");
+        keys.Apply(Saved());
+        Assert.Equal([mini, quick], Held(keys.Apply(Both(mini, quick))));
+    }
+
+    [Fact]
+    public void Apply_BothKeepOldKeys_WhenTheOtherRowCannotLeave()
+    {
+        var keys = Make(quick: "Ctrl+Alt+Q");
+        keys.Apply(Saved());
+        _others.Add(Key("Ctrl+Alt+M"));
+        var states = keys.Apply(Both("Ctrl+Alt+KeyQ", "Ctrl+Alt+KeyM"));
+        Assert.Equal(["Ctrl+Alt+Space", "Ctrl+Alt+KeyQ"], Held(states));
+        Assert.Contains("앱의 다른 단축키", states[0].Error);
+        Assert.Contains("다른 프로그램", states[1].Error);
+        _others.Clear();
+        Assert.Equal(["Ctrl+Alt+KeyQ", "Ctrl+Alt+KeyM"], Held(keys.Apply(Both("Ctrl+Alt+KeyQ", "Ctrl+Alt+KeyM"))));
+    }
+
+    [Fact]
+    public void Apply_SameKeyForTwoRows_FirstGetsIt()
+    {
+        var keys = Make(quick: "Ctrl+Alt+Q");
+        keys.Apply(Saved());
+        var states = keys.Apply(Both("Ctrl+Alt+KeyM", "Ctrl+Alt+KeyM"));
+        Assert.Equal(["Ctrl+Alt+KeyM", "Ctrl+Alt+KeyQ"], Held(states));
+        Assert.Contains("앱의 다른 단축키", states[1].Error);
+    }
+
+    [Fact]
+    public void Apply_AfterRelease_NewKeyWins_OverTheOldKeyOfAFailedRow()
+    {
+        var keys = Make(quick: "Ctrl+Alt+Q");
+        keys.Apply(Saved());
+        keys.Release();
+        _others.Add(Key("Ctrl+Alt+M"));
+        var states = keys.Apply(Both("Ctrl+Alt+KeyM", "Ctrl+Alt+Space")); // 앞줄은 못 잡고, 앞줄의 옛 키는 뒷줄이 가져갔다
+        Assert.Equal(["", "Ctrl+Alt+Space"], Held(states));
+        Assert.Contains("다른 프로그램", states[0].Error);
+    }
+
     [Fact]
     public void Release_ThenApply_HoldsAgain_EachWithOwnId()
     {

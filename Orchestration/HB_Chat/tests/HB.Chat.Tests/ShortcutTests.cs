@@ -362,7 +362,7 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         await page.WaitForAsync("document.querySelector('.hide-btn').title.includes('Ctrl+Alt+B')", "바꾼 키를 받음");
         await PressAsync(page, "Ctrl+Slash");
         await page.WaitForAsync("document.querySelector('.key-sheet[open]')", "열림");
-        Assert.Equal("방 · 명령 찾기=Ctrl+K|방 목록 접기 · 펴기=Ctrl+Alt+B|이 방에서 찾기=꺼짐|나를 기다리는 방으로 가기=Ctrl+J|단축키 한눈에 보기=Ctrl+/|미니 창 열기 · 닫기=등록 못 함|" +
+        Assert.Equal("방 · 명령 찾기=Ctrl+K|방 목록 접기 · 펴기=Ctrl+Alt+B|이 방에서 찾기=꺼짐|나를 기다리는 방으로 가기=Ctrl+J|단축키 한눈에 보기=Ctrl+/|미니 창 열기 · 닫기=등록 못 함|빠른 질문=데스크톱 앱에서|캡처해서 묻기=데스크톱 앱에서|" +
             "보내기=Enter|줄 바꾸기=Shift+Enter|닫기 · 그만두기=Esc|목록에서 고르기=↑/↓|터미널 복사 · 붙여넣기=Ctrl+C/Ctrl+V", await page.EvalAsync<string>(rows + ".join('|')"));
         await ShotAsync(page, "sheet");
         await PressAsync(page, "Ctrl+KeyK"); // 다른 창이 떠 있으면 듣지 않는다

@@ -18,14 +18,18 @@ interface HeaderProps {
   onList: () => void; onPick: (id: string | null) => void; onRenamed: () => void;
   /** 고정할 수 없는 방이면 null. */
   pin: { on: boolean; flip: () => void } | null;
+  /** 빠른 질문이 아니면 null. */
+  quick: { keep: () => void; remove: () => void } | null;
 }
 
 /** 미니 창의 한 줄 머리. 방 고르기 · 큰 창 단추는 데스크톱 창 줄에 있다. */
-export const MiniHeader = ({ title, alert, idle, others }: Pick<HeaderProps, "title" | "alert" | "idle" | "others">) => (
+export const MiniHeader = ({ title, alert, idle, others, quick }: Pick<HeaderProps, "title" | "alert" | "idle" | "others" | "quick">) => (
   <header className="hdr">
     <h1 className="hdr-title" title={title}>{title}</h1>
     <span className={`hdr-sub ${alert?.tone ?? ""}`} role="status">{alert?.text ?? idle}</span>
     {others && <button type="button" className="wait-badge other" title={others.title} onClick={others.onOpen}>다른 방 {others.count}</button>}
+    {quick && <button type="button" className="btn" title="방 목록에 보이는 방으로 만들기" onClick={quick.keep}>방으로 만들기</button>}
+    {quick && <button type="button" className="btn" title="이 빠른 질문 지우기" aria-label="지우기" onClick={quick.remove}><Icon name="trash" /></button>}
   </header>
 );
 
@@ -73,11 +77,13 @@ export function Header(p: HeaderProps) {
           <Menu label={<Icon name="more" />} title="방 메뉴">
             <button type="button" onClick={p.onFind}>{shortcuts.find.name}{keyHint(keys.find)}</button>
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
+            {p.quick && <button type="button" onClick={p.quick.keep}>방으로 만들기</button>}
             {phone && p.pin && <button type="button" onClick={p.pin.flip}>{p.pin.on ? "이 방 고정 해제" : "이 방 고정"}</button>}
             {!phone && !chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
             {!phone && <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>}
             {!phone && chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
-            {!phone && chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
+            {p.quick ? <button type="button" onClick={p.quick.remove}>빠른 질문 지우기</button>
+              : !phone && chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
             <span className="mono muted menu-note" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>
           </Menu>
         )}
