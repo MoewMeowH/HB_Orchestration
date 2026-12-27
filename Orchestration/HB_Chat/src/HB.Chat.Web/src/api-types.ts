@@ -750,6 +750,24 @@ export interface QueuedMessage {
   unsure?: boolean | null;
 }
 
+export interface RemoteDeviceJson {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastLoginAt: string;
+  backedUp: boolean;
+}
+
+export interface RemoteJson {
+  address?: string | null;
+  closed?: string | null;
+  loadError?: string | null;
+  code?: string | null;
+  codeUntil?: string | null;
+  maxName: number;
+  devices: RemoteDeviceJson[];
+}
+
 export interface RepoAddedJson {
   ok: boolean;
   steps: RepoStepJson[];

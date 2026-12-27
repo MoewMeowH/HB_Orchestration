@@ -19,6 +19,8 @@ public sealed class ChatBrowser : IAsyncLifetime
     private int _port;
 
     public bool Available => _root is not null;
+    /// <summary>더 붙일 실행 인자.</summary>
+    public string[] Arguments { get; init; } = [];
 
     public async Task InitializeAsync()
     {
@@ -39,8 +41,8 @@ public sealed class ChatBrowser : IAsyncLifetime
     {
         Directory.CreateDirectory(_profile);
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + _profile, "--no-first-run",
-                     "--no-default-browser-check", "--disable-extensions", "--window-size=1280,800", "about:blank" })
+        foreach (var a in (string[])["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + _profile, "--no-first-run",
+                     "--no-default-browser-check", "--disable-extensions", "--window-size=1280,800", .. Arguments, "about:blank"])
             info.ArgumentList.Add(a);
         _process = Process.Start(info) ?? throw new InvalidOperationException("브라우저를 띄우지 못했습니다.");
         _process.OutputDataReceived += (_, _) => { };
@@ -199,6 +201,26 @@ public sealed class ChatPage : IAsyncDisposable
         await _cdp.CallAsync("Emulation.setTouchEmulationEnabled", new JsonObject { ["enabled"] = true });
         await WaitForAsync("matchMedia('(pointer: coarse)').matches", "손가락 화면");
     }
+
+    private string? _fingerprint;
+
+    /// <summary>폰처럼 지문이 있는 기기로 바꾼다 — 지문 창이 뜨면 바로 통과한다 (<see cref="FingerprintPassesAsync"/>로 막는다). 열쇠는 구글 계정에 저장된 것으로 한다.</summary>
+    public async Task FingerprintAsync()
+    {
+        await _cdp.CallAsync("Emulation.setFocusEmulationEnabled", new JsonObject { ["enabled"] = true }); // 다른 탭이 앞에 있어도 지문 창이 뜨게
+        await _cdp.CallAsync("WebAuthn.enable");
+        _fingerprint = (string)(await _cdp.CallAsync("WebAuthn.addVirtualAuthenticator", new JsonObject
+        {
+            ["options"] = new JsonObject
+            {
+                ["protocol"] = "ctap2", ["transport"] = "internal", ["hasResidentKey"] = true, ["hasUserVerification"] = true, ["isUserVerified"] = true,
+                ["automaticPresenceSimulation"] = true, ["defaultBackupEligibility"] = true, ["defaultBackupState"] = true,
+            },
+        }))["authenticatorId"]!;
+    }
+
+    public Task FingerprintPassesAsync(bool passes) =>
+        _cdp.CallAsync("WebAuthn.setUserVerified", new JsonObject { ["authenticatorId"] = _fingerprint, ["isUserVerified"] = passes });
 
     /// <summary>망을 끊거나 다시 잇는다 — 새 요청만 막히고 이미 열린 연결은 그대로다.</summary>
     public async Task OfflineAsync(bool offline)

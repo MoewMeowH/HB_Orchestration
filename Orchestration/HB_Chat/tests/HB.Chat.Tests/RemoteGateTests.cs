@@ -23,10 +23,17 @@ public sealed class RemoteApp : IDisposable
     {
         Port = FreePort();
         App = Start(Port);
+        Cookie = SignIn();
     }
 
     public int Port { get; }
     public ChatApp App { get; }
+    /// <summary>등록하고 들어온 기기의 Cookie 머리글.</summary>
+    public string Cookie { get; }
+
+    internal RemoteDevices Devices => App.Services.GetRequiredService<RemoteDevices>();
+
+    internal string SignIn() => $"{RemoteLogin.Cookie}={RemoteDevicesTests.Add(Devices, (byte)(Devices.All().Count + 1))}";
 
     internal static ChatApp Start(int port) =>
         new(("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login));
@@ -71,13 +78,14 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
 
     private ChatApp App => remote.App;
 
-    /// <summary>폰에서 온 요청 (login · host를 바꿔 틀린 요청을 만든다).</summary>
+    /// <summary>폰에서 온 요청 (login · host를 바꿔 틀린 요청을 만든다. cookie가 비면 지문으로 들어오지 않은 것).</summary>
     private async Task<(HttpStatusCode Code, string Text)> Phone(string url, HttpMethod? method = null, string? login = RemoteApp.Login,
-        string host = RemoteApp.Host, string origin = "https://" + RemoteApp.Host, string? token = null, params (string Key, string Value)[] form)
+        string host = RemoteApp.Host, string origin = "https://" + RemoteApp.Host, string? token = null, string? cookie = null, params (string Key, string Value)[] form)
     {
         using var req = new HttpRequestMessage(method ?? HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{url}");
         req.Headers.Host = host;
         if (login is not null) req.Headers.Add(RemoteGate.LoginHeader, login);
+        if (cookie != "") req.Headers.Add("Cookie", cookie ?? remote.Cookie);
         if (method == HttpMethod.Post)
         {
             req.Headers.Add("Origin", origin);
@@ -116,6 +124,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
             using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{url}");
             req.Headers.Host = RemoteApp.Host;
             req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+            req.Headers.Add("Cookie", remote.Cookie);
             using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
             Assert.Equal((HttpStatusCode.OK, "text/event-stream"), (res.StatusCode, res.Content.Headers.ContentType?.MediaType));
         }
@@ -151,13 +160,14 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
     }
 
-    private async Task<StreamReader> Listen(string url, string? phoneHost, CancellationToken ct)
+    private async Task<StreamReader> Listen(string url, string? phoneHost, CancellationToken ct, string? cookie = null)
     {
         var req = new HttpRequestMessage(HttpMethod.Get, url);
         if (phoneHost is not null)
         {
             req.Headers.Host = phoneHost;
             req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+            req.Headers.Add("Cookie", cookie ?? remote.Cookie);
         }
         var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         return new(await res.EnsureSuccessStatusCode().Content.ReadAsStreamAsync(ct));
@@ -170,6 +180,119 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         while (got.Count == 0 || (string?)got[^1]["kind"] != kind)
             if (await events.ReadLineAsync(ct) is { } line && line.StartsWith("data: ", StringComparison.Ordinal)) got.Add(JsonNode.Parse(line["data: ".Length..])!);
         return got;
+    }
+
+    /// <summary>지문으로 들어오기 전에는 화면 틀 · 화면 코드 · 로그인 주소만 — 연 처리기도 신호도 자료를 주지 않는다.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(RemoteLogin.Cookie + "=0123456789abcdef")]
+    public async Task Phone_WithoutLogin_GetsNoData(string cookie)
+    {
+        var room = App.Room("잠긴 방", ChatApp.User("비밀", 1));
+        List<(string Method, string Url)> closed = [("GET", "/api/rooms"), ("GET", "/api/appearance"), ("GET", "/events"), ("GET", "/events/" + room.Id), ("GET", "/sticker/x"),
+            ("GET", "/sticker-pack/x/y"), ("GET", "/profile-image/x.png"), ("POST", "/"), ("POST", "/Room/" + room.Id), ("GET", "/?handler="), ("GET", "/?HANDLER=SideJson")];
+        foreach (var (page, method, name) in RemoteGate.OpenHandlers) closed.Add((method, $"{(page == "/Index" ? "/" : "/Room/" + room.Id)}?handler={name}"));
+        foreach (var (method, url) in closed)
+        {
+            var got = await Phone(url, new(method.ToUpperInvariant()), token: "x", cookie: cookie);
+            Assert.True(got == (HttpStatusCode.Unauthorized, RemoteGate.NeedsLogin), $"{method} {url}: {got}");
+        }
+        foreach (var url in new[] { "/", "/Room/" + room.Id, "/chat.util.js", "/v2/token" })
+        {
+            var (code, text) = await Phone(url, cookie: cookie);
+            Assert.False(code is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"{url}: {code}");
+            Assert.DoesNotContain("잠긴 방", text);
+        }
+        Assert.Equal("""{"loggedIn":false,"hasDevices":true}""", (await Phone("/remote/state", cookie: cookie)).Text);
+        Assert.Equal("""{"loggedIn":true,"hasDevices":true}""", (await Phone("/remote/state")).Text);
+    }
+
+    /// <summary>기기를 끊거나 시간이 다 되면 열려 있던 실시간 연결도 바로 닫힌다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Phone_LoginEnds_LiveConnectionsClose(bool cut)
+    {
+        var room = App.Room("끊는 방", ChatApp.User("안녕", 1));
+        var life = remote.Devices.LoginLife;
+        if (!cut) remote.Devices.LoginLife = TimeSpan.FromSeconds(3);
+        var cookie = remote.SignIn();
+        remote.Devices.LoginLife = life;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var streams = new List<StreamReader>();
+        foreach (var (url, kind) in new[] { ("/events", "hello"), ("/events/" + room.Id, "snapshot") })
+        {
+            streams.Add(await Listen($"http://127.0.0.1:{remote.Port}{url}", RemoteApp.Host, limit.Token, cookie));
+            await ReadUntil(streams[^1], kind, limit.Token);
+        }
+        if (cut) Assert.Null(remote.Devices.Remove(remote.Devices.All()[^1].Id));
+        foreach (var stream in streams)
+            using (stream)
+                Assert.Null(await Rest(stream, limit.Token));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms")).Code); // 다른 기기는 그대로
+    }
+
+    /// <summary>연결이 닫힐 때까지 읽는다 — 닫히면 null.</summary>
+    private static async Task<string?> Rest(StreamReader stream, CancellationToken ct)
+    {
+        try
+        {
+            while (await stream.ReadLineAsync(ct) is not null) { }
+        }
+        catch (IOException) { } // 답을 마치지 않고 끊은 것도 닫힌 것
+        return null;
+    }
+
+    [Fact]
+    public async Task Phone_CannotRegisterWithoutCode()
+    {
+        async Task<(HttpStatusCode, string)> Send(string url, object body, string origin = "https://" + RemoteApp.Host)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{remote.Port}{url}") { Content = JsonContent.Create(body) };
+            req.Headers.Host = RemoteApp.Host;
+            req.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+            req.Headers.Add("Origin", origin);
+            using var res = await _http.SendAsync(req);
+            return (res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+        var (code, _) = await Send("/remote/register", new { code = "틀림" });
+        Assert.Equal(HttpStatusCode.BadRequest, code);
+        Assert.Null(remote.Devices.NewCode());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send("/remote/register", new { code = remote.Devices.Code!.Digits }, "https://evil.example")).Item1);
+        var (ok, asked) = await Send("/remote/register", new { code = remote.Devices.Code!.Digits });
+        Assert.True(ok == HttpStatusCode.OK, asked);
+        var id = (string)JsonNode.Parse(asked)!["id"]!;
+        var before = remote.Devices.All().Count;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send("/remote/login/finish", new { id, credential = "{}" })).Item1); // 등록하려던 것으로 들어오기
+        foreach (var wrong in new[] { id, "없음" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Send("/remote/register/finish", new { id = wrong, credential = "{}", name = "폰" })).Item1);
+        var (again, login) = await Send("/remote/login", new { });
+        Assert.True(again == HttpStatusCode.OK, login);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send("/remote/login/finish", new { id = (string)JsonNode.Parse(login)!["id"]!, credential = """{"id":"AQ","type":"public-key"}""" })).Item1);
+        Assert.Equal(before, remote.Devices.All().Count);
+    }
+
+    /// <summary>등록 시작 · 이름 · 끊기는 PC 설정에서만, 로그인 주소는 폰 입구에서만.</summary>
+    [Fact]
+    public async Task Pc_ManagesDevices()
+    {
+        using var http = new AppClient(App);
+        var cookie = remote.SignIn();
+        var id = remote.Devices.All()[^1].Id;
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteCode")).Code);
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRename", ("id", id), ("name", "내 폰"))).Code);
+        var shown = (await http.GetAsync<JsonNode>("/Settings?handler=RemoteJson"))!;
+        Assert.Equal("https://" + RemoteApp.Host, (string?)shown["address"]);
+        Assert.Equal(remote.Devices.Code!.Digits, (string?)shown["code"]);
+        Assert.Equal(("내 폰", true), ((string?)shown["devices"]!.AsArray()[^1]!["name"], (bool)shown["devices"]!.AsArray()[^1]!["backedUp"]!));
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRemove", ("id", id))).Code);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
+        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove" })
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
+                Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone("/Settings?handler=" + handler, method));
+        using var pc = await http.Http.GetAsync("/remote/state");
+        Assert.Equal(HttpStatusCode.NotFound, pc.StatusCode);
     }
 
     [Theory]
@@ -236,7 +359,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(IPAddress.Loopback, remote.Port);
         await using var stream = tcp.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET {url} HTTP/1.1\r\nHost: {RemoteApp.Host}\r\n{RemoteGate.LoginHeader}: {RemoteApp.Login}\r\nConnection: close\r\n\r\n"));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET {url} HTTP/1.1\r\nHost: {RemoteApp.Host}\r\n{RemoteGate.LoginHeader}: {RemoteApp.Login}\r\nCookie: {remote.Cookie}\r\nConnection: close\r\n\r\n"));
         using var reader = new StreamReader(stream);
         Assert.Equal($"HTTP/1.1 {expected}", (await reader.ReadLineAsync())?[..12]);
     }

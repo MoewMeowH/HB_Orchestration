@@ -11,7 +11,7 @@ namespace HB.Chat.Pages;
 public sealed partial class SettingsModel(
     RoomStore store, RoomHub hub, ChatTranscripts transcripts, IOptions<ChatOptions> options,
     ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
-    AgyRelay agy, Snippets snippets, RepoAdder repos) : PageModel
+    AgyRelay agy, Snippets snippets, RepoAdder repos, RemoteDevices remoteDevices, RemoteEntrance entrance) : PageModel
 {
     // ---- agy 헤드리스 실행 (설정 검사 · 카나리 · 켜기) — 앱은 전역 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
 
@@ -250,6 +250,9 @@ public sealed partial class SettingsModel(
         "appwrites-added" => "늘 허용 폴더를 더했어요.",
         "appwrites-removed" => "늘 허용 폴더를 뺐어요 — 그 폴더 쓰기는 다시 카드로 물어요.",
         "chrome" => "기본 Chrome 브라우저를 저장했어요 — Chrome 쓰기 방의 다음 말부터 적용돼요.",
+        "remote-code" => "번호를 만들었어요.",
+        "remote-renamed" => "기기 이름을 바꿨어요.",
+        "remote-removed" => "기기를 끊었어요. 그 기기에 열려 있던 화면도 바로 막혀요.",
         "cli-checked" => "CLI 버전을 확인했어요.",
         "agy-on" => "agy를 켰어요 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙어요. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
         "agy-off" => "agy를 껐어요 — 다음 실행부터 도구 · 안내가 빠져요.",

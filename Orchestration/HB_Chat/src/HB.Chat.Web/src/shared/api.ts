@@ -6,7 +6,7 @@ export const roomUrl = (room: string, handler: string) => `/Room/${room}?handler
 
 async function get(url: string, signal?: AbortSignal): Promise<Response> {
   const res = await fetch(url, { cache: "no-store", signal });
-  if (!res.ok) throw new HttpError(res.status, await res.text());
+  if (!res.ok) throw failed(res.status, await res.text());
   return res;
 }
 
@@ -21,6 +21,14 @@ export class HttpError extends Error {
     super(text || `요청 실패 ${status}`);
     this.status = status;
   }
+}
+
+/** 폰의 로그인이 끝났을지 모른다는 창 이벤트 — 지문 화면(remote/Gate)이 듣고 확인한다. PC에는 듣는 이가 없다. */
+export const loginNeeded = "hbchat-login-needed";
+
+function failed(status: number, text: string) {
+  if (status === 401) dispatchEvent(new Event(loginNeeded));
+  return new HttpError(status, text);
 }
 
 export const errorText = (e: unknown) => (e instanceof HttpError ? e.message : "서버에 닿지 못했어요 — 연결을 확인하세요.");
@@ -57,6 +65,6 @@ export async function postTo(url: string, fields: Fields, signal?: AbortSignal):
     res = await send();
     text = res.ok ? "" : await res.text();
   }
-  if (!res.ok) throw new HttpError(res.status, text);
+  if (!res.ok) throw failed(res.status, text);
   return res;
 }

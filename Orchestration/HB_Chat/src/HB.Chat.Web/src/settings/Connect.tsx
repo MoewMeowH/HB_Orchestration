@@ -6,6 +6,7 @@ import { useJson } from "../shared/useRoomJson";
 import { Agy } from "./Agy";
 import { Mcp } from "./Mcp";
 import { Paths } from "./Paths";
+import { Remote } from "./Remote";
 import { Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 export function Connect({ active }: TabProps) {
@@ -21,6 +22,7 @@ export function Connect({ active }: TabProps) {
   return (
     <>
       <Loading has error={error} onRetry={reload} />
+      <Remote active={active} />
       <Tools data={data} reload={reload} />
       <Paths data={data} reload={reload} />
       <CliTest data={data} reload={reload} />

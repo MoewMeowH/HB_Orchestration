@@ -21,6 +21,8 @@ if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.File
 
 // 폰 전용 입구: 설정(Chat:Remote)이 있을 때만
 var remote = RemoteGate.Open(builder, out var remoteClosed);
+builder.Services.AddSingleton(new RemoteEntrance(remote?.Address.GetLeftPart(UriPartial.Authority), remoteClosed));
+builder.Services.AddRemoteLogin(remote);
 
 builder.Services.AddRazorPages(o =>
 {
@@ -154,6 +156,8 @@ builder.Services.AddSingleton(sp => new RoomNotes(sp.GetRequiredService<IOptions
 var app = builder.Build();
 
 if (remoteClosed is not null) app.Logger.LogWarning("폰 입구를 열지 않았습니다: {Reason}", remoteClosed);
+if (app.Services.GetRequiredService<RemoteDevices>().LoadError is { } devicesError)
+    app.Logger.LogWarning("등록한 폰(remote-devices.json)을 읽지 못했습니다 — 덮어쓰지 않고 폰을 들이지 않습니다: {Error}", devicesError);
 
 // 스티커 설정 폴더를 못 찾으면 스티커 · 표정 그림이 조용히 빠진다 — 상대 경로(content root 기준)로 바뀐 뒤라 시작 로그에 남긴다
 if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configuredStickers && (stickerBase is null || !Directory.Exists(stickerBase)))
@@ -311,7 +315,7 @@ using var purgeTimer = new Timer(_ =>
     SweepOrphans();
 }, null, TimeSpan.FromDays(1), TimeSpan.FromDays(1));
 
-RemoteGate.Use(app, remote); // 폰 입구로 온 요청은 설정한 주소 · 계정 · 연 기능만, PC 주소는 이 PC에서 바로 온 요청만
+RemoteGate.Use(app, remote); // 폰 입구로 온 요청은 설정한 주소 · 계정 · 지문 로그인 · 연 기능만, PC 주소는 이 PC에서 바로 온 요청만
 app.UseSameOriginGuard();
 app.UseTerminalMcpToken(); // 앱 MCP는 그 방 실행 토큰이 맞을 때만
 // 위젯 (2-2 f): 말풍선 안 격리 iframe(srcdoc)이 스스로 다른 주소로 이동하지 못하게 (위젯 글을 밖으로 실어 나르는 길).
@@ -344,12 +348,13 @@ app.Use(async (ctx, next) =>
 // .glb(놀이방 가구 모델)는 기본 MIME 목록에 없어 더한다 — 없으면 정적 파일이 404
 var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
 staticTypes.Mappings[".glb"] = "model/gltf-binary";
-app.UseReactScreen(); // 화면 주소를 그냥 열 때만 (?handler= · POST는 Razor 페이지 처리기)
+app.UseReactScreen(remote); // 화면 주소를 그냥 열 때만 (?handler= · POST는 Razor 페이지 처리기)
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticTypes });
 app.MapRazorPages();
 app.MapStickerImages();
 app.MapMcp(TerminalMcp.Path);
 app.MapReactScreen(); // /v2/token · 옛 /v2/… 주소 넘기기
+app.MapRemoteLogin(remote); // /remote/* (폰 입구로만)
 // 화면 테마 (5차 a): 데스크톱 앱이 맨 위 줄 색 · WebView2 색 설정(대시보드 탭 포함)을 맞추려고 읽는다. 읽기만.
 // notifyBody: 데스크톱 알림에 답 앞부분을 보일지 (설정 화면 토글, 기본 끔)
 // conductorImage: 지휘자 프로필 그림 주소 (/profile-image/…, 없으면 null) — 데스크톱 토스트 왼쪽 그림 (결정 "지휘자 프로필 그림")

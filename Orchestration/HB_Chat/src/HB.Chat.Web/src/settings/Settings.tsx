@@ -10,7 +10,7 @@ import { Work } from "./Work";
 const tabs = [["general", "일반"], ["work", "작업"], ["connect", "연결"], ["decor", "꾸미기"], ["data", "데이터"]] as const;
 type TabId = (typeof tabs)[number][0];
 const tabKey = "hbchat.settingsTab";
-const sections: Record<string, TabId> = { "cli-tools": "connect", cli: "connect", agy: "connect", backup: "data" };
+const sections: Record<string, TabId> = { "cli-tools": "connect", cli: "connect", agy: "connect", phone: "connect", backup: "data" };
 
 const asTab = (id: string | null) => tabs.find(([t]) => t === id)?.[0];
 const tabOf = (hash: string) => sections[hash.slice(1)] ?? (hash.startsWith("#tab-") ? asTab(hash.slice(5)) : undefined);

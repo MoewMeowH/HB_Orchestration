@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 namespace HB.Chat;
 
 /// <summary>
-/// 폰 전용 입구 (보안). Tailscale Serve가 넘겨주는 로컬 포트를 하나 더 열고, 그 포트로 온 요청은 설정한 주소 · 계정 · 아래에 적은 기능만 받는다.
+/// 폰 전용 입구 (보안). Tailscale Serve가 넘겨주는 로컬 포트를 하나 더 열고, 그 포트로 온 요청은 설정한 주소 · 계정 · 지문 로그인(<see cref="RemoteLogin"/>) · 아래에 적은 기능만 받는다.
 /// 폰인지는 들어온 포트로 가린다 — Host 같은 머리글은 보내는 쪽이 꾸밀 수 있다. PC 주소는 이 PC에서 바로 온 요청만 받는다.
 /// 계정 머리글(<see cref="LoginHeader"/>)은 Serve가 덮어쓰므로 폰에서는 꾸밀 수 없다. 이 PC 안의 프로그램은 꾸밀 수 있지만, 그 프로그램은 PC 주소도 부를 수 있다.
 /// 기능은 연 것만 적는다 — 새 처리기 · 새 주소는 저절로 막힌다.
@@ -20,9 +20,10 @@ public sealed class RemoteGate : IPageFilter
     /// <summary>Serve가 넘기는 요청마다 붙이는 머리글 (공개 요청 · 태그 붙은 기기도).</summary>
     internal const string ForwardedHeader = "X-Forwarded-Host";
     internal const string NotOpen = "폰에서는 쓸 수 없는 기능이에요. PC에서 해 주세요.";
+    internal const string NeedsLogin = "지문으로 다시 들어와야 해요.";
 
     /// <summary>폰에서 여는 처리기 (페이지 · 메서드 · 이름).</summary>
-    private static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
+    internal static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
     [
         .. Handlers("/Index", "Get", "SideJson", "SearchJson", "LimitsJson", "SharesJson"),
         .. Handlers("/Room", "Get",
@@ -38,11 +39,18 @@ public sealed class RemoteGate : IPageFilter
     private static readonly string[] OpenPaths = ["/chat.embeds.js", "/chat.util.js", "/v2/token", "/api/appearance", "/api/rooms", "/events"];
     private static readonly PathString[] OpenFolders = ["/events", "/v2/assets", "/lib", "/sticker", "/sticker-pack", "/profile-image"];
 
+    /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>
+    private static readonly string[] CodePaths = ["/chat.embeds.js", "/chat.util.js", "/v2/token"];
+    private static readonly PathString[] CodeFolders = ["/v2/assets", "/lib"];
+    private static readonly PathString LoginFolder = "/remote";
+
     private readonly int _port;
     private readonly Uri _address;
     private readonly string _login;
 
     private RemoteGate(int port, Uri address, string login) => (_port, _address, _login) = (port, address, login);
+
+    internal Uri Address => _address;
 
     /// <summary>
     /// 설정(Chat:Remote)이 있으면 입구를 더한다. 없으면 null, 설정이 틀렸거나 포트를 쓸 수 없어도 null이고 까닭을 준다 — 앱은 그대로 켠다.
@@ -129,25 +137,53 @@ public sealed class RemoteGate : IPageFilter
 
     /// <summary>
     /// 다른 문지기보다 먼저 부른다 (입구가 없어도 — PC 주소를 지킨다). 통과한 폰 요청은 https로 표시한다: Serve가 https를 풀어 넘기므로,
-    /// 안 하면 같은 출처 검사에서 걸린다.
+    /// 안 하면 같은 출처 검사에서 걸린다. 로그인이 끝나면(시간이 다 됨 · 기기를 끊음) 그 로그인으로 온 요청도 끊는다 — 열려 있던 실시간 연결로 글이 더 가지 않게.
     /// </summary>
-    public static void Use(WebApplication app, RemoteGate? remote) => app.Use(async (ctx, next) =>
+    public static void Use(WebApplication app, RemoteGate? remote)
     {
-        var phone = remote?.IsRemote(ctx) == true;
-        if ((phone ? remote!.Refusal(ctx) : PcRefusal(ctx, remote)) is { } why)
+        var devices = app.Services.GetRequiredService<RemoteDevices>();
+        app.Use(async (ctx, next) =>
         {
-            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-            ctx.Response.ContentType = "text/plain; charset=utf-8";
-            await ctx.Response.WriteAsync(why);
-            return;
-        }
-        if (phone) ctx.Request.Scheme = Uri.UriSchemeHttps;
-        await next();
-    });
+            var phone = remote?.IsRemote(ctx) == true;
+            if ((phone ? remote!.Refusal(ctx) : PcRefusal(ctx, remote)) is { } why)
+            {
+                await Refuse(ctx, StatusCodes.Status403Forbidden, why);
+                return;
+            }
+            if (phone) ctx.Request.Scheme = Uri.UriSchemeHttps;
+            if (!phone || IsOpenBeforeLogin(ctx.Request))
+            {
+                await next();
+                return;
+            }
+            if (devices.Find(ctx.Request.Cookies[RemoteLogin.Cookie]) is not { } ended)
+            {
+                await Refuse(ctx, StatusCodes.Status401Unauthorized, NeedsLogin);
+                return;
+            }
+            using var live = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, ended);
+            ctx.RequestAborted = live.Token;
+            await next();
+        });
+    }
 
-    internal static bool IsOpenPath(PathString path, string method) => IsPage(path)
-        || ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
-            && (OpenPaths.Contains(path.Value, StringComparer.OrdinalIgnoreCase) || OpenFolders.Any(f => path.StartsWithSegments(f, out var rest) && rest.HasValue)));
+    private static Task Refuse(HttpContext ctx, int code, string why)
+    {
+        ctx.Response.StatusCode = code;
+        ctx.Response.ContentType = "text/plain; charset=utf-8";
+        return ctx.Response.WriteAsync(why);
+    }
+
+    internal static bool IsOpenPath(PathString path, string method) => IsPage(path) || Under(LoginFolder, path)
+        || (IsRead(method) && (OpenPaths.Contains(path.Value, StringComparer.OrdinalIgnoreCase) || OpenFolders.Any(f => Under(f, path))));
+
+    /// <summary>화면 틀(처리기를 부르지 않은 페이지) · 화면 코드 · 로그인 주소.</summary>
+    private static bool IsOpenBeforeLogin(HttpRequest req) => Under(LoginFolder, req.Path)
+        || (IsRead(req.Method) && ((IsPage(req.Path) && !req.Query.ContainsKey("handler"))
+            || CodePaths.Contains(req.Path.Value, StringComparer.OrdinalIgnoreCase) || CodeFolders.Any(f => Under(f, req.Path))));
+
+    private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+    private static bool Under(PathString folder, PathString path) => path.StartsWithSegments(folder, out var rest) && rest.HasValue;
 
     /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면과 /Room/{방} — 그 아래 주소는 아니다.</summary>
     private static bool IsPage(PathString path) => path == "/" || (path.StartsWithSegments("/Room", out var room) && room.Value is ['/', _, ..] id && id.LastIndexOf('/') == 0);
@@ -168,3 +204,6 @@ public sealed class RemoteGate : IPageFilter
 
     public void OnPageHandlerExecuted(PageHandlerExecutedContext context) { }
 }
+
+/// <summary>설정 화면에 보일 폰 입구 — 열었으면 Address, 못 열었으면 Closed(까닭), 설정이 없으면 둘 다 null.</summary>
+public sealed record RemoteEntrance(string? Address, string? Closed);

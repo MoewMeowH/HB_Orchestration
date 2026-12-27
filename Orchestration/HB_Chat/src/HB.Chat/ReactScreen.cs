@@ -10,7 +10,7 @@ namespace HB.Chat;
 public static class ReactScreen
 {
     /// <summary>끝점으로 두면 같은 주소의 Razor 페이지와 겹치므로 그 앞에서 가른다.</summary>
-    public static void UseReactScreen(this WebApplication app) => app.Use(async (ctx, next) =>
+    public static void UseReactScreen(this WebApplication app, RemoteGate? remote) => app.Use(async (ctx, next) =>
     {
         var get = HttpMethods.IsGet(ctx.Request.Method);
         if (!(get || HttpMethods.IsHead(ctx.Request.Method)) || ctx.Request.Query.ContainsKey("handler")
@@ -33,10 +33,10 @@ public static class ReactScreen
         ctx.Response.ContentType = "text/html; charset=utf-8";
         ctx.Response.Headers.CacheControl = "no-cache"; // 빌드할 때마다 스크립트 이름이 바뀐다
         if (!get) return;
-        // 테마를 심어 보낸다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다
+        // 테마를 심어 보낸다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다. data-remote = 폰 입구로 연 화면 (지문 화면을 거친다)
         using var html = new StreamReader(index.CreateReadStream());
         var theme = ctx.RequestServices.GetRequiredService<ProfileStore>().Theme();
-        await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\">"));
+        await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\"{(remote?.IsRemote(ctx) == true ? " data-remote" : "")}>"));
     });
 
     private const string NotBuilt = """

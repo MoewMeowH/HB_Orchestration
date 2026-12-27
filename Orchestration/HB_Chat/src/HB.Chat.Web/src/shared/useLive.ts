@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { LiveEvent } from "../api-types";
+import { loginNeeded } from "./api";
 
 export type Connection = "connecting" | "open" | "lost";
 
@@ -23,6 +24,7 @@ export function useLive(url: string | null, onEvent: (ev: LiveEvent) => void): C
       source.onmessage = (m: MessageEvent<string>) => handle(JSON.parse(m.data) as LiveEvent);
       source.onerror = () => {
         setState("lost");
+        if (source.readyState === EventSource.CLOSED) dispatchEvent(new Event(loginNeeded)); // 거절한 까닭(401)은 여기서 알 수 없다
         // 폰은 켠 직후 망이 늦게 이어져 첫 시도가 떨어진다 — 브라우저에 맡기면 3초를 쉬므로, 잠깐은 여기서 촘촘히 다시 연다
         const waking = Date.now() - shownAt < 10_000;
         if (!waking && source.readyState !== EventSource.CLOSED) return;

@@ -21,11 +21,11 @@ public static class ChatBackup
 
     /// <summary>
     /// 실행 때 다시 만드는 MCP 설정 (맨 위만), agy.json — 카나리 확인한 판 · 학습 끄기 확인은 그 PC · 계정 것이라 다른 곳으로 따라가지 않게
-    /// (agy 보관함 · 카나리도 위에서 뺀다 — 보낸 코드 사본).
+    /// (agy 보관함 · 카나리도 위에서 뺀다 — 보낸 코드 사본), remote-devices.json — 되살리면 그 뒤에 끊은 폰이 다시 들어온다.
     /// </summary>
     private static bool SkipTopFile(string name) =>
         name.StartsWith("mcp-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && name != "mcp-servers.json"
-        || name.Equals("agy.json", StringComparison.OrdinalIgnoreCase);
+        || name.Equals("agy.json", StringComparison.OrdinalIgnoreCase) || name.Equals("remote-devices.json", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>쓰다 만 임시 파일 (모든 깊이) — 저장 중 .tmp · 첨부 올리는 중 .part.</summary>
     private static bool SkipPartial(string name) =>
