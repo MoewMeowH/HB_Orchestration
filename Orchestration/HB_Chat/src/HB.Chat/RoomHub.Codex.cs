@@ -102,7 +102,6 @@ public sealed partial class RoomHub
             var chat = new CodexChatLog(() => o.DataFolder);
             if (chat.Append(room.SessionId, CodexChatLog.User, text) is { } logError)
                 return Refused(Blocked($"대화 기록을 쓰지 못했어요: {logError}"));
-            lock (live.Gate) ClearRunning(live);
             if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼어요 — 그 턴의 답은 없거나 일부만 남았을 수 있어요.");
             try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
@@ -117,6 +116,8 @@ public sealed partial class RoomHub
                 // 스레드와 넘긴 규칙은 턴이 시작되면 바로 남긴다 — 앱을 끄면 도는 턴의 끝을 기다리지 않아, 끝에 적으면 대화를 잃을 수 있다
                 TurnStarted = id =>
                 {
+                    // 여기서부터 Codex가 말을 받은 것이다 — 그 전에 앱이 꺼지면 "보내지 못한 말"로 남는다
+                    lock (live.Gate) ClearRunning(live);
                     try { store.Update(room.Id, r => r with { CodexThread = id, RulesHash = sendsRules ? hash : r.RulesHash }); }
                     catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
                 },
@@ -139,12 +140,14 @@ public sealed partial class RoomHub
                     LastRunAt = DateTimeOffset.Now,
                     LastError = result.Ok || result.Cancelled ? host.WriteError : result.Error,
                     RunStartedAt = closedByApp ? r.RunStartedAt : null,
+                    Cut = closedByApp ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
                     CodexThread = lost ? null : outcome.Delivered ? outcome.ThreadId ?? r.CodexThread : r.CodexThread,
                     // 응답 없이 멈춘 턴: 새 스레드는 규칙을 이미 받았고(thread/start), 이어 가던 스레드는 안내를 받았는지 몰라 다음 말에 다시 붙인다
                     RulesHash = lost ? null : outcome.Delivered && thread is null ? hash : r.RulesHash,
                     CodexInputTokens = r.CodexInputTokens + inputTokens,
                     CodexOutputTokens = r.CodexOutputTokens + outputTokens,
                 });
+                live.CutSaved = true;
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
             return result;

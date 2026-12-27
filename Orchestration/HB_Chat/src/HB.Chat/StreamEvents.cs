@@ -100,6 +100,11 @@ public sealed record UsageEvent(long ContextTokens) : StreamEvent
 
     /// <summary>그 메시지의 글 블록 (message.content의 text). 블록마다 assistant 줄이 따로 온다 (2.1.312 실측).</summary>
     public IReadOnlyList<string> Texts { get; init; } = [];
+
+    /// <summary>
+    /// 이 요청을 막은 구독 한도 창 (오류 줄의 api_error_params). rate_limit_event는 한 프로세스에서 처음 걸릴 때만 오지만 이 값은 걸릴 때마다 온다 (2.1.358 실측).
+    /// </summary>
+    public LimitWindow? Limit { get; init; }
 }
 
 /// <summary>도구 호출 하나: 이름 · 화면에 보일 짧은 대상(파일 이름 · 명령 첫 줄 · 검색어 · 모드 — 없으면 null, 3차 b).</summary>
@@ -194,9 +199,6 @@ public sealed record ControlCancelEvent(string RequestId) : StreamEvent;
 /// </summary>
 public sealed record RateLimitEvent(IReadOnlyList<LimitWindow> Windows, string? Status, bool? UsingOverage) : StreamEvent
 {
-    /// <summary>막힌 창 가운데 가장 늦게 풀리는 것 — 그때까지는 다시 보내도 막힌다. 없으면 null.</summary>
-    public LimitWindow? Blocking => Windows.Where(IsBlocked).MaxBy(w => w.ResetsAt);
-
     public static bool IsBlocked(LimitWindow window) => window.Status == "rejected";
 }
 
@@ -380,9 +382,15 @@ public static class StreamParser
         var said = Narrations(message);
         var texts = Texts(message);
         return total > 0 || tools.Count > 0 || said.Count > 0 || texts.Count > 0
-            ? new UsageEvent(total) { Model = Str(message, "model"), Tools = tools, Narrations = said, Texts = texts }
+            ? new UsageEvent(total) { Model = Str(message, "model"), Tools = tools, Narrations = said, Texts = texts, Limit = LimitOf(e) }
             : new OtherEvent("assistant");
     }
+
+    private static LimitWindow? LimitOf(JsonElement e) =>
+        e.TryGetProperty("api_error_params", out var p) && p.ValueKind == JsonValueKind.Object
+        && p.TryGetProperty("rate_limit_info", out var info) && info.ValueKind == JsonValueKind.Object && Str(info, "rateLimitType") is { Length: > 0 } kind
+            ? new LimitWindow(Cap(kind, 40)!, null, UnixSeconds(Long(info, "resetsAt")), Cap(Str(info, "status"), 40))
+            : null;
 
     /// <summary>서브에이전트 메시지 안 SubagentHandback tool_use의 input.message (없으면 null).</summary>
     private static string? HandbackOf(JsonElement message)

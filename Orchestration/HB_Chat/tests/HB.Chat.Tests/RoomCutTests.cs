@@ -169,6 +169,48 @@ public sealed class RoomCutTests : IDisposable
         Assert.NotNull(Now.RunStartedAt);
     }
 
+    /// <summary>예전에 남은 "보냈는지 확실하지 않은 말"은 이번에 끊긴 답과 상관없다.</summary>
+    [Fact]
+    public async Task Exit_GetsACut_EvenWithAnOlderUnsureMessage()
+    {
+        async Task Hang(RoomHub hub)
+        {
+            var ch = hub.Subscribe(_room.Id);
+            Assert.Null(hub.Send(_room.Id, "hangpid"));
+            await Until(ch, "approval");
+            hub.Dispose();
+        }
+        await Hang(Start());
+        var second = Start();
+        second.MarkCuts();
+        Assert.Null(Now.Cut);
+        await Say(second, "say 1");
+        await Hang(second);
+        // 둘째 말은 대화에 들어갔다 — 첫 말만 남는다
+        var files = new RoomQueues(() => Path.Combine(_dir, "data"));
+        var left = files.Read(_room.Id)!;
+        Assert.Equal(2, left.Count);
+        files.Save(_room.Id, [left[0]]);
+        Start().MarkCuts();
+        Assert.Equal(CutReason.App, Now.Cut?.Reason);
+    }
+
+    /// <summary>앱이 꺼지면 예약은 없어진다 — 말없이 없애지 않고, "이미 보고했으니"를 가르는 때도 첫 끊김 그대로.</summary>
+    [Fact]
+    public void Exit_OverAReservedCut_SaysTheReservationIsGone()
+    {
+        var first = DateTimeOffset.Now.AddHours(-1);
+        var codex = _store.Create("ws", PermissionLevel.Command, "gpt-test", null, shape: r => r with
+        {
+            Engine = RoomEngines.Codex, RunStartedAt = DateTimeOffset.Now,
+            Cut = new RoomCut("cut", CutReason.Limit, first) { ReserveAt = DateTimeOffset.Now.AddHours(1) },
+        });
+        Start().MarkCuts();
+        var cut = _store.Get(codex.Id)!.Cut!;
+        Assert.Equal((CutReason.App, first, null), (cut.Reason, cut.StartedAt, cut.ReserveAt));
+        Assert.Contains("예약은 없앴어요", cut.Note);
+    }
+
     [Fact]
     public void Exit_CodexRoom_GetsACut_TrashedRoomDoesNot()
     {
@@ -199,6 +241,27 @@ public sealed class RoomCutTests : IDisposable
         // 보통 실패는 끊긴 답이 아니다
         await Say(hub, "fail");
         Assert.Null(Now.Cut);
+    }
+
+    /// <summary>한도 창 알림은 한 프로세스에서 처음에만 오고, 다른 모델의 막힌 창이 섞여 오기도 한다 — 이 턴이 걸린 창을 쓴다.</summary>
+    [Theory]
+    [InlineData("again")]
+    [InlineData("other")]
+    public async Task Limit_UsesTheWindowThatStoppedThisTurn(string how)
+    {
+        await Say(Start(), "limit 3600 " + how);
+        var cut = Now.Cut!;
+        Assert.Equal("5시간", cut.Window);
+        Assert.InRange(cut.ResetsAt!.Value, DateTimeOffset.Now.AddMinutes(58), DateTimeOffset.Now.AddMinutes(61));
+    }
+
+    [Fact]
+    public async Task Limit_Closed_TakesTheFailureLineAway()
+    {
+        var hub = await CutByLimit();
+        Assert.NotNull(Now.LastError);
+        Assert.Null(hub.DismissCut(_room.Id, Now.Cut!.Id));
+        Assert.Equal((null, null), (Now.Cut, Now.LastError));
     }
 
     [Fact]
@@ -250,7 +313,9 @@ public sealed class RoomCutTests : IDisposable
 
         hub.RunReservations(reset.AddMinutes(2));
         Assert.Null(Now.Cut?.ReserveAt);
-        Assert.StartsWith("앞 답이 구독 한도에", RoomRelay.Body((await Until(ch, "start")).Prompt!));
+        var resume = RoomRelay.Body((await Until(ch, "start")).Prompt!);
+        Assert.StartsWith("앞 답이 구독 한도에", resume);
+        Assert.Contains("됐는지 먼저 확인", resume);
         await Until(ch, "idle");
         Assert.Null(Now.Cut);
         hub.RunReservations(reset.AddMinutes(4));
@@ -284,6 +349,21 @@ public sealed class RoomCutTests : IDisposable
         Assert.Null(Now.Cut!.ReserveAt);
         Assert.Contains(note, Now.Cut.Note);
         Assert.Null(hub.Continue(_room.Id, Now.Cut.Id)); // 직접 누르면 된다
+    }
+
+    /// <summary>다른 모델에만 걸리는 한도는 이 방의 예약을 막지 않는다.</summary>
+    [Fact]
+    public async Task Reservation_IgnoresAnotherModelsLimit()
+    {
+        var hub = await CutByLimit();
+        var reset = Now.Cut!.ResetsAt!.Value;
+        Assert.Null(hub.Reserve(_room.Id, Now.Cut!.Id, DateTimeOffset.Now));
+        _limits.SaveClaude(new RateLimitEvent([new("seven_day_overage_included", 100, reset.AddDays(1), "rejected")], "rejected", false));
+        var ch = hub.Subscribe(_room.Id);
+        hub.RunReservations(reset.AddMinutes(2));
+        Assert.Null(Now.Cut?.Note);
+        await Until(ch, "idle");
+        Assert.Null(Now.Cut);
     }
 
     /// <summary>여러 방은 1분 간격으로 하나씩, 이른 예약부터.</summary>
@@ -321,6 +401,25 @@ public sealed class RoomCutTests : IDisposable
         await Until(ch, "idle");
         Assert.Equal(id, Now.Cut!.Id);
         Assert.StartsWith("잇지 못했어요", Now.Cut.Note);
+    }
+
+    /// <summary>이은 답이 또 끝나지 못하면 줄이 남는다 — 사용자가 멈춘 것은 빼고. 또 한도에 걸린 줄은 첫 끊김의 때를 잇는다.</summary>
+    [Fact]
+    public void Continue_ThatFailsAgain_KeepsTheCut()
+    {
+        var first = DateTimeOffset.Now.AddHours(-5);
+        var cut = new RoomCut("cut", CutReason.App, first);
+        static RunResult Ended(bool ok, bool cancelled = false, LimitHit? limit = null) => new(ok, cancelled, ok ? null : "까닭", null, null, null, 0, 0, null) { Limit = limit };
+        RoomCut? Next(RunResult result, bool said = true, bool resume = true) => RoomHub.NextCut(cut, result, said, resume, DateTimeOffset.Now);
+
+        var failed = Next(Ended(false))!;
+        Assert.Equal((cut.Id, true), (failed.Id, failed.Note is { Length: > 0 }));
+        var limited = Next(Ended(false, limit: new("5시간", DateTimeOffset.Now)))!;
+        Assert.Equal((CutReason.Limit, first), (limited.Reason, limited.StartedAt));
+        Assert.Null(Next(Ended(true)));
+        Assert.Null(Next(Ended(false, cancelled: true)));
+        Assert.Null(Next(Ended(false), resume: false)); // 새 말은 끊긴 답을 대신한다
+        Assert.Same(cut, Next(Ended(true), said: false, resume: false)); // 하위 방 보고 · 자동 답
     }
 
     /// <summary>되돌리면 줄도 사라지고, 되살리면 예약 없이 돌아온다.</summary>

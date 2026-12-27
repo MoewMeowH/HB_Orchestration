@@ -119,14 +119,33 @@ public sealed class CodexRoomTests : IDisposable
     public async Task Turn_LoggedPrompt_LeavesQueueFileBeforeAnswer()
     {
         var room = CodexRoom();
+        var file = Path.Combine(_options.DataFolder, "room-queue", room.Id + ".json");
         bool? left = null;
         _setup = s => s.OnTurn = async f =>
         {
-            left = File.Exists(Path.Combine(_options.DataFolder, "room-queue", room.Id + ".json"));
+            for (var i = 0; i < 200 && File.Exists(file); i++) await Task.Delay(50); // Codex가 받았다는 답 뒤에 뺀다
+            left = File.Exists(file);
             await f.CompleteTurnAsync();
         };
         await RunToEnd(room, "안녕");
         Assert.False(left);
+    }
+
+    /// <summary>Codex가 말을 받기 전에 앱이 꺼지면 "보내지 못한 말"로 남고, 이을 답으로 보지 않는다.</summary>
+    [Fact]
+    public async Task Exit_BeforeCodexTakesThePrompt_KeepsItUnsent()
+    {
+        var room = CodexRoom();
+        _setup = s => s.Hold.Add("turn/start");
+        Assert.Null(_hub.Send(room.Id, "안녕"));
+        for (var i = 0; i < 400 && _servers.Count < 1; i++) await Task.Delay(50);
+        await Last().HeldSeen.Task.WaitAsync(Wait);
+        // 앱이 이때 강제로 꺼졌다고 본다 — 디스크에 남은 것만으로 다시 켠다
+        using var next = NewHub();
+        next.MarkCuts();
+        Assert.Null(_store.Get(room.Id)!.Cut);
+        Assert.Equal("안녕", Assert.Single(new RoomQueues(() => _options.DataFolder).Read(room.Id)!).Text);
+        _hub.Stop(room.Id);
     }
 
     [Fact]

@@ -31,12 +31,19 @@ public sealed partial class RoomHub
         foreach (var room in store.All())
         {
             if (room is not { RunStartedAt: { } started, DeletedAt: null }) continue;
-            if (Queues?.Read(room.Id) is { } left && left.Any(m => m.Unsure == true)) continue;
-            var size = room.IsCodexConductor ? null : transcripts.Size(room.SessionId);
-            if (!room.IsCodexConductor && (size is null || size == room.KnownSize)) continue;
+            if (Queues is { } queues && (queues.Read(room.Id) is not { } left || left.Any(m => m.Running))) continue;
             try
             {
-                store.Update(room.Id, r => r with { Cut = new RoomCut(NewCutId(), CutReason.App, started), RunStartedAt = null, KnownSize = size ?? r.KnownSize });
+                var size = room.IsCodexConductor ? null : transcripts.Size(room.SessionId);
+                if (!room.IsCodexConductor && (size is null || size == room.KnownSize)) continue;
+                store.Update(room.Id, r => r with
+                {
+                    Cut = new RoomCut(NewCutId(), CutReason.App, r.Cut?.StartedAt ?? started)
+                    {
+                        Note = r.Cut?.ReserveAt is null ? null : "한도가 풀리면 이어서 하기로 한 예약은 없앴어요",
+                    },
+                    RunStartedAt = null, KnownSize = size ?? r.KnownSize,
+                });
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 말에 알림이 뜬다
         }
@@ -45,27 +52,36 @@ public sealed partial class RoomHub
     private static string NewCutId() => Guid.NewGuid().ToString("N")[..10];
 
     /// <summary>
-    /// 턴이 끝나면(end 알림 전에 — 화면이 그때 대화를 다시 받는다): 한도에 걸렸으면 끊긴 답 줄을 만들고, 말을 보낸 턴이 한도 말고 다르게 끝났으면 앞의 줄을 지운다.
-    /// 말이 없는 턴(하위 방 보고 · 자동 답)은 앞의 줄을 그대로 둔다 — 끊긴 답을 이은 것이 아니다. 앱을 끄는 중이면 다음에 켤 때 <see cref="MarkCuts"/>가 한다.
+    /// 턴이 끝난 뒤의 끊긴 답 줄: 한도에 걸렸으면 새로 만들고, 말을 보낸 턴이 다르게 끝났으면 지운다 — 이은 답이 실패하면(중지 말고) 남겨 다시 누를 수 있게.
+    /// 말이 없는 턴(하위 방 보고 · 자동 답)은 앞의 줄을 그대로 둔다 — 끊긴 답을 이은 것이 아니다.
     /// </summary>
-    private void SettleCut(string roomId, Live live, RunResult result, bool said, bool resume)
+    internal static RoomCut? NextCut(RoomCut? cut, RunResult result, bool said, bool resume, DateTimeOffset startedAt)
     {
-        if (_disposed || store.Get(roomId) is not { } room) return;
-        var cut = room.Cut;
-        if (result.NotStarted)
-        {
-            if (resume && cut is not null) cut = cut with { Note = "잇지 못했어요: " + result.Error };
-        }
-        else if (result.Limit is { } limit && (said || cut is null))
-            cut = new RoomCut(NewCutId(), CutReason.Limit, live.StartedAt) { Window = limit.Window, ResetsAt = limit.ResetsAt };
-        else if (said) cut = null;
-        if (cut != room.Cut) SaveCut(live, cut);
+        var resumed = resume ? cut : null;
+        if (result.NotStarted) return resumed is null ? cut : resumed with { Note = "잇지 못했어요: " + result.Error };
+        if (result.Limit is { } limit && (said || cut is null))
+            return new RoomCut(NewCutId(), CutReason.Limit, resumed?.StartedAt ?? startedAt) { Window = limit.Window, ResetsAt = limit.ResetsAt };
+        if (resumed is not null && !result.Ok && !result.Cancelled) return resumed with { Note = "이어서 한 답도 끝나지 못했어요" };
+        return said ? null : cut;
     }
 
-    /// <summary>끊긴 답 줄을 바꿔 남긴다. 까닭, 되면 null.</summary>
-    private string? SaveCut(Live live, RoomCut? cut)
+    /// <summary>
+    /// 턴 결과와 함께 저장하지 못한 끊긴 답 줄을 저장한다 (결과를 방 색인에 적지 않는 길 · 저장 실패). end 알림 전에 — 화면이 그때 대화를 다시 받는다.
+    /// 앱을 끄는 중이면 다음에 켤 때 <see cref="MarkCuts"/>가 한다.
+    /// </summary>
+    private void SettleCut(Live live, RunResult result)
     {
-        try { store.Update(live.Id, r => r with { Cut = cut }); }
+        if (_disposed || live.CutSaved || store.Get(live.Id) is not { } room) return;
+        var cut = NextCut(room.Cut, result, live.Said, live.Resuming, live.StartedAt);
+        if (cut != room.Cut && SaveCut(live, cut) is { } error) Notice(live, "끊긴 답 줄을 " + error);
+    }
+
+    private string? SaveCut(Live live, RoomCut? cut) => SaveCut(live, r => r with { Cut = cut });
+
+    /// <summary>끊긴 답 줄을 바꿔 남긴다. 까닭, 되면 null.</summary>
+    private string? SaveCut(Live live, Func<Room, Room> change)
+    {
+        try { store.Update(live.Id, change); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return "저장하지 못했어요: " + ex.Message; }
         lock (live.Gate) Broadcast(live, new LiveEvent("cut"));
         return null;
@@ -93,8 +109,9 @@ public sealed partial class RoomHub
 
     public string? Unreserve(string roomId, string cutId) => OnCut(roomId, cutId, (_, live, cut) => SaveCut(live, cut with { ReserveAt = null }));
 
-    /// <summary>끊긴 답 줄을 닫는다 — 잇지 않는다. 까닭, 되면 null.</summary>
-    public string? DismissCut(string roomId, string cutId) => OnCut(roomId, cutId, (_, live, _) => SaveCut(live, null));
+    /// <summary>끊긴 답 줄을 닫는다 — 잇지 않는다. 같은 말을 하는 "마지막 실행 실패"도 지운다. 까닭, 되면 null.</summary>
+    public string? DismissCut(string roomId, string cutId) => OnCut(roomId, cutId, (_, live, cut) =>
+        SaveCut(live, r => r with { Cut = null, LastError = r.LastError == CutText(cut) ? null : r.LastError }));
 
     /// <summary>방이 쉬고 화면이 본 줄이 아직 있을 때만 — 두 번 누르기 · 다른 화면에서 이미 누른 것을 거른다.</summary>
     private string? OnCut(string roomId, string cutId, Func<Room, Live, RoomCut, string?> act)
@@ -110,9 +127,9 @@ public sealed partial class RoomHub
     }
 
     private static string ResumeText(Room room, RoomCut cut) =>
-        $"{RoomRelay.ResumeHead}\n\n" + (cut.Reason == CutReason.App
-            ? "앞 답이 앱이 꺼지면서 도중에 끊겼어요. 끊긴 곳부터 이어서 해 주세요. 끊길 때 하던 명령 · 파일 고치기는 이미 됐을 수 있으니, 다시 하기 전에 됐는지 먼저 확인해 주세요."
-            : "앞 답이 구독 한도에 걸려 도중에 끊겼어요. 끊긴 곳부터 이어서 해 주세요. 아직 답하지 못한 말이 있으면 그것도 이어서 해 주세요.")
+        $"{RoomRelay.ResumeHead}\n\n앞 답이 {(cut.Reason == CutReason.App ? "앱이 꺼지면서" : "구독 한도에 걸려")} 도중에 끊겼어요. 끊긴 곳부터 이어서 해 주세요."
+        + " 끊길 때 하던 명령 · 파일 고치기는 이미 됐을 수 있으니, 다시 하기 전에 됐는지 먼저 확인해 주세요."
+        + (cut.Reason == CutReason.Limit ? " 아직 답하지 못한 말이 있으면 그것도 이어서 해 주세요." : "")
         + (room.Report is { } report && report.At >= cut.StartedAt ? " 총괄 방에는 이미 보고했으니 달라진 것이 없으면 다시 보고하지 마세요." : "");
 
     /// <summary>예약한 답 가운데 때가 된 것을 하나 잇는다 (<see cref="ReservationWorker"/>). 이을 수 없으면 예약을 없애고 까닭을 줄에 남긴다.</summary>
@@ -120,22 +137,26 @@ public sealed partial class RoomHub
     {
         var due = store.All().Where(r => r is { DeletedAt: null, Cut.ReserveAt: { } at } && at <= now).OrderBy(r => r.Cut!.ReserveAt).ToList();
         foreach (var room in due)
+            try { RunReservation(room, room.Cut!, now); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 차례에 다시 — 다른 방은 막지 않는다
+    }
+
+    private void RunReservation(Room room, RoomCut cut, DateTimeOffset now)
+    {
+        var why = now - cut.ReserveAt > ReserveLate ? "예약한 때가 30분 넘게 지나서"
+            // 다른 모델에만 걸리는 창(seven_day_overage_included 등)은 보지 않는다
+            : Limits?.Claude()?.Windows.Any(w => w.Name is "five_hour" or "seven_day" && RateLimitEvent.IsBlocked(w) && w.ResetsAt > now) == true ? "아직 다른 한도에 걸려 있어서"
+            : !IsResting(room.Id) && room.KnownSize is { } known && transcripts.Size(room.SessionId) != known ? "그 사이 이 대화를 앱 밖에서 이어 써서"
+            : null;
+        if (why is null)
         {
-            var cut = room.Cut!;
-            var why = now - cut.ReserveAt > ReserveLate ? "예약한 때가 30분 넘게 지나서"
-                : Limits?.Claude()?.Windows.Any(w => RateLimitEvent.IsBlocked(w) && w.ResetsAt > now) == true ? "아직 다른 한도에 걸려 있어서"
-                : !IsResting(room.Id) && room.KnownSize is { } known && transcripts.Size(room.SessionId) != known ? "그 사이 이 대화를 앱 밖에서 이어 써서"
-                : null;
-            if (why is null)
-            {
-                if (now - _reservedAt < ReserveGap) continue;
-                var error = Continue(room.Id, cut.Id, reserved: true);
-                if (error is null) _reservedAt = now;
-                if (error is null or CutBusy or CutGone or StartsHeldError) continue; // 못 보낸 것은 다음 차례에 다시
-                why = $"보내지 못해서({error})";
-            }
-            OnCut(room.Id, cut.Id, (_, live, c) => c.ReserveAt is null ? null : SaveCut(live, c with { ReserveAt = null, Note = why + " 저절로 잇지 않았어요" }));
+            if (now - _reservedAt < ReserveGap) return;
+            var error = Continue(room.Id, cut.Id, reserved: true);
+            if (error is null) _reservedAt = now;
+            if (error is null or CutBusy or CutGone or StartsHeldError) return; // 못 보낸 것은 다음 차례에 다시
+            why = $"보내지 못해서({error})";
         }
+        OnCut(room.Id, cut.Id, (_, live, c) => c.ReserveAt is null ? null : SaveCut(live, c with { ReserveAt = null, Note = why + " 저절로 잇지 않았어요" }));
     }
 }
 

@@ -202,10 +202,11 @@ switch ($mode) {
     }
     'limit' {
         # subscription limit (real shape, 2.1.358): 'limit 3600' = the 5-hour window opens again in 3600 seconds, 'limit' alone = no window told.
+        # 'limit 3600 again' = no rate_limit_event (the CLI sends it once per process), 'limit 3600 other' = a window of another model is shut too.
         # The user line and a synthetic assistant line reach the transcript, then the result says success + is_error + api_error.
         $utf8 = New-Object Text.UTF8Encoding $false
         $now = [DateTime]::UtcNow
-        $after = ($body.Trim() -split '\s+')[1]
+        $after, $how = ($body.Trim() -split '\s+')[1, 2]
         $shown = "You've hit your 5-hour limit"
         $lines = @(
             ('{"type":"user","timestamp":"' + $now.ToString('o') + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'),
@@ -214,7 +215,12 @@ switch ($mode) {
         [IO.File]::AppendAllText($Transcript, (($lines -join "`n") + "`n"), $utf8)
         if ($after) {
             $at = [DateTimeOffset]::UtcNow.AddSeconds([int]$after).ToUnixTimeSeconds()
-            Emit ('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":' + $at + ',"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":' + $at + ',"status":"rejected"},"seven_day":{"utilization":0.6,"resetsAt":' + ($at + 86400) + ',"status":"allowed"}}}}')
+            $info = '"status":"rejected","resetsAt":' + $at + ',"rateLimitType":"five_hour","isUsingOverage":false'
+            $other = if ($how -eq 'other') { ',"seven_day_overage_included":{"utilization":1,"resetsAt":' + ($at + 86400) + ',"status":"rejected"}' }
+            if ($how -ne 'again') {
+                Emit ('{"type":"rate_limit_event","rate_limit_info":{' + $info + ',"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":' + $at + ',"status":"rejected"},"seven_day":{"utilization":0.6,"resetsAt":' + ($at + 86400) + ',"status":"allowed"}' + $other + '}}}')
+            }
+            Emit ('{"type":"assistant","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"' + $shown + '"}]},"parent_tool_use_id":null,"error":"rate_limit","api_error":"usage_limit_reached","api_error_params":{"rate_limit_info":{' + $info + '},"limit_kind":"session"}}')
         }
         Emit ('{"type":"result","subtype":"success","is_error":true,"api_error":"usage_limit_reached","api_error_status":429,"result":"' + $shown + '","total_cost_usd":0,"permission_denials":[]}')
     }

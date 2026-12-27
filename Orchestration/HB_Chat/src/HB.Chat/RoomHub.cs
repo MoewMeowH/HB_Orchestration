@@ -195,6 +195,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// </summary>
         public int PartialLogged;
         public bool TurnLogged;
+
+        /// <summary>이 턴이 말을 보낸 턴인지(하위 방 보고 · 자동 답은 아님) · 끊긴 답을 잇는 턴인지 · 끊긴 답 줄을 결과와 함께 이미 저장했는지 (<see cref="NextCut"/>).</summary>
+        public bool Said, Resuming, CutSaved;
         public ToolUse? Tool;
         /// <summary>이 턴의 경고 — 여럿이면 줄바꿈으로 이어 다 보인다 (화면 칸은 하나).</summary>
         public string? Notice;
@@ -858,6 +861,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 }
                 live.PickUsed = false;
                 live.Current = text;
+                (live.Said, live.Resuming, live.CutSaved) = (text is not null && reports is null, text is not null && resume, false);
                 live.StartedAt = DateTimeOffset.Now;
                 live.Reports = reports;
                 ClearPartial(live);
@@ -913,7 +917,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 try { await Task.WhenAll(settling).WaitAsync(ApprovalSettleWait); } catch (TimeoutException) { }
 
             EndRedo(roomId);
-            SettleCut(roomId, live, result, said: text is not null && reports is null, resume);
+            SettleCut(live, result);
 
             // live.Cts를 잠금 안에서 먼저 비운 뒤 Dispose한다: Stop · Dispose가 해제된 CTS에 Cancel하지 않게.
             lock (live.Gate)
@@ -1562,6 +1566,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (_disposed && result.Cancelled) return result;
         var size = transcripts.Size(room.SessionId);
         var forkRead = forked ? ForkReadUpTo(room.SessionId) : null;
+        _rooms.TryGetValue(room.Id, out var live);
         try
         {
             store.Update(room.Id, r => r with
@@ -1578,15 +1583,17 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
+                Cut = live is null ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
                 RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)
                 Status = result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,
             });
+            if (live is not null) live.CutSaved = true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // 방 색인이 깨졌거나 저장하지 못했다 — 결과는 화면에 그대로 보낸다 (RoomStore는 저장 실패 때 메모리도 되돌린다).
-            if (_rooms.TryGetValue(room.Id, out var live)) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했어요 (답은 그대로 있어요): {ex.Message}");
+            if (live is not null) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했어요 (답은 그대로 있어요): {ex.Message}");
         }
         return result;
     }
@@ -1713,6 +1720,9 @@ public sealed record QueuedMessage(string Id, string Text)
 
     /// <summary>이 말이 전하는 하위 방 보고 ID (<see cref="RoomHub.DeliverReports"/>). 보통 말은 null.</summary>
     internal IReadOnlyList<string>? Reports { get; init; }
+
+    /// <summary>큐 파일에서 읽은 말 가운데 앱이 꺼질 때 보내던 그 말 — 더 예전에 남은 <see cref="Unsure"/>와 가른다 (<see cref="RoomHub.MarkCuts"/>).</summary>
+    internal bool Running { get; init; }
 
     /// <summary>총괄 방이 보낸 글 (<see cref="RoomHub.Relay"/>) — 차례가 오면 관계 · 권한을 다시 본다.</summary>
     internal bool FromLead { get; init; }

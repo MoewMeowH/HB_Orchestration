@@ -15,7 +15,7 @@ public sealed partial class RoomHub
     {
         if (live.UnsentLoaded || Queues is null) return true;
         if (Queues.Read(live.Id) is not { } left) return false;
-        live.Unsent.AddRange(left);
+        live.Unsent.AddRange(left.Select(m => m with { Running = false }));
         return live.UnsentLoaded = true;
     }
 
@@ -29,7 +29,7 @@ public sealed partial class RoomHub
         var error = !LoadUnsent(live) ? "앞서 남은 말의 파일을 읽지 못했어요" : Queues.Save(live.Id,
         [
             .. live.Unsent,
-            .. live.Running is { } running ? [running with { Unsure = true }] : Array.Empty<QueuedMessage>(),
+            .. live.Running is { } running ? [running with { Unsure = true, Running = true }] : Array.Empty<QueuedMessage>(),
             .. live.Pending.Where(p => p.Kept),
         ]);
         if (error is not null)
