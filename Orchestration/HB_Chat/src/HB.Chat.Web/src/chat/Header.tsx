@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatJson, RoomStatus } from "../api-types";
+import { forkRoom, trashRoom } from "../rooms/actions";
 import { errorText, post, roomUrl } from "../shared/api";
 import { tokens } from "../shared/format";
 import { Icon } from "../shared/Icons";
@@ -34,14 +35,8 @@ export function Header(p: HeaderProps) {
     setError(null);
     try { await work(); } catch (e) { setError(errorText(e)); }
   };
-  const fork = () => {
-    if (!confirm("이 대화를 이어받는 갈래 방을 만들까요?\n새 방에 첫 말을 보낼 때 그때까지의 이 방 대화를 복사해요. 그 전에 이 방에서 더 나눈 대화도 들어가요.")) return;
-    void act(async () => p.onPick(((await (await post(room, "Fork", {})).json()) as { id: string }).id));
-  };
-  const trash = () => {
-    if (!confirm("이 방을 휴지통에 넣을까요?\n30일 뒤 지워요. 그 전에는 되살릴 수 있고, 세션 기록은 남아요.")) return;
-    void act(async () => { await post(room, "Trash", {}); p.onPick(null); });
-  };
+  const fork = () => void act(async () => { const id = await forkRoom(room, "이 대화"); if (id) p.onPick(id); });
+  const trash = () => void act(async () => { if (await trashRoom(room, "이 방")) p.onPick(null); });
   const line = status?.needsAction ? `할 일: ${status.needsAction}` : status?.detail;
   const label = p.alert?.text ?? (face.label || p.idle);
   return (
@@ -51,7 +46,7 @@ export function Header(p: HeaderProps) {
         {chat && <span className="avatar face">{face.url && <img src={face.url} alt="" />}<span className="avatar-letter">{chat.conductor.letter}</span></span>}
         <div className="hdr-text">
           {renaming
-            ? <Rename room={room} title={p.title} onDone={(saved) => { setRenaming(false); if (saved) p.onRenamed(); }} onError={setError} />
+            ? <Rename room={room} title={p.title} onDone={(title) => { setRenaming(false); if (title !== null) p.onRenamed(); }} onError={setError} />
             : <h1 className="hdr-title" title={p.gone ? p.title : `${p.title}\n두 번 누르면 이름 바꾸기`} onDoubleClick={() => { if (!p.gone) setRenaming(true); }}>{p.title}</h1>}
           <div className="hdr-line">
             <span className={`hdr-sub ${p.alert?.tone ?? ""}`} role="status">{label}</span>
@@ -97,8 +92,8 @@ function Context({ used, size, max }: { used: number; size?: number | null; max?
   );
 }
 
-/** Enter · 칸을 떠나면 저장, Esc면 그만. 비우면 첫 말이 제목이 된다. */
-function Rename({ room, title, onDone, onError }: { room: string; title: string; onDone: (saved: boolean) => void; onError: (text: string) => void }) {
+/** Enter · 칸을 떠나면 저장, Esc면 그만. 비우면 첫 말이 제목이 된다. onDone은 저장한 이름, 저장하지 않았으면 null. */
+export function Rename({ room, title, onDone, onError }: { room: string; title: string; onDone: (title: string | null) => void; onError: (text: string) => void }) {
   const [text, setText] = useState(title);
   const done = useRef(false);
   const box = useRef<HTMLInputElement>(null);
@@ -106,8 +101,8 @@ function Rename({ room, title, onDone, onError }: { room: string; title: string;
   const finish = async (save: boolean) => {
     if (done.current) return;
     done.current = true;
-    if (!save || text.trim() === title) { onDone(false); return; }
-    try { await post(room, "Rename", { title: text }); onDone(true); } catch (e) { onError(errorText(e)); onDone(false); }
+    if (!save || text.trim() === title) { onDone(null); return; }
+    try { await post(room, "Rename", { title: text }); onDone(text.trim()); } catch (e) { onError(errorText(e)); onDone(null); }
   };
   return (
     <input ref={box} className="field rename" aria-label="방 이름" maxLength={200} placeholder="비우면 첫 말로" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void finish(true)}

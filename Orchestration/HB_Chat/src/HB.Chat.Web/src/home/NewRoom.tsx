@@ -6,8 +6,8 @@ import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { emptyDraft, subRequest, SubPicker, usePicks, type SubChoice } from "../side/SubPicker";
 
-/** 첫 화면: 방 색인 알림과 새 방 만들기. */
-export function NewRoom({ onPick, go }: { onPick: (id: string) => void; go: Go }) {
+/** 첫 화면: 방 색인 알림과 새 방 만들기. place는 옮겨 올 때마다 새 객체 — 그때 주소가 가리키는 작업 폴더를 고른다. */
+export function NewRoom({ place, onPick, go }: { place: { workspace: string | null }; onPick: (id: string) => void; go: Go }) {
   const { data, error, reload } = useJson<HomeJson>("/?handler=HomeJson", true, 0);
   return (
     <>
@@ -17,7 +17,7 @@ export function NewRoom({ onPick, go }: { onPick: (id: string) => void; go: Go }
         <>
           <StoreNotice data={data} />
           <Notices notices={data.notices} onChanged={reload} />
-          <Form data={data} onPick={onPick} go={go} />
+          <Form data={data} place={place} onPick={onPick} go={go} />
         </>
       )}
     </>
@@ -62,9 +62,12 @@ export function Notices({ notices, onChanged }: { notices: WorktreeNoticeJson[];
 
 const Options = ({ list }: { list: OptionJson[] }) => list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
 
-function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => void; go: Go }) {
+function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace: string | null }; onPick: (id: string) => void; go: Go }) {
   const [title, setTitle] = useState("");
-  const [workspace, setWorkspace] = useState(data.workspaces[0]?.name ?? "");
+  const asked = data.workspaces.find((w) => w.name.toLowerCase() === place.workspace?.toLowerCase())?.name;
+  const [workspace, setWorkspace] = useState(asked ?? (place.workspace ? "" : data.workspaces[0]?.name ?? "")); // 빈 글이면 고르라고 한 폴더가 등록에 없다 — 다른 폴더를 고른 척하지 않는다
+  const [seen, setSeen] = useState(place);
+  if (seen !== place) { setSeen(place); if (place.workspace) setWorkspace(asked ?? ""); }
   const [level, setLevel] = useState("Command");
   const [wantCodex, setWantCodex] = useState(false);
   // 엔진마다 고른 것을 따로 둔다 — 엔진을 오가도 남게
@@ -118,8 +121,10 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
   return (
     <form className="card-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
       <label><span>제목</span><input className="field" name="title" maxLength={200} placeholder="비우면 첫 말" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label><span>작업 폴더</span><select className="field" name="workspace" value={workspace} onChange={(e) => setWorkspace(e.target.value)}>{data.workspaces.map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}</select></label>
-      <p className="form-note muted note"><span className="mono">{folder?.path}</span> · 폴더는 {settings}에서 더해요</p>
+      <label><span>작업 폴더</span><select className="field" name="workspace" required value={workspace} onChange={(e) => setWorkspace(e.target.value)}>{!folder && <option value="" disabled>폴더 고르기</option>}{data.workspaces.map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}</select></label>
+      {folder
+        ? <p className="form-note muted note"><span className="mono">{folder.path}</span> · 폴더는 {settings}에서 더해요</p>
+        : <p className="form-note note warn-text" role="alert">그 폴더는 설정에 등록돼 있지 않아요. 다른 폴더를 고르거나 {settings}에서 더하세요.</p>}
       <fieldset>
         <legend>권한</legend>
         <div className="pills">{data.levels.map((l) => <label key={l.value} className={l.value === level ? "pill on" : "pill"}><input type="radio" name="level" value={l.value} checked={l.value === level} onChange={() => setLevel(l.value)} />{l.label}</label>)}</div>

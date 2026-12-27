@@ -43,6 +43,13 @@ public sealed class ChatApp : IDisposable
     /// <summary>Unity CLI의 답 (없으면 꺼진 에디터) — 진짜 에디터를 건드리지 않게.</summary>
     internal Func<AgyCall, string>? UnityCli { get; set; }
 
+    /// <summary>우클릭 메뉴가 열려 한 것 — 진짜 창을 띄우지 않는다. 터미널 · Rider가 이 PC에 있는지도 여기서 정한다.</summary>
+    public ConcurrentQueue<Launcher.Call> Opened { get; } = new();
+    public string? Terminal { get; set; } = @"C:\apps\wt.exe";
+    public string? Rider { get; set; } = @"C:\apps\rider64.exe";
+    /// <summary>Windows가 열지 못할 때의 예외 (없으면 열린 것으로).</summary>
+    public Exception? OpenFails { get; set; }
+
     public ChatApp() : this([]) { }
 
     /// <param name="settings">더할 설정 — 시험 앱 기본값보다 먼저다.</param>
@@ -78,6 +85,12 @@ public sealed class ChatApp : IDisposable
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
             b.ConfigureTestServices(s => s.AddSingleton(Cli.Tools()));
             b.ConfigureTestServices(s => s.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(), Path.Combine(Orchestration, "HB_Orchestration"))));
+            b.ConfigureTestServices(s => s.AddSingleton(new Launcher
+            {
+                Run = call => { if (OpenFails is { } why) return Task.FromException(why); Opened.Enqueue(call); return Task.CompletedTask; },
+                FindTerminal = () => Terminal,
+                FindRider = () => Rider,
+            }));
             // RoomHub를 Program.cs와 같은 모양으로 다시 등록하되 ProcessFactory만 더한다 (마지막 등록이 쓰인다)
             b.ConfigureTestServices(s => s.AddSingleton(sp =>
             {

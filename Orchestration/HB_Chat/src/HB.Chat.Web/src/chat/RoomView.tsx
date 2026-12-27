@@ -181,7 +181,7 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
   const idle = gone ? "" : (row && stateText(row)) || "쉬는 중";
   const othersBadge = others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null;
   return (
-    <>
+    <InsertContext value={insert}>
       <main className={dropping ? "main dropping" : "main"}>
         {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
@@ -204,10 +204,8 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
       </main>
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && !mini && (
-        <InsertContext value={insert}>
-          <Dock room={room} commands={dockCommands} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
-        </InsertContext>
+        <Dock room={room} commands={dockCommands} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
       )}
-    </>
+    </InsertContext>
   );
 }

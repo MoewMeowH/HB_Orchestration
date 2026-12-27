@@ -1,11 +1,15 @@
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, use, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
-import { errorText, post } from "../shared/api";
+import { Rename } from "../chat/Header";
+import { errorText, post, roomUrl } from "../shared/api";
+import { MenuContext } from "../shared/ContextMenu";
 import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
+import { launch } from "../shared/launch";
 import { inApp, roomPage, type Go } from "../shared/nav";
 import { shortcuts } from "../shared/shortcuts";
 import { useStoredSet } from "../shared/stored";
+import { copyFolder, forkRoom, pinRoom, trashRoom } from "./actions";
 import { LimitAlerts, Limits } from "./Limits";
 import { SearchHits } from "./Search";
 
@@ -22,10 +26,6 @@ export const stateTone = (r: RoomRow) => (isWaiting(r) ? "warn" : isRunning(r) ?
 const rowTone = { warn: " waits", run: " runs", rest: " rests", err: "" };
 const count = (n: number) => (n > 99 ? "99+" : String(n));
 
-/** 목록 맨 위에 고정 · 해제. 못 바꾸면 알린다. */
-export const pinRoom = (r: RoomRow, on: boolean, onDone: () => void) =>
-  post(r.id, "Pin", { on: String(on) }).then(onDone, (e: unknown) => alert(`고정을 바꾸지 못했어요 — ${errorText(e)}`));
-
 interface ListProps {
   rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null;
   company: boolean; onCompany: (on: boolean) => void; search: RefObject<HTMLInputElement | null>; query: string; onQuery: (text: string) => void;
@@ -38,7 +38,31 @@ export function RoomList(p: ListProps) {
   const [moving, setMoving] = useState(false); // 고른 방을 휴지통에 넣는 중
   const searching = query.trim() !== "";
   const waiting = rooms?.filter(isWaiting).length ?? 0;
+  const [renaming, setRenaming] = useState<{ id: string; rooms?: RoomRow[] } | null>(null); // 이름을 바꾸는 동안 목록은 그때 그대로 — 차례가 바뀌면 쓰던 칸이 초점을 잃어 저장된다
+  if (renaming && !renaming.rooms) setRenaming({ ...renaming, rooms: rooms! });
+  const [renamed, setRenamed] = useState<{ id: string; title: string; before: RoomRow[] } | null>(null); // 저장한 이름 — 새 목록이 올 때까지 옛 이름이 보이지 않게
+  const listed = renaming?.rooms ?? (renamed && rooms === renamed.before ? rooms.map((r) => (r.id === renamed.id ? { ...r, title: renamed.title } : r)) : rooms);
   const link = inApp(go);
+  const menus = use(MenuContext);
+  const tell = (e: unknown) => alert(`하지 못했어요 — ${errorText(e)}`);
+  const onMenu = (e: MouseEvent, r: RoomRow, sub: boolean) => menus.open(e, [
+    { name: "작업 폴더 열기", run: () => launch(r.id, "work") },
+    menus.terminal && { name: "터미널 열기", run: () => launch(r.id, "terminal") },
+    { name: "폴더 경로 복사", run: () => copyFolder(r.id, "work") },
+    "-",
+    !sub && { name: r.pinned ? "고정 해제" : "고정", run: () => void pinRoom(r, !r.pinned, p.onReload) },
+    { name: "이름 바꾸기", run: () => setRenaming({ id: r.id }) },
+    !r.codex && { name: "방 복제 (갈래)", run: () => void forkRoom(r.id, `"${r.title}" 방의 대화`).then((id) => { if (id) { p.onPick(id); p.onReload(); } }, tell) },
+    { name: "Markdown 내보내기", run: () => download(roomUrl(r.id, "Export")) },
+    "-",
+    { name: "휴지통으로", run: () => void trashRoom(r.id, `"${r.title}" 방`).then((done) => { if (done) { if (location.pathname === roomPage(r.id)) go("/"); p.onReload(); } }, tell) },
+  ]);
+  const onFolderMenu = (e: MouseEvent, r: RoomRow) => menus.open(e, [
+    { name: "이 폴더로 새 방", run: () => go(`/?workspace=${encodeURIComponent(r.workspace)}`) },
+    "-",
+    { name: "폴더 열기", run: () => launch(r.id, "root") },
+    { name: "폴더 경로 복사", run: () => copyFolder(r.id, "root") },
+  ]);
   const toggle = (id: string) => setPicking((now) => {
     const next = new Set(now);
     if (!next.delete(id)) next.add(id);
@@ -63,7 +87,8 @@ export function RoomList(p: ListProps) {
         <div className="rooms">
           {!rooms && !p.error && <p className="muted" role="status">방 목록을 받는 중…</p>}
           {rooms?.length === 0 && <p className="muted">아직 방이 없어요.</p>}
-          {rooms && <Groups rooms={rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} onPinned={p.onReload} />}
+          {listed && <Groups rooms={listed} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} onPinned={p.onReload}
+            renaming={renaming?.id ?? null} onRenamed={(title) => { setRenaming(null); if (title === null) return; if (title) setRenamed({ id: renaming!.id, title, before: rooms! }); p.onReload(); }} onMenu={onMenu} onFolderMenu={onFolderMenu} />}
         </div>
       )}
       <Limits limits={p.limits} onPick={p.onPick} />
@@ -76,7 +101,18 @@ export function RoomList(p: ListProps) {
   );
 }
 
-interface ItemProps { current: string | null; picked: ReadonlySet<string> | null; locked: boolean; onPick: (id: string) => void; onPinned: () => void }
+interface ItemProps {
+  current: string | null; picked: ReadonlySet<string> | null; locked: boolean; renaming: string | null;
+  onPick: (id: string) => void; onPinned: () => void; onRenamed: (title: string | null) => void; onMenu: (e: MouseEvent, r: RoomRow, sub: boolean) => void;
+}
+
+/** 링크를 누른 것처럼 내려받는다. */
+function download(url: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  a.click();
+}
 
 /** 총괄 방과 그 아래 하위 방들. 총괄 방이 목록에 없으면(휴지통) 하위 방은 제자리에. 차례는 가족 중 가장 최근 것 (받은 목록이 최근 순). */
 function families(rooms: RoomRow[]) {
@@ -96,7 +132,7 @@ const flip = (id: string) => (now: ReadonlySet<string>) => { const next = new Se
 const pinsKey = ":pins"; // 작업 폴더 이름에는 ':'이 들어가지 못한다
 
 /** 맨 위에 고정한 방, 그 아래 작업 폴더별 묶음 (하위 방은 총괄 방의 자리에). 고정한 방이 없고 폴더가 하나면 묶음 제목이 없다. 접어도 기다리는 방과 지금 방은 남긴다. */
-function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
+function Groups({ rooms, onFolderMenu, ...item }: { rooms: RoomRow[]; onFolderMenu: (e: MouseEvent, r: RoomRow) => void } & ItemProps) {
   const [closed, setClosed] = useStoredSet("hbchat.wsClosed");
   const [folded, setFolded] = useStoredSet("hbchat.subsClosed"); // 하위 방을 접은 총괄 방
   const groups = new Map<string, ReturnType<typeof families>>(); // 받은 목록이 최근 순이라 묶음도 최근 순
@@ -130,7 +166,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
     const unread = list.reduce((n, r) => n + r.unread, 0);
     return (
       <section key={key} className={key === pinsKey ? "ws pins" : "ws"} data-ws={key}>
-        <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))}>
+        <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))} onContextMenu={key === pinsKey ? undefined : (e) => onFolderMenu(e, fams[0]!.top)}>
           <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{key === pinsKey ? "고정" : fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
           {running > 0 && <span className="run-text">실행 중 {running}</span>}
@@ -142,14 +178,17 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
   });
 }
 
-function Room({ r, sub, current, picked, locked, onPick, onPinned }: { r: RoomRow; sub?: boolean } & ItemProps) {
+function Room({ r, sub = false, current, picked, locked, renaming, onPick, onPinned, onRenamed, onMenu }: { r: RoomRow; sub?: boolean } & ItemProps) {
   const state = stateText(r);
+  const face = (
+    <span className="av">
+      {r.faceUrl ? <img src={r.faceUrl} alt="" /> : [...r.title][0]}
+      {state && <i className={`dot ${stateTone(r)}`} />}
+    </span>
+  );
   const inner = (
     <>
-      <span className="av">
-        {r.faceUrl ? <img src={r.faceUrl} alt="" /> : [...r.title][0]}
-        {state && <i className={`dot ${stateTone(r)}`} />}
-      </span>
+      {face}
       <span className="r-meta">
         <span className="r-top"><span className="r-name">{r.title}</span>{r.unread > 0 && <span className="r-badge" title="안 읽은 지휘자 말">{count(r.unread)}</span>}<time className="r-time" dateTime={r.lastAt}>{listTime(r.lastAt)}</time></span>
         <span className="r-sub">{state && <><span className={`r-state ${stateTone(r)}`}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
@@ -160,8 +199,9 @@ function Room({ r, sub, current, picked, locked, onPick, onPinned }: { r: RoomRo
   const on = r.id === current;
   const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}${state && rowTone[stateTone(r)]}`;
   if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
+  if (renaming === r.id) return <div className={cls} data-room={r.id}>{face}<Rename room={r.id} title={r.title} onDone={onRenamed} onError={(text) => alert(`이름을 바꾸지 못했어요 — ${text}`)} /></div>;
   return (
-    <div className={r.pinned && !sub ? "room-row pinned" : "room-row"}>
+    <div className={r.pinned && !sub ? "room-row pinned" : "room-row"} onContextMenu={(e) => onMenu(e, r, sub)}>
       <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>
       {!sub && <Pin r={r} onPinned={onPinned} />}
     </div>

@@ -3,23 +3,26 @@ import { RoomView } from "./chat/RoomView";
 import { NewRoom } from "./home/NewRoom";
 import { Trash } from "./home/Trash";
 import { Palette, type Command } from "./rooms/Palette";
-import { pinRoom, RoomList } from "./rooms/RoomList";
+import { pinRoom } from "./rooms/actions";
+import { RoomList } from "./rooms/RoomList";
 import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
+import { ContextMenus } from "./shared/ContextMenu";
 import { mini, roomPage, type Go } from "./shared/nav";
 import { hears, isKey, shortcuts } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 
-type Place = { view: "home" | "trash" | "settings"; room: null; hash: string } | { view: "room"; room: string; hash: string };
+type Place = { view: "home" | "trash" | "settings"; room: null; hash: string; workspace: string | null } | { view: "room"; room: string; hash: string };
 
 function placeInUrl(): Place {
   const room = /^\/Room\/([^/]+)/i.exec(location.pathname)?.[1];
   const { hash } = location;
   if (room) return { view: "room", room, hash };
-  const trash = ["1", "true"].includes(new URLSearchParams(location.search).get("trash") ?? "");
-  return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash };
+  const query = new URLSearchParams(location.search);
+  const trash = ["1", "true"].includes(query.get("trash") ?? "");
+  return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash, workspace: query.get("workspace") };
 }
 
 /** 테마. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
@@ -123,7 +126,7 @@ export function App() {
   const onList = () => showList(narrow ? !listOpen : true);
   const page = { onList, onRooms: load, onTheme: themeSoon };
   return (
-    <div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
+    <ContextMenus terminal={!!side?.terminal} rider={!!side?.rider}><div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
       {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room}
         company={company} onCompany={setCompany} search={search} query={query} onQuery={setQuery} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
@@ -132,10 +135,10 @@ export function App() {
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
         : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} go={go} /></Page>
-        : <Page title="새 방" {...page}><NewRoom onPick={pick} go={go} /></Page>}</RoomsContext>
+        : <Page title="새 방" {...page}><NewRoom place={place} onPick={pick} go={go} /></Page>}</RoomsContext>
       {asking && <Palette box={palette} rooms={rooms} current={room} commands={asking} onRoom={(id) => { if (id !== room) leave(roomPage(id)); }}
         onCommand={(id) => commands().find((c) => c.id === id)?.run()} onSearch={searchFor} onClosed={() => setAsking(null)} />}
-    </div>
+    </div></ContextMenus>
   );
 }
 

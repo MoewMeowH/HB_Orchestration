@@ -36,6 +36,9 @@ a { color: var(--accent); }
 .menu-items.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
 .menu-items > button, .menu-items > a { padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; text-decoration: none; cursor: pointer; }
 .menu-items > button:hover, .menu-items > a:hover, .menu-items > :focus-visible { background: var(--bg-hover); }
+.menu-items > hr { width: calc(100% - 12px); margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
+.ctx-menu { position: fixed; inset: auto; margin: 0; max-height: calc(100vh - 8px); overflow-y: auto; outline: none; }
+.ctx-menu:not(:popover-open) { display: none; }
 .menu-note { padding: 6px 10px 4px; overflow-wrap: anywhere; }
 .banner { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); font-size: 12.5px; white-space: pre-line; overflow-wrap: anywhere; }
 .banner.warn { border-color: var(--ochre); } .banner.err { border-color: var(--rose); }

@@ -1,9 +1,11 @@
-import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { memo, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { ChatJson, MessageJson, UndoOutcome, UndoPreview } from "../api-types";
 import type { Card } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
+import { MenuContext, type MenuItems } from "../shared/ContextMenu";
 import { copyCode } from "../shared/copyCode";
+import { mini } from "../shared/nav";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import { CutLine } from "./Cut";
@@ -11,6 +13,7 @@ import { UnityCheckLine } from "./UnityCheck";
 import { clearOffered, offerDraft, type Quote } from "./draft";
 import { preparing, withSource } from "./enrich";
 import { MovedContext } from "./DocCard";
+import { useFileMenu } from "./fileMenu";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
@@ -200,6 +203,25 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     e.preventDefault();
   };
 
+  const menus = use(MenuContext);
+  const fileMenu = useFileMenu(room);
+  const onContextMenu = (e: MouseEvent) => {
+    const at = e.target as Element;
+    const msg = at.closest(".msg, .relay");
+    if (!msg) return;
+    const picked = getSelection();
+    const copy: MenuItems = [picked && !picked.isCollapsed && picked.containsNode(msg, true) && { name: "고른 글 복사", run: () => { document.execCommand("copy"); } }]; // Ctrl+C와 같게 — 수식 · 표도 그대로
+    const file = fileAt(at);
+    if (file) { fileMenu(e, { ...file, view: mini ? undefined : () => onFile(file), before: copy }); return; }
+    if (at.closest("a[href], img, canvas, svg")) return; // 링크 · 그림은 브라우저 메뉴 (새 탭 · 그림 저장)
+    const press = (name: string, button: string) => msg.querySelector(button) && { name, run: () => {
+      const now = msg.isConnected && msg.querySelector<HTMLElement>(button); // 메뉴를 띄워 둔 사이 새 답이 시작되면 단추가 사라진다
+      if (now) now.click();
+      else alert(`${name} — 그 사이 대화가 바뀌어 하지 못했어요. 메뉴를 다시 열어 보세요.`);
+    } };
+    menus.open(e, [...copy, press("원문 복사", ".copy-raw"), press("답장", ".reply"), "-", press("되돌리기", ".undo")]);
+  };
+
   const undone = (done: UndoOutcome) => {
     setUndoWarning(done.warning ?? null);
     if (done.prompt) offerDraft(room, done.prompt, done.step);
@@ -214,7 +236,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
   const blank = s.loaded && !s.busy && s.items.length + s.trailing.length + s.live.length + s.kept.length === 0;
   return (
-    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown}>
+    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown} onContextMenu={onContextMenu}>
       <div className="feed-in" ref={inner}>
         {missed && <div className="banner warn reach-fail" role="alert">{missed} <button type="button" className="btn" onClick={() => setMissed(null)}>닫기</button></div>}
         {children}

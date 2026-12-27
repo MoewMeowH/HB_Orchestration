@@ -107,6 +107,7 @@ export interface ChangeFileJson {
   oldPath?: string | null;
   status: string;
   staged: boolean;
+  gone: boolean;
   origin: "Mine" | "Other" | "Unknown";
   otherName?: string | null;
   otherCount: number;
@@ -129,6 +130,7 @@ export interface ChangesJson {
   orphans: DiffComment[];
   addCommand?: string | null;
   addPrompt?: string | null;
+  under?: string | null;
 }
 
 export interface ChatJson {
@@ -894,6 +896,7 @@ export interface RoomRow {
   needsYou: boolean;
   lead?: string | null;
   pinned: boolean;
+  codex: boolean;
 }
 
 export interface RoomStatus {
@@ -994,6 +997,8 @@ export interface ShownView {
 export interface SideJson {
   trash: number;
   cliBanner?: string | null;
+  terminal: boolean;
+  rider: boolean;
 }
 
 export interface SideRun {
@@ -1152,6 +1157,11 @@ export interface UnityRowJson {
 export interface VisitView {
   call: string;
   agents: string[];
+}
+
+export interface WorkFoldersJson {
+  work?: string | null;
+  root?: string | null;
 }
 
 export interface WorkJson {
