@@ -36,6 +36,10 @@ button.f-row:hover { border-color: var(--accent); }
 .st.add, .origin.mine { color: var(--sage); } .st.mod, .origin.other { color: var(--ochre); } .st.del { color: var(--rose); }
 .origin { flex: none; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 
+.answer-pick { width: 100%; margin-bottom: 8px; }
+.f-row .why { flex: none; max-width: 60%; }
+.answer-diff { margin: 0 0 8px; } .answer-diff .ln { cursor: default; } .answer-diff .diff { max-height: 60vh; overflow-y: auto; }
+
 .diff { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); overflow-x: auto; font: 11.5px/18px var(--mono); }
 .diff-in { width: max-content; min-width: 100%; }
 .chunk { content-visibility: auto; }
