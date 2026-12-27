@@ -572,6 +572,7 @@ export interface MessagesJson {
   undoLine?: number | null;
   undone?: UndoneJson | null;
   cut?: CutJson | null;
+  unity?: UnityJson | null;
 }
 
 export interface ModeAgent {
@@ -1110,6 +1111,15 @@ export interface UndoneJson {
   text: string;
 }
 
+export interface UnityJson {
+  id: string;
+  text: string;
+  errors: string[];
+  total: number;
+  canFix: boolean;
+  canRecheck: boolean;
+}
+
 export interface UnityRowJson {
   name: string;
   path: string;
@@ -1136,6 +1146,8 @@ export interface WorkJson {
   unityError?: string | null;
   unityWarnings: string[];
   unity: UnityRowJson[];
+  unityCheck: boolean;
+  unityCheckError?: string | null;
   rooms: RoomTitleJson[];
 }
 

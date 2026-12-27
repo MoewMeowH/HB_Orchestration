@@ -40,6 +40,9 @@ public sealed class ChatApp : IDisposable
     /// <summary>설정 화면 CLI 도구의 가짜 실행기 (돌린 명령 기록 · 설치 버전).</summary>
     public FakeCli Cli { get; } = new();
 
+    /// <summary>Unity CLI의 답 (없으면 꺼진 에디터) — 진짜 에디터를 건드리지 않게.</summary>
+    internal Func<AgyCall, string>? UnityCli { get; set; }
+
     public ChatApp() : this([]) { }
 
     /// <param name="settings">더할 설정 — 시험 앱 기본값보다 먼저다.</param>
@@ -86,6 +89,7 @@ public sealed class ChatApp : IDisposable
                     Browser = sp.GetRequiredService<AgentBrowser>(),
                     Queues = new RoomQueues(() => options.Value.DataFolder),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
+                    Unity = new UnityCheck { Run = (call, _, _) => Task.FromResult(new AgyProcessResult(0, UnityCli?.Invoke(call) ?? UnityCheckTests.None, "")) },
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,
                             Path.Combine(Dir, "tasks"), TranscriptPath(spec.SessionId)], workspace),

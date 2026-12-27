@@ -89,6 +89,7 @@
 .relay :is(.when, .reply) { float: right; margin-left: 10px; } .relay .when { font-size: 11.5px; color: var(--text-muted); } .relay.failed { border-color: var(--rose); }
 .system, .live-line, .bg-wait { text-align: center; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
 .system .when { margin-left: 6px; font-size: 11.5px; } .system :is(a, .link) { margin-left: 6px; }
+.unity-line :is(ul, details) { width: fit-content; max-width: 100%; margin: 4px auto 0; text-align: left; } .unity-line ul { padding: 0; list-style: none; font-size: 12px; } .unity-line summary { cursor: pointer; }
 .system .body, .system .body > div, .system .body p { display: inline; margin: 0; }
 .note.system { font-size: 12.5px; } .note.denied .body, .live-line.denied { color: var(--ochre); }
 .shown-pics, .shown-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

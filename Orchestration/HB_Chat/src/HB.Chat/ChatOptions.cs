@@ -235,6 +235,10 @@ public sealed class ChatOptions
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_unity_projects_not_bound__")]
     public WorkspaceStore? AppUnityProjects { get; set; }
 
+    /// <summary>코드를 고친 답 뒤의 컴파일 확인 설정 (데이터 폴더 unity-check.json). 켤 때 Program이 채운다 — 없으면 확인하지 않는다.</summary>
+    [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_unity_check_not_bound__")]
+    public UnityCheckStore? UnityCheck { get; set; }
+
     /// <summary>Unity CLI 실행 파일 (`unity mcp`를 띄운다). 비우면 %LOCALAPPDATA%\Unity\bin\unity.exe, 없으면 PATH의 unity.</summary>
     public string? UnityCliPath { get; set; }
 
@@ -272,16 +276,17 @@ public sealed class ChatOptions
         return null;
     }
 
-    /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다.</summary>
+    /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다. 절대 경로만 (<see cref="ResolveAgy"/>와 같은 까닭 — 컴파일 확인이 저절로 띄운다).</summary>
     public string? ResolveUnityCli()
     {
-        if (PathSet(PathStore.Unity) is { } set) return File.Exists(set) ? set : null;
+        if (PathSet(PathStore.Unity) is { } set) return Path.IsPathFullyQualified(set) && File.Exists(set) ? set : null;
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Unity", "bin", "unity.exe");
         if (File.Exists(local)) return local;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
+                if (!Path.IsPathFullyQualified(dir.Trim())) continue;
                 var candidate = Path.Combine(dir.Trim(), "unity.exe");
                 if (File.Exists(candidate)) return candidate;
             }

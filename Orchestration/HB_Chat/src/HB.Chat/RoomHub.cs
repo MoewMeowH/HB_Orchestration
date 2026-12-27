@@ -8,7 +8,7 @@ namespace HB.Chat;
 /// <summary>
 /// 방 화면에 보내는 실시간 알림 (SSE data 한 줄 = JSON 하나).
 /// kind: snapshot · start · delta · tool · denied · retry · end · queued · notice · idle · approval · approval-done · question · question-done ·
-/// files(지휘자가 보여 준 파일) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) ·
+/// files(지휘자가 보여 준 파일) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
 /// rooms(방 목록 줄이 바뀌었을 수 있음, Text = 그 방 ID — 어느 방이든).
 /// Prompt는 지금 처리 중인 사용자 말, Pending은 큐에서 기다리는 말들. Approval은 승인 카드(approval) · 끝난 카드의 ID(approval-done, Text = 결정).
 /// Question은 질문 카드(question) · 끝난 카드(question-done, Text = 결정 한 줄 — 3차 a).
@@ -240,6 +240,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>이번 턴이 쓰기 도구로 부른 파일 (경로 → 서브에이전트가 고쳤는지) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
         public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
         public int TurnCommands;
+
+        /// <summary>이번 턴의 .cs 쓰기 (도구 호출 ID → 경로). 실패 · 거절된 것은 뺀다. 잠금 안에서.</summary>
+        public readonly Dictionary<string, string> TurnCode = [];
+
+        /// <summary>Unity 컴파일 확인(<see cref="StartUnity"/>): 보이는 줄 · 도는 확인의 ID · 아직 확인하지 못한 코드가 있는 Unity 프로젝트 이름. 잠금 안에서.</summary>
+        public UnityLine? Unity;
+        public string? UnityRun;
+        public string? UnityDirty;
 
         /// <summary>이번 턴을 시작할 때의 할 일 파일들 (못 읽었으면 null). 턴을 도는 쪽만 쓴다.</summary>
         public IReadOnlyDictionary<string, string>? TurnTodo;
@@ -716,6 +724,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate)
         {
             live.Generation++;
+            if (live.UnityRun is not null) ClearUnity(live);
             if (live.Busy || Resting(live)) live.ReportHold = true;
             if (!keepQueue && live.Pending.Count > 0)
             {
@@ -842,6 +851,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                         continue;
                     }
                     Broadcast(live, new LiveEvent("idle") { Busy = false });
+                    CheckUnityWhenIdle(live);
                     if (!_disposed) _ = Task.Run(() => DeliverFor(roomId));
                     return;
                 }
@@ -868,6 +878,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.Tool = null;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
                 live.Notice = null;
+                (live.Unity, live.UnityRun) = (null, null); // 화면은 답하는 동안 줄을 숨긴다 — 여기서 알리면 start가 기록 받기를 기다린다
                 if (text is not null) SaveQueue(live);
                 cts = live.Cts = new CancellationTokenSource();
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
@@ -1082,15 +1093,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         (string Cli, string Project)? unity = null;
         if (ClaudeArgs.RunsCommands(room.Level) && room.UnityProject is { } unityProject)
         {
-            var why = o.UnityProjectPath(unityProject) is not { } projectPath ? $"Unity 프로젝트 '{unityProject}'가 설정에 없어요"
-                : !o.UnityProjects.ContainsKey(unityProject) && o.AppUnityProjects?.WhyUnusable(projectPath) is { } unsafeUnity ? $"Unity 프로젝트 '{unityProject}'를 지금은 쓸 수 없어요: {unsafeUnity}"
-                : o.ResolveUnityCli() is not { } cli ? "Unity CLI(unity.exe)를 찾지 못했어요 — 설정 → 연결 → 경로(Chat:UnityCliPath)"
-                : null;
-            if (why is null)
-            {
-                unity = (o.ResolveUnityCli()!, o.UnityProjectPath(unityProject)!);
-                unityName = unityProject;
-            }
+            unity = UnityTarget(o, unityProject, out var why);
+            if (unity is not null) unityName = unityProject;
             else Notice(live, why + " — 이번 실행은 Unity 연결 없이 돌아요.");
         }
         var baseOn = !room.McpOff.Contains(o.McpServer);
@@ -1447,6 +1451,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (tool.Path is { } edited) Edits?.Add(room.Id, edited, tool.Name);
             NoteTurnTools(live, tools, agent: ev is SubagentToolsEvent);
         }
+        ForgetFailedCode(live, ev);
         if (ev is UsageEvent calls)
             foreach (var call in calls.Tools)
             {
@@ -1686,6 +1691,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     public void Dispose()
     {
         _disposed = true;
+        _unityStop.Cancel();
         Shell.Dispose();
         foreach (var live in _rooms.Values)
         {

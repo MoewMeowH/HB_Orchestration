@@ -26,7 +26,7 @@ public sealed record RoomTitleJson(string Id, string? Title, string Shown, strin
 
 /// <summary>설정 "작업" 탭.</summary>
 public sealed record WorkJson(string McpServer, string? WorkspacesError, IReadOnlyList<string> WorkspaceWarnings, IReadOnlyList<WorkspaceRowJson> Workspaces,
-    AppWritesJson? AppWrites, string ChromeBrowser, string? UnityCli, string? UnityError, IReadOnlyList<string> UnityWarnings, IReadOnlyList<UnityRowJson> Unity,
+    AppWritesJson? AppWrites, string ChromeBrowser, string? UnityCli, string? UnityError, IReadOnlyList<string> UnityWarnings, IReadOnlyList<UnityRowJson> Unity, bool UnityCheck, string? UnityCheckError,
     IReadOnlyList<RoomTitleJson> Rooms);
 
 /// <summary>CLI 도구 한 줄. Command는 설치할 때 확인 창에 보일 명령(+ 안내), WhyNot은 올릴 수 없는 까닭.</summary>
@@ -110,6 +110,7 @@ public sealed partial class SettingsModel
             AppWrites is { } writes ? new(writes.Ask, writes.LoadError, writes.LoadWarnings, writes.SavedFolders()) : null, profiles.Store.ChromeBrowser() ?? "",
             UnityCli, UnityLoadError, UnityWarnings,
             [.. UnityRows.Select(u => new UnityRowJson(u.Entry.Name, u.Entry.Path, u.Entry.FromConfig, u.Exists, u.Unusable, u.Rooms, u.Measure))],
+            options.Value.UnityCheck?.On ?? false, options.Value.UnityCheck?.LoadError,
             [.. Rooms.Select(r => new RoomTitleJson(r.Room.Id, r.Room.Title, r.Title, r.Room.Workspace, RoomRules.LevelName(r.Room.Level)))]));
     }
 

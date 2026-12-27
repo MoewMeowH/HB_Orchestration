@@ -60,7 +60,8 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Post Shell", "/Room Post ShellStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash", "/Room Post TrustOff",
-        "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post Unreserve",
+        "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
+        "/Room Post UnityRecheck", "/Room Post Unreserve",
     ];
     private static readonly string[] BlockedPages = ["/Settings", "/House"];
 
