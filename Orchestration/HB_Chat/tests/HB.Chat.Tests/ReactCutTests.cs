@@ -59,6 +59,18 @@ public sealed class ReactCutTests(ChatApp app, ChatBrowser browser) : IClassFixt
         Assert.Equal((null, true), (app.Store.Get(room.Id)!.Cut, app.Store.Get(room.Id)!.LastError is null));
     }
 
+    /// <summary>화면을 열어 둔 채 한도가 풀리면 "풀려요"와 예약 단추가 사라진다.</summary>
+    [ReactFact]
+    public async Task Limit_LinePassesTheReset()
+    {
+        var room = await LimitedAsync("곧 풀리는 방");
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, Cut);
+        app.Store.Update(room.Id, r => r with { Cut = r.Cut! with { ResetsAt = DateTimeOffset.Now.AddSeconds(4) } });
+        Assert.Null(Hub.Unreserve(room.Id, app.Store.Get(room.Id)!.Cut!.Id)); // 화면이 새 시각을 받게
+        await page.WaitForAsync($"document.querySelectorAll('{Cut} button').length === 2 && !({Text}).includes('풀려요')", "풀림", ChatPage.TurnWait);
+        Assert.Equal("이어서 하기|닫기", await ButtonsAsync(page));
+    }
+
     /// <summary>잇는 말은 앱이 쓴 글이라 내 말풍선이 아니라 이름 붙은 상자로 보인다.</summary>
     [ReactFact]
     public async Task ResumeText_IsNotMyBubble()
