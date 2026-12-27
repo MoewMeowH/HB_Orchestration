@@ -1,12 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { postPage } from "../shared/api";
-import { fixedKeys, heldHotkey, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
+import { dropHeldKey, fixedKeys, heldHotkey, hotkeyBase, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
 import { Section, useSave, Warn } from "./parts";
 import { browserUse, everywhereNote, pick, whyNotEverywhere } from "./shortcutKeys";
 
 const giveUpMs = 20_000; // 누르지 않고 두면 그만둔다
 
-interface Line { id: Shortcut | HotkeyId; name: string; base: string; now: string; note?: string }
+/** held는 데스크톱 앱이 지금 듣는 키 — now를 등록하지 못하면 앞의 키로 듣는다. */
+interface Line { id: Shortcut | HotkeyId; name: string; base: string; now: string; held?: string; note?: string }
 
 const opens = ["palette", "waiting", "overview"] as const; // 단추가 따로 없는 것 — 키를 꺼도 여기서 연다
 
@@ -24,9 +25,9 @@ export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id:
   const desktop: Line[] = hotkeyIds.map((id) => {
     const now = hotkeyOf(id, saved);
     const { held, error } = heldHotkey(id, saved);
-    return { id, name: hotkeys[id].name, base: hotkeys[id].keys, now, note: error ? `${error} ${held ? `지금은 앞의 키 ${keyText(held)}로 들어요.` : "지금은 듣지 않아요."}` : undefined };
+    return { id, name: hotkeys[id].name, base: hotkeyBase(id, saved), now, held, note: error ? `${error} ${held ? `지금은 앞의 키 ${keyText(held)}로 들어요.` : "지금은 듣지 않아요."}` : undefined };
   });
-  const user = (combo: string, but: Line) => [...screen, ...desktop].find((l) => l.id !== but.id && l.now === combo);
+  const user = (combo: string, but: Line) => [...screen, ...desktop].find((l) => l.id !== but.id && (l.now === combo || l.held === combo));
   const isHotkey = (l: Line) => l.id in hotkeys;
 
   const send = (l: Line, handler: string, more: Record<string, string> = {}, text?: string) => {
@@ -47,6 +48,7 @@ export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id:
     const other = user(combo, l);
     const why = other ? `${keyText(combo)}는 '${other.name}'에 쓰고 있어요. 다른 키를 누르세요.` : isHotkey(l) ? whyNotEverywhere(combo) : undefined;
     if (why) { setAsking({ id: l.id, why }); return; }
+    dropHeldKey();
     close(l);
     if (combo === l.now) return;
     if (isHotkey(l)) { send(l, "ShortcutSave", { keys: combo }, everywhereNote(combo)); return; }
@@ -92,31 +94,41 @@ export function Shortcuts({ onSaved, onRun }: { onSaved: () => void; onRun: (id:
   );
 }
 
+let listening = Promise.resolve();
+/** 새 키를 받기 시작함 · 끝남을 알린다. 부른 차례대로 — 줄을 바로 옮길 때 앞 줄의 끝이 뒤 줄의 시작을 지우지 않게. */
+const listen = (on: boolean) => { listening = listening.then(() => postPage("/Settings", "ShortcutListen", { on: String(on) })).then(() => {}, () => { /* 비켜 주지 못하면 전역 단축키만 여기서 안 잡힌다 */ }); };
+
 /** 새 키를 받는 칸. 받는 동안 누른 키는 다른 곳에 가지 않는다. Esc는 그만두기, Tab은 빠져나가기. hotkeys면 그동안 데스크톱 앱이 전역 단축키를 비켜 준다. */
 function KeyField({ name, hotkeys, onKeys, onWhy, onStop, onLeave }: { name: string; hotkeys: boolean; onKeys: (keys: string) => void; onWhy: (why: string) => void; onStop: () => void; onLeave: () => void }) {
   const field = useRef<HTMLButtonElement>(null);
+  const [tries, setTries] = useState(0); // 눌러 볼 때마다 기다리는 시간을 다시 센다
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return; // 초점이 나가며 닫힌다
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
-    if (e.key === "Escape") { onStop(); return; }
+    if (e.key === "Escape") { dropHeldKey(); onStop(); return; }
     const got = pick(e);
-    if (got) if ("keys" in got) onKeys(got.keys); else onWhy(got.why);
+    if (!got) return;
+    setTries((n) => n + 1);
+    if ("keys" in got) onKeys(got.keys); else onWhy(got.why);
   });
   const stop = useEffectEvent(onStop);
   useEffect(() => {
     if (!hotkeys) return;
-    const listen = (on: boolean) => postPage("/Settings", "ShortcutListen", { on: String(on) }).catch(() => { /* 비켜 주지 못하면 전역 단축키만 여기서 안 잡힌다 */ });
-    const asked = listen(true);
-    return () => { void asked.then(() => listen(false)); };
+    listen(true);
+    return () => listen(false);
   }, [hotkeys]);
+  useEffect(() => {
+    if (hotkeys && tries) listen(true); // 비켜 주는 시간도 늘린다
+    const timer = setTimeout(() => stop(), giveUpMs);
+    return () => clearTimeout(timer);
+  }, [hotkeys, tries]);
   useEffect(() => {
     field.current?.focus();
     const key = (e: KeyboardEvent) => onKey(e);
     addEventListener("keydown", key, true); // 다른 단축키보다 먼저
-    const timer = setTimeout(() => stop(), giveUpMs);
-    return () => { removeEventListener("keydown", key, true); clearTimeout(timer); };
+    return () => removeEventListener("keydown", key, true);
   }, []);
   return <button type="button" ref={field} className="key-field" aria-label={`${name} — 새 키를 누르세요. Esc로 그만두기`} onBlur={onLeave} onClick={onStop}>새 키를 누르세요… (Esc 그만두기)</button>;
 }

@@ -106,6 +106,71 @@ public sealed class MiniTests
         Assert.Equal("ask", choice.Next(rooms, "mine", true));
     }
 
+    /// <summary>방금 만든 방으로 옮기면 목록이 늦게 온다 — 그 사이 없어진 방으로 보지 않는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Move_ToRoomNotListedYet_Stays(bool pinned)
+    {
+        RoomState[] old = [R("ask", "Approval"), R("pin", "Idle")];
+        var choice = new MiniChoice();
+        if (pinned) choice.Pin("pin");
+        choice.Move("new", old);
+        Assert.Null(choice.Next(old, "new", true));
+        choice.KeepPin([R("ask", "Approval"), R("pin", "Busy")]); // 만들기 전에 받기 시작한 목록
+        Assert.Null(choice.Next(old, "new", true));
+        RoomState[] fresh = [R("new", "Idle"), .. old];
+        choice.KeepPin(fresh);
+        Assert.Null(choice.Next(fresh, "new", true));
+        choice.KeepPin(old); // 한 번 보인 뒤 없어지면 지워진 것
+        Assert.Equal("ask", choice.Next(old, "new", true));
+    }
+
+    [Fact]
+    public void Move_ToRoomNeverListed_LetsGo()
+    {
+        RoomState[] rooms = [R("a", "Idle"), R("pin", "Idle")];
+        var choice = new MiniChoice();
+        choice.Pin("pin");
+        choice.Move("gone", rooms);
+        choice.KeepPin(rooms);
+        choice.KeepPin(rooms);
+        Assert.Null(choice.Pinned);
+        Assert.Equal("a", choice.Next(rooms, "gone", true));
+    }
+
+    /// <summary>스스로 연 방에 닿기 전의 주소는 무시하고, 닿지 못하고 끝나면 다시 주소를 따라간다.</summary>
+    [Fact]
+    public void Trip_LetsGoWhenCanceled()
+    {
+        var trip = new MiniTrip();
+        Assert.True(trip.Reached("x")); // 기다리는 것이 없다
+        trip.Start("a");
+        trip.Started("a", 1);
+        trip.Start("b"); // 앞 이동은 겹쳐서 취소된다
+        Assert.False(trip.Failed(1));
+        trip.Started("b", 2);
+        Assert.False(trip.Reached("x"));
+        Assert.True(trip.Failed(2));
+        Assert.True(trip.Reached("x"));
+        trip.Start("a");
+        trip.Started("a", 3);
+        Assert.True(trip.Reached("a"));
+        Assert.False(trip.Failed(3));
+    }
+
+    [Fact]
+    public void OpeningFromPet_ForgetsEarlierMove()
+    {
+        RoomState[] rooms = [R("a", "Idle"), R("old", "Idle"), R("pet", "Idle"), R("mine", "Idle")];
+        var choice = new MiniChoice();
+        choice.Move("old", rooms);
+        choice.Held = "pet";
+        choice.Move("mine", rooms);
+        choice.Held = null; // 숨김 — 다시 자동
+        Assert.Null(choice.Next(rooms, "mine", false));
+    }
+
     [Theory]
     [InlineData("Ctrl+Alt+Space", Hotkey.Control | Hotkey.Alt, Keys.Space)]
     [InlineData(" ctrl + shift + h ", Hotkey.Control | Hotkey.Shift, Keys.H)]

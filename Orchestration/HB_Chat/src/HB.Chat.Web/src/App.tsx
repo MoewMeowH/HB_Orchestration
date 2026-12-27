@@ -143,7 +143,7 @@ export function App() {
   const goWaiting = () => {
     const waiting = (rooms ?? []).filter((r) => r.activity === "Approval").sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
     const next = waiting[(waiting.findIndex((r) => r.id === room) + 1) % waiting.length];
-    if (!next) setHint({ text: rooms ? "기다리는 방이 없어요" : "방 목록을 받는 중이에요" });
+    if (!next) setHint({ text: rooms ? "기다리는 방이 없어요" : error ? "방 목록을 받지 못했어요" : "방 목록을 받는 중이에요" });
     else if (next.id === room) setHint({ text: "이 방만 기다리고 있어요" });
     else { setHint(null); leave(roomPage(next.id)); }
   };
@@ -176,7 +176,7 @@ export function App() {
         : <Page title="새 방" {...page}><NewRoom place={place} onPick={pick} go={go} /></Page>}</RoomsContext>
       {asking && <Palette box={palette} rooms={rooms} current={room} commands={asking} onRoom={(id) => { if (id !== room) leave(roomPage(id)); }}
         onCommand={(id) => commands().find((c) => c.id === id)?.run()} onSearch={searchFor} onClosed={() => setAsking(null)} />}
-      {showing && <KeySheet box={sheet} onSettings={() => leave("/Settings#tab-keys")} onClosed={() => setShowing(false)} />}
+      {showing && <KeySheet box={sheet} narrow={narrow} onSettings={() => leave("/Settings#tab-keys")} onClosed={() => setShowing(false)} />}
       <div className="flash" role="status">{hint?.text}</div>
     </div></ContextMenus>
   );

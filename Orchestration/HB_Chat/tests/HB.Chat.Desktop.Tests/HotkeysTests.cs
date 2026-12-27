@@ -29,13 +29,13 @@ public sealed class HotkeysTests
     public void Apply_SavedFirst_ThenFile()
     {
         var keys = Make("Ctrl+Shift+H");
-        Assert.Equal([new HotkeyState("mini", "Ctrl+Shift+KeyH", "Ctrl+Shift+KeyH", null)], keys.Apply(Saved()));
+        Assert.Equal([new HotkeyState("mini", "Ctrl+Shift+KeyH", "Ctrl+Shift+KeyH", null, "Ctrl+Shift+KeyH")], keys.Apply(Saved()));
         Assert.Equal("Ctrl+Alt+KeyM", keys.Apply(Saved("Ctrl+Alt+KeyM"))[0].Held);
         Assert.Equal([Key("Ctrl+Alt+M")], _held.Values); // 옛 키는 놓았다
         Assert.True(keys.Run(_held.Keys.Single()));
         Assert.False(keys.Run(1));
         Assert.Equal(["mini"], _ran);
-        Assert.Equal(new("mini", "", "", null), keys.Apply(Saved(""))[0]); // 끄기
+        Assert.Equal(new("mini", "", "", null, "Ctrl+Shift+KeyH"), keys.Apply(Saved(""))[0]); // 끄기
         Assert.Empty(_held);
         Assert.Equal("Ctrl+Shift+KeyH", keys.Apply(Saved())[0].Held); // 기본값으로
     }
@@ -54,7 +54,7 @@ public sealed class HotkeysTests
         Assert.Empty(_held);
         Assert.Equal("Ctrl+Alt+Space", keys.Apply(Saved("Ctrl+Alt+KeyM"))[0].Held);
         _others.Clear(); // 쓰던 프로그램이 꺼졌다
-        Assert.Equal(new("mini", "Ctrl+Alt+KeyM", "Ctrl+Alt+KeyM", null), keys.Apply(Saved("Ctrl+Alt+KeyM"))[0]);
+        Assert.Equal(new("mini", "Ctrl+Alt+KeyM", "Ctrl+Alt+KeyM", null, "Ctrl+Alt+Space"), keys.Apply(Saved("Ctrl+Alt+KeyM"))[0]);
         Assert.Equal([Key("Ctrl+Alt+M")], _held.Values);
     }
 

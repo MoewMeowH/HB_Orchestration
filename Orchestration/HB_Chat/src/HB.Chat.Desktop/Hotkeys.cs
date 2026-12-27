@@ -11,8 +11,8 @@ namespace HB.Chat.Desktop;
 /// <param name="Fallback">설정 화면에서 바꾸지 않았을 때의 키 ("Ctrl+Alt+Space"). 비우면 없음.</param>
 public sealed record HotkeyUse(string Name, string Label, string? Fallback, Action Run);
 
-/// <summary>서버에 알리는 상태 (설정 화면이 보인다). Keys는 들어야 할 키, Held는 지금 듣는 키 (없으면 빈 글), Error는 Keys를 못 듣는 까닭.</summary>
-public sealed record HotkeyState(string Name, string Keys, string Held, string? Error);
+/// <summary>서버에 알리는 상태 (설정 화면이 보인다). Keys는 들어야 할 키, Held는 지금 듣는 키 (없으면 빈 글), Error는 Keys를 못 듣는 까닭, Base는 설정 화면에서 바꾸지 않았을 때의 키.</summary>
+public sealed record HotkeyState(string Name, string Keys, string Held, string? Error, string? Base = null);
 
 /// <summary>`/api/appearance`에서 읽은 것: 설정 화면에서 바꾼 키와, 화면이 새 키를 받는 동안 비켜 줄 시간.</summary>
 public sealed record HotkeyWish(IReadOnlyDictionary<string, string> Saved, int PausedMs)
@@ -61,7 +61,7 @@ public sealed class Hotkeys(IReadOnlyList<HotkeyUse> uses, Func<int, Hotkey, int
     private static int Id(int slot, int turn) => FirstId + slot * 2 + turn;
 
     /// <summary>들어야 할 키로 맞추고 상태를 돌려준다.</summary>
-    public IReadOnlyList<HotkeyState> Apply(IReadOnlyDictionary<string, string> saved) => [.. uses.Select((use, i) => Apply(use, i, saved))];
+    public IReadOnlyList<HotkeyState> Apply(IReadOnlyDictionary<string, string> saved) => [.. uses.Select((use, i) => Apply(use, i, saved) with { Base = Hotkey.Parse(use.Fallback)?.ToString() ?? use.Fallback?.Trim() ?? "" })];
 
     private HotkeyState Apply(HotkeyUse use, int i, IReadOnlyDictionary<string, string> saved)
     {

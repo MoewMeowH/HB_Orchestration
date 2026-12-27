@@ -239,6 +239,55 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         page.AssertNoErrors();
     }
 
+    /// <summary>데스크톱 앱이 꺼진 뒤에도 서버에는 마지막 상태가 남아 있을 수 있다. 앞의 키로 듣는 중이면 그 키도 쓰고 있는 것이다.</summary>
+    [ReactFact]
+    public async Task Hotkey_ResetAndClash_FollowRealKeys()
+    {
+        Assert.Null(app.Services.GetRequiredService<ShortcutStore>().Set("mini", "Ctrl+Alt+KeyM"));
+        app.Services.GetRequiredService<HotkeyStatus>().Take([new("mini", "Ctrl+Alt+KeyM", "Ctrl+Alt+KeyQ", "다른 프로그램이 쓰고 있어요.")]);
+        await using var page = await SettingsAsync();
+        await page.WaitForAsync(Shown("mini") + " === 'Ctrl+Alt+M'", "바꾼 키");
+        await ChangeAsync(page, "rooms");
+        await PressAsync(page, "Ctrl+Alt+KeyQ");
+        await page.WaitForAsync(Note("rooms") + ".includes(\"'미니 창 열기 · 닫기'에 쓰고 있어요\")", "아직 듣고 있는 앞의 키");
+        await page.PressEscapeAsync();
+        await ClickAsync(page, "[data-shortcut=mini] button:nth-of-type(2)");
+        await page.WaitForAsync(Shown("mini") + " === 'Ctrl+Alt+Space'", "기본값이 바로 보임");
+        await TellAsync(new HotkeyState("mini", "Ctrl+Alt+KeyH", "Ctrl+Alt+KeyH", null, "Ctrl+Alt+KeyH")); // desktop.json에 적은 키
+        await page.WaitForAsync(Shown("mini") + " === 'Ctrl+Alt+H'", "그 컴퓨터의 기본 키");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>누르고 있는 키는 저장한 뒤에도 뗄 때까지 되풀이해 온다 — 브라우저나 단추로 새지 않게.</summary>
+    [ReactFact]
+    public async Task Taking_SwallowsHeldKey_AndWaitsWhileTrying()
+    {
+        const string repeat = "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5', code: 'F5', repeat: true, bubbles: true, cancelable: true }))";
+        await using var page = await SettingsAsync();
+        await ChangeAsync(page, "find");
+        await PressAsync(page, "F5");
+        await page.WaitForAsync("!document.querySelector('.key-field')", "받음");
+        Assert.False(await page.EvalAsync<bool>(repeat)); // false = 막음
+        await page.EvalAsync("document.activeElement.dispatchEvent(new KeyboardEvent('keyup', { code: 'F5', bubbles: true }))");
+        Assert.True(await page.EvalAsync<bool>(repeat));
+
+        // 못 쓰는 키를 눌러도 기다리는 시간을 다시 센다. 줄을 바로 옮겨도 전역 단축키는 계속 비켜 있다
+        var status = app.Services.GetRequiredService<HotkeyStatus>();
+        await TellAsync(new HotkeyState("mini", "Ctrl+Alt+Space", "Ctrl+Alt+Space", null));
+        await page.WaitForAsync("!document.body.textContent.includes('데스크톱 앱에서 받은 상태가 없어요')", "상태를 받음");
+        await page.EvalAsync("window.waits = 0; const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => { if (ms === 20000) window.waits++; return real(f, ms, ...a); };");
+        await ChangeAsync(page, "rooms");
+        await Task.Delay(1500);
+        await PressAsync(page, "KeyA");
+        await page.WaitForAsync("window.waits === 2", "다시 셈");
+        for (var i = 0; i < 50 && status.PausedMs < 19_000; i++) await Task.Delay(50);
+        Assert.InRange(status.PausedMs, 19_000, 20_000);
+        await ChangeAsync(page, "palette");
+        await Task.Delay(700);
+        Assert.InRange(status.PausedMs, 1, 20_000);
+        page.AssertNoErrors();
+    }
+
     private static string At(Room room, string more = "") => $"location.pathname + location.search === '/Room/{room.Id}{more}'";
     private const string Flash = "document.querySelector('.flash').textContent";
 
@@ -342,6 +391,15 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         page.AssertNoErrors();
 
         Assert.Null(keys.Set("overview", null));
+        app.Services.GetRequiredService<HotkeyStatus>().Take([]); // 데스크톱 앱이 끝남
+        await using (var narrow = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 700, 800, "#text"))
+        {
+            await PressAsync(narrow, "Ctrl+Slash");
+            await narrow.WaitForAsync("document.querySelector('.key-sheet[open]')", "좁은 창");
+            var shown = await narrow.EvalAsync<string>(rows + ".join('|')");
+            Assert.DoesNotContain("방 목록", shown); // 좁으면 듣지 않는다
+            Assert.Contains("미니 창 열기 · 닫기=데스크톱 앱에서", shown);
+        }
         await using var mini = await browser.OpenAsync(app.NewUrl($"/Room/{room.Id}?view=mini"), 284, 251, "#text");
         await PressAsync(mini, "Ctrl+Slash");
         await mini.WaitForAsync("document.querySelector('.key-sheet[open]')", "미니 창");
@@ -371,6 +429,9 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         var status = new HotkeyStatus();
         Assert.Equal((false, true), status.Take([ok]));
         Assert.Equal((false, false), status.Take([ok with { }])); // 같은 내용이면 신호를 내지 않는다
+        Assert.Equal((false, true), status.Take([])); // 데스크톱 앱이 끝남
+        Assert.Null(status.States);
+        Assert.Equal((false, false), status.Take([]));
     }
 
     [Fact]

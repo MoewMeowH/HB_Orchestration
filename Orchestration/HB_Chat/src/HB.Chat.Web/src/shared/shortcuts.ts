@@ -55,13 +55,15 @@ export function takeShortcuts(next: ShortcutsJson | undefined) {
 }
 
 export const useKeys = () => useSyncExternalStore(subscribe, () => keys);
-/** 전역 단축키에 정해진 키: 사용자가 바꾼 것 → 데스크톱이 알린 것(desktop.json에 적은 것일 수 있다) → 기본 키. */
-export const hotkeyOf = (id: HotkeyId, { keys: mine, hotkeys: told }: ShortcutsJson): string => mine[id] ?? told?.find((h) => h.name === id)?.keys ?? hotkeys[id].keys;
-/** 지금 정말 듣는 전역 단축키 (없으면 빈 글)와, 정해진 키를 못 듣는 까닭. */
-export function heldHotkey(id: HotkeyId, json: ShortcutsJson): { held: string; error?: string } {
-  const now = hotkeyOf(id, json);
-  const told = json.hotkeys?.find((h) => h.name === id && h.keys === now);
-  return told?.error ? { held: told.held, error: told.error } : { held: now };
+/** 전역 단축키의 기본 키 — desktop.json에 적었으면 데스크톱이 알린 그것. */
+export const hotkeyBase = (id: HotkeyId, { hotkeys: told }: ShortcutsJson): string => told?.find((h) => h.name === id)?.base ?? hotkeys[id].keys;
+/** 전역 단축키에 정해진 키: 사용자가 바꾼 것 → 기본 키. */
+export const hotkeyOf = (id: HotkeyId, json: ShortcutsJson): string => json.keys[id] ?? hotkeyBase(id, json);
+/** 데스크톱 앱이 지금 듣는 전역 단축키 (없으면 빈 글)와, 정해진 키를 못 듣는 까닭. off면 듣는 데스크톱 앱이 없다. */
+export function heldHotkey(id: HotkeyId, json: ShortcutsJson): { held: string; error?: string; off?: true } {
+  const told = json.hotkeys?.find((h) => h.name === id);
+  if (!told) return { held: "", off: true };
+  return { held: told.held, error: (told.keys === hotkeyOf(id, json) && told.error) || undefined }; // 방금 바꾼 키면 까닭은 아직 앞의 키의 것
 }
 
 export const useSavedShortcuts = () => useSyncExternalStore(subscribe, () => saved);

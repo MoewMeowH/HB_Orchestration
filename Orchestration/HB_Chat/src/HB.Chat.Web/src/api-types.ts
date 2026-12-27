@@ -445,6 +445,7 @@ export interface HotkeyState {
   keys: string;
   held: string;
   error?: string | null;
+  base?: string | null;
 }
 
 export interface LevelJson {

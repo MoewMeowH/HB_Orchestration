@@ -501,7 +501,8 @@ public sealed class MainForm : Form
     private void SetStatus(string text)
     {
         _statusText = text;
-        var keys = _hotkeyStates.Where(s => s.Error is not null).Select(s => $"{_hotkeys.LabelOf(s.Name)} 단축키를 못 쓰고 있어요 — 설정의 단축키 탭을 보세요");
+        var keys = _hotkeyStates.Where(s => s.Error is not null)
+            .Select(s => $"{_hotkeys.LabelOf(s.Name)} 단축키를 {(s.Held.Length > 0 ? "바꾸지 못해 앞의 키로 듣고 있어요" : "못 쓰고 있어요")} — 설정의 단축키 탭을 보세요");
         _titleBar.Status = string.Join(" · ", new[] { text }.Concat(_warnings).Concat(keys).Where(s => !string.IsNullOrEmpty(s)));
     }
 
@@ -829,14 +830,36 @@ public sealed class MainForm : Form
         _hotkeysTold = states;
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(_chatUrl, "/api/hotkeys")) { Content = JsonContent.Create(states) };
-            req.Headers.Add("Origin", _chatUrl.GetLeftPart(UriPartial.Authority)); // 서버는 같은 출처의 요청만 받는다
-            using var _ = await _http.SendAsync(req, _cts.Token);
+            using var req = HotkeysRequest(states);
+            using var res = await _http.SendAsync(req, _cts.Token);
+            if (res.IsSuccessStatusCode) return;
+            Trace($"단축키 상태를 알리지 못함: {(int)res.StatusCode}");
+            if ((int)res.StatusCode >= 500) _hotkeysTold = []; // 4xx(옛 서버 등)는 다시 보내도 같다
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or ObjectDisposedException)
         {
             _hotkeysTold = [];
         }
+    }
+
+    private HttpRequestMessage HotkeysRequest(IReadOnlyList<HotkeyState> states)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, new Uri(_chatUrl, "/api/hotkeys")) { Content = JsonContent.Create(states) };
+        req.Headers.Add("Origin", _chatUrl.GetLeftPart(UriPartial.Authority)); // 서버는 같은 출처의 요청만 받는다
+        return req;
+    }
+
+    /// <summary>앱이 끝난 뒤에도 도는 서버면 이제 듣지 않는다고 알린다. 못 알려도 끄기를 막지 않는다.</summary>
+    private void TellHotkeysGone()
+    {
+        if (OwnsChatServer || _hotkeysTold.Count == 0) return;
+        try
+        {
+            using var limit = new CancellationTokenSource(500);
+            using var req = HotkeysRequest([]);
+            using var _ = _http.Send(req, limit.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
     }
 
     /// <summary>핸들이 (다시) 만들어질 때마다 단축키를 등록한다 (C10).</summary>
@@ -1185,6 +1208,7 @@ public sealed class MainForm : Form
         }
         _closing = true;
         _cts.Cancel(); // 서버 지켜보기를 멈춘다 — 끄는 중에 꺼진 서버를 다시 켜지 않게
+        TellHotkeysGone();
         _mini?.CloseForExit(); // 미니 창 위치를 남기고 진짜 닫는다
         _pet?.Dispose(); // 펫 창 · 말풍선도 같이 (위치는 끌 때마다 저장)
         _pet = null;
