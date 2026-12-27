@@ -27,6 +27,9 @@ public sealed record TurnEnd(TurnOutcome Outcome, DateTimeOffset At);
 /// </summary>
 public sealed record RoomState(RoomNow Now, TurnEnd? LastEnd);
 
+/// <summary>답을 기다리는 승인 · 질문 카드 하나.</summary>
+public sealed record WaitingCard(string Id, bool Question, DateTimeOffset At, DateTimeOffset ExpiresAt);
+
 /// <summary>방 상태 한 자리: 목록 · 표정 · 다른 방에서 볼 상태가 모두 여기서 나온다.</summary>
 public sealed partial class RoomHub
 {
@@ -40,6 +43,13 @@ public sealed partial class RoomHub
                 Face.Question => RoomNow.Question,
                 _ => live.Busy ? RoomNow.Answering : RoomNow.Idle,
             }, live.LastEnd);
+    }
+
+    /// <summary>답을 기다리는 카드들 (폰 알림).</summary>
+    public IReadOnlyList<WaitingCard> CardsOf(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return [];
+        lock (live.Gate) return [.. live.Cards.OpenCards];
     }
 
     /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>

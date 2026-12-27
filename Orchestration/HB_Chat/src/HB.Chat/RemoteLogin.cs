@@ -23,6 +23,8 @@ public static class RemoteLogin
     {
         services.AddSingleton(sp => new RemoteDevices(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "remote-devices.json")));
         if (remote is null) return;
+        services.AddSingleton<RemotePush>();
+        services.AddHostedService(sp => sp.GetRequiredService<RemotePush>());
         services.AddIdentityCore<Owner>().AddUserStore<OwnerStore>();
         services.AddScoped<IPasskeyHandler<Owner>, PasskeyHandler<Owner>>();
         var origin = remote.Address.GetLeftPart(UriPartial.Authority);

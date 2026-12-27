@@ -15,6 +15,12 @@ export const getText = async (url: string, signal?: AbortSignal) => (await get(u
 
 export const roomJson = <T>(room: string, handler: string, signal?: AbortSignal) => getJson<T>(roomUrl(room, handler), signal);
 
+/** 페이지 처리기가 아닌 주소로 JSON POST. */
+export async function postJson(url: string, body?: object) {
+  const res = await fetch(url, { method: "POST", ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+  if (!res.ok) throw failed(res.status, await res.text());
+}
+
 export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, text: string) {

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Gate } from "./remote/Gate";
+import { followNotices } from "./remote/Notices";
 import { phone } from "./shared/nav";
 import "./shared/theme.css";
 import "./shared/base.css";
@@ -15,4 +16,5 @@ import "./pages.css";
 import "./remote/remote.css";
 import "./layout.css"; // 좁은 창 규칙이 위 모양을 덮으므로 맨 뒤
 
+if (phone) followNotices();
 createRoot(document.getElementById("root")!).render(<StrictMode>{phone ? <Gate><App /></Gate> : <App />}</StrictMode>);

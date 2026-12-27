@@ -356,6 +356,7 @@ app.MapStickerImages();
 app.MapMcp(TerminalMcp.Path);
 app.MapReactScreen(); // /v2/token · 옛 /v2/… 주소 넘기기
 app.MapRemoteLogin(remote); // /remote/* (폰 입구로만)
+RemotePush.Map(app, remote); // 폰 알림 /push/* · /remote/notices (폰 입구로만)
 // 화면 테마 (5차 a): 데스크톱 앱이 맨 위 줄 색 · WebView2 색 설정(대시보드 탭 포함)을 맞추려고 읽는다. 읽기만.
 // notifyBody: 데스크톱 알림에 답 앞부분을 보일지 (설정 화면 토글, 기본 끔)
 // conductorImage: 지휘자 프로필 그림 주소 (/profile-image/…, 없으면 null) — 데스크톱 토스트 왼쪽 그림 (결정 "지휘자 프로필 그림")

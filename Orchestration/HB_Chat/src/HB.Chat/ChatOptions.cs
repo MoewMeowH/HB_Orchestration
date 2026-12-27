@@ -123,9 +123,9 @@ public sealed class ChatOptions
 
     /// <summary>
     /// 승인 · 질문 카드가 답을 기다리는 시간(초). 넘으면 거절(질문은 답 없음)로 끝낸다. 3차 a부터 승인은 stdio 호스트라 claude 쪽 제한이 없다
-    /// (130초 늦은 답도 받음 — 3차 0번 실측) — 이 값만 대기를 정한다. 기본 570초는 2-1의 훅 제한(600초)에 맞췄던 값을 그대로 둔 것.
+    /// (한 시간 늦은 답도 받음, 실측) — 이 값만 대기를 정한다. 기본 한 시간은 폰에서 알림을 늦게 봐도 답할 수 있게 한 것 (사용자 결정).
     /// </summary>
-    public int ApprovalTimeoutSeconds { get; set; } = 570;
+    public int ApprovalTimeoutSeconds { get; set; } = 3600;
 
     /// <summary>run_mode 호출 기록 (외부 에이전트 말풍선). 비우면 HB_ORCH_LOG_PATH 또는 %LOCALAPPDATA%/HB_Orchestration/calls.jsonl. 대시보드 Dashboard:LogPath를 바꿨으면 같은 값으로.</summary>
     public string? CallLogPath { get; set; }

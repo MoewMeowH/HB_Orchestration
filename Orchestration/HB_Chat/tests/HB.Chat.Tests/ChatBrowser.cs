@@ -235,6 +235,30 @@ public sealed class ChatPage : IAsyncDisposable
     public Task FingerprintPassesAsync(bool passes) =>
         _cdp.CallAsync("WebAuthn.setUserVerified", new JsonObject { ["authenticatorId"] = _fingerprint, ["isUserVerified"] = passes });
 
+    /// <summary>이 주소의 알림을 허용한다 (사용자가 권한 창에서 허용을 누른 것).</summary>
+    public Task AllowNoticesAsync(string origin) =>
+        _cdp.CallAsync("Browser.grantPermissions", new JsonObject { ["origin"] = origin, ["permissions"] = new JsonArray("notifications") });
+
+    /// <summary>서비스 워커에 내용 없는 푸시 신호를 준다 — 푸시 서버를 거치지 않고.</summary>
+    public async Task PushAsync(string origin)
+    {
+        var found = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void See(string method, JsonNode? p)
+        {
+            if (method != "ServiceWorker.workerRegistrationUpdated") return;
+            foreach (var r in p!["registrations"]!.AsArray())
+                if ((string)r!["scopeURL"]! == origin + "/" && !(bool)r["isDeleted"]!) found.TrySetResult((string)r["registrationId"]!);
+        }
+        _cdp.Event += See;
+        try
+        {
+            await _cdp.CallAsync("ServiceWorker.enable");
+            await _cdp.CallAsync("ServiceWorker.deliverPushMessage", new JsonObject { ["origin"] = origin, ["registrationId"] = await found.Task.WaitAsync(DefaultWait), ["data"] = "" });
+            await _cdp.CallAsync("ServiceWorker.disable");
+        }
+        finally { _cdp.Event -= See; }
+    }
+
     /// <summary>망을 끊거나 다시 잇는다 — 새 요청만 막히고 이미 열린 연결은 그대로다.</summary>
     public async Task OfflineAsync(bool offline)
     {

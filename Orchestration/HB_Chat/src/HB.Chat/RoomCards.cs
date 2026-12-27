@@ -53,6 +53,10 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     public IEnumerable<ApprovalView> OpenApprovals => _approvals.Values.Where(p => !p.Answer.Task.IsCompleted).Select(p => p.View);
     public IEnumerable<QuestionView> OpenQuestions => _questions.Values.Where(q => !q.Answer.Task.IsCompleted).Select(q => q.View);
 
+    /// <summary>답을 기다리는 카드의 id · 뜬 때 (폰 알림).</summary>
+    public IEnumerable<WaitingCard> OpenCards => _approvals.Values.Where(p => !p.Answer.Task.IsCompleted).Select(p => new WaitingCard(p.Id, false, p.At, p.ExpiresAt))
+        .Concat(_questions.Values.Where(q => !q.Answer.Task.IsCompleted).Select(q => new WaitingCard(q.Id, true, q.At, q.ExpiresAt)));
+
     /// <summary>답을 기다리는 카드의 표정 — 승인이 먼저. 없으면 null.</summary>
     public Face? WaitingFace => OpenApprovals.Any() ? Face.Approval : OpenQuestions.Any() ? Face.Question : null;
 
@@ -66,6 +70,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     {
         public readonly string Id = Guid.NewGuid().ToString("N")[..10];
         public readonly ApprovalRequest Request = request;
+        public readonly DateTimeOffset At = DateTimeOffset.Now;
         public readonly DateTimeOffset ExpiresAt = expiresAt;
         public readonly TaskCompletionSource<ApprovalAnswer> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>카드에 남길 결정 (허용 · 이 턴 허용 · 거절 …). 답을 정한 쪽이 적는다.</summary>
@@ -99,6 +104,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     {
         public readonly string Id = Guid.NewGuid().ToString("N")[..10];
         public readonly QuestionRequest Request = request;
+        public readonly DateTimeOffset At = DateTimeOffset.Now;
         public readonly DateTimeOffset ExpiresAt = expiresAt;
         public readonly TaskCompletionSource<IReadOnlyDictionary<string, string>?> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? Label;

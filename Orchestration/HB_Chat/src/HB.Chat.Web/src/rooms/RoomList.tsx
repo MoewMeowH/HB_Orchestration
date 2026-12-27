@@ -1,6 +1,7 @@
 import { Fragment, use, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { Rename } from "../chat/Header";
+import { Notices } from "../remote/Notices";
 import { errorText, post, roomUrl } from "../shared/api";
 import { MenuContext } from "../shared/ContextMenu";
 import { listTime } from "../shared/format";
@@ -93,6 +94,7 @@ export function RoomList(p: ListProps) {
       )}
       <Limits limits={p.limits} onPick={p.onPick} />
       <div className="side-foot">
+        {phone && <Notices />}
         {!phone && <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>}
         {!phone && <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>}
         <label className="push" title="지휘자 표정 · 스티커를 숨겨요 (이 브라우저만)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>

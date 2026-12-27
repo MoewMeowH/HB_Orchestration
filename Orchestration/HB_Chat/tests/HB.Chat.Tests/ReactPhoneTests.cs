@@ -49,7 +49,8 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await using var phone = await PhoneAsync("/", ".room");
         Assert.Equal(384, await phone.EvalAsync<int>($"document.querySelector('{List}').getBoundingClientRect().width"));
         Assert.Equal(("방 목록 · HB Chat", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
-        Assert.Equal("회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
+        await phone.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
+        Assert.Equal("알림 켜기|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
         Assert.DoesNotContain("고르기", await Texts(phone, ".list-tools"));
 
         await Click(phone, ".new-room");
@@ -116,7 +117,8 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         // 폰 주소로 연 큰 화면 (회사 PC)에서는 PC처럼 목록 옆에 새 방
         await using var wide = await PhoneAsync("/", ".card-form", 1100);
         Assert.True(await Seen(wide, List));
-        Assert.Equal("회사", await Texts(wide, ".side-foot > *"));
+        await wide.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
+        Assert.Equal("알림 켜기|회사", await Texts(wide, ".side-foot > *"));
         wide.AssertNoErrors();
     }
 

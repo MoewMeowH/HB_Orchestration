@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
 
@@ -215,5 +216,75 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
             """);
         await phone.WaitForAsync("window.lateAnswered", "늦은 답이 옴");
         Assert.False(await phone.EvalAsync<bool>("!!document.querySelector('.gate')"));
+    }
+
+    /// <summary>폰에서 알림을 켜고, 신호가 오면 PC에서 받은 제목이 뜬다. 푸시 회사에 신청하는 것만 가짜다.</summary>
+    [ReactFact]
+    public async Task Phone_TurnsNoticesOn_AndSeesWhatWaits()
+    {
+        const string Origin = "https://" + RemoteApp.Host;
+        const string Button = ".side-foot > .btn", Label = ".side-foot > .menu > .btn";
+        RemoveAll();
+        Assert.Null(Devices.NewCode());
+        var push = screen.Remote.App.Services.GetRequiredService<RemotePush>();
+        using var signals = new SemaphoreSlim(0);
+        push.Send = (_, _) => { signals.Release(); return Task.FromResult(HttpStatusCode.Created); };
+        push.Wait = TimeSpan.Zero;
+
+        await using var phone = await PhoneAsync("/", "#gate-code");
+        Assert.True(await phone.EvalAsync<bool>("!!document.querySelector('link[rel=manifest]')"));
+        await phone.AllowNoticesAsync(Origin);
+        await RegisterAsync(phone, Devices.Code!.Digits);
+        await phone.WaitForAsync($"document.querySelector('{Button}')?.textContent === '알림 켜기'", "알림 켜기 단추");
+        await phone.EvalAsync("""
+            (() => {
+              let one = null;
+              PushManager.prototype.getSubscription = async () => one;
+              PushManager.prototype.subscribe = async (options) => { window.asked = options; return one = { endpoint: "https://fcm.googleapis.com/fcm/send/test", unsubscribe: async () => { one = null; return true; } }; };
+            })()
+            """);
+        await phone.EvalAsync($"document.querySelector('{Button}').click()");
+        await phone.WaitForAsync($"document.querySelector('{Label}')?.textContent === '알림 켬'", "켜짐");
+        Assert.True(await phone.EvalAsync<bool>("window.asked.userVisibleOnly && window.asked.applicationServerKey.length === 87"));
+        Assert.True(await signals.WaitAsync(0)); // 켠 뒤 한 번 보내 본다
+        await phone.PushAsync(Origin);
+        await NoticeAsync(phone, "알림을 켰어요");
+
+        var hub = screen.Remote.App.Services.GetRequiredService<RoomHub>();
+        var room = screen.Remote.App.Store.Create("ws", PermissionLevel.Command, "opus", "기다리는 방");
+        hub.Send(room.Id, "approve please");
+        Assert.True(await signals.WaitAsync(ChatPage.TurnWait));
+        await phone.PushAsync(Origin);
+        await NoticeAsync(phone, "승인 요청 · 기다리는 방");
+        await phone.EvalAsync($"navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {{ data: '/Room/{room.Id}' }}))"); // 알림을 누르면 서비스 워커가 보내는 것
+        await phone.WaitForAsync("location.pathname.startsWith('/Room/') && document.querySelector('.approve-card')", "누르면 그 방의 카드");
+        hub.Stop(room.Id);
+
+        await phone.EvalAsync("history.back()");
+        await phone.WaitForAsync($"document.querySelector('{Label}')", "방 목록");
+        await phone.EvalAsync($"document.querySelector('{Label}').click()");
+        await phone.WaitForAsync("document.querySelector('.side-foot .menu-items')", "고르기");
+        await phone.EvalAsync("[...document.querySelectorAll('.side-foot .menu-items button')].find((b) => b.textContent === '승인 · 질문만 받기').click()");
+        await phone.WaitForAsync($"document.querySelector('{Label}')?.textContent.includes('질문만')", "답 끝은 받지 않음");
+        Assert.False(Assert.Single(Devices.Pushes()).Ends);
+        await phone.EvalAsync($"document.querySelector('{Label}').click()");
+        await phone.WaitForAsync("document.querySelector('.side-foot .menu-items')", "고르기");
+        await phone.EvalAsync("[...document.querySelectorAll('.side-foot .menu-items button')].find((b) => b.textContent === '알림 끄기').click()");
+        await phone.WaitForAsync($"document.querySelector('{Button}')?.textContent === '알림 켜기'", "꺼짐");
+        Assert.Empty(Devices.Pushes());
+        phone.AssertNoErrors();
+        await phone.PushAsync(Origin); // 끈 뒤 늦게 온 신호 — PC가 제목을 주지 않는다
+        await NoticeAsync(phone, "HB Chat — 새 소식");
+    }
+
+    /// <summary>이 제목의 알림이 떠 있을 때까지.</summary>
+    private static async Task NoticeAsync(ChatPage phone, string title)
+    {
+        var shown = "";
+        for (var until = DateTime.UtcNow.AddSeconds(30); !shown.Split('|').Contains(title); await Task.Delay(50))
+        {
+            Assert.True(DateTime.UtcNow < until, $"\"{title}\" 알림이 뜨지 않음. 떠 있는 것: {shown}");
+            shown = await phone.EvalAsync<string>("navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((all) => all.map((n) => n.title).join('|'))");
+        }
     }
 }

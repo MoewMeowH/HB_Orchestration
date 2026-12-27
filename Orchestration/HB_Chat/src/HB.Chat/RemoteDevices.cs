@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Identity;
 namespace HB.Chat;
 
 /// <summary>
-/// 폰 입구로 들어올 수 있는 기기 · 로그인 (데이터 폴더 remote-devices.json) · 등록 번호 (메모리만 — 앱을 다시 켜면 버린다).
-/// 로그인은 쿠키 값의 해시만 적는다. 파일을 읽지 못하면 덮지 않고, 아무도 들어오지 못한다.
+/// 폰 입구로 들어올 수 있는 기기 · 로그인 · 알림 받을 곳 (데이터 폴더 remote-devices.json) · 등록 번호 (메모리만 — 앱을 다시 켜면 버린다).
+/// 로그인 · 알림은 쿠키 값의 해시만 적는다. 파일을 읽지 못하면 덮지 않고, 아무도 들어오지 못한다.
 /// </summary>
 public sealed class RemoteDevices
 {
@@ -24,6 +24,8 @@ public sealed class RemoteDevices
     private readonly JsonFile<DeviceFile> _file;
     private List<Device> _devices = [];
     private List<Login> _logins = [];
+    private List<PushTarget> _pushes = [];
+    private byte[]? _pushKey;
     private PairingCode? _code;
     private int _misses;
 
@@ -40,12 +42,14 @@ public sealed class RemoteDevices
         var read = _file.Read(patient: true);
         LoadError = read.Error;
         if (read.Value is not { } saved) return;
-        if (saved.Devices.Contains(null!) || saved.Logins.Contains(null!)) // JSON 설정은 목록 안의 null까지 보지 않는다
+        if (saved.Devices.Contains(null!) || saved.Logins.Contains(null!) || saved.Pushes?.Contains(null!) == true) // JSON 설정은 목록 안의 null까지 보지 않는다
         {
             LoadError = "목록에 빈 항목이 있어요";
             return;
         }
         _devices = [.. saved.Devices];
+        _pushes = [.. saved.Pushes ?? []];
+        _pushKey = saved.PushKey;
         var now = Clock();
         // 너무 먼 끝은 PC 시계가 뒤로 간 것 — 다시 들어오게 한다
         _logins = [.. saved.Logins.Where(l => l.Until > now && l.Until <= now + LoginLife && _devices.Exists(d => d.Id == l.DeviceId))
@@ -144,7 +148,7 @@ public sealed class RemoteDevices
             return _devices.Exists(d => d.Id == id) ? Save([.. _devices.Select(d => d.Id == id ? d with { Name = clean } : d)], _logins) : NoDevice;
     }
 
-    /// <summary>끊기: 그 기기의 로그인도 모두 끝낸다. 저장하지 못해도 지금은 끊는다 — 잃어버린 폰을 먼저 막는다. 오류 문구(null이면 끊고 저장함).</summary>
+    /// <summary>끊기: 그 기기의 로그인 · 알림도 모두 끝낸다. 저장하지 못해도 지금은 끊는다 — 잃어버린 폰을 먼저 막는다. 오류 문구(null이면 끊고 저장함).</summary>
     public string? Remove(string? id)
     {
         List<Login> ended;
@@ -153,7 +157,7 @@ public sealed class RemoteDevices
         {
             if (!_devices.Exists(d => d.Id == id)) return NoDevice;
             ended = [.. _logins.Where(l => l.DeviceId == id)];
-            (_devices, _logins) = ([.. _devices.Where(d => d.Id != id)], [.. _logins.Except(ended)]);
+            (_devices, _logins, _pushes) = ([.. _devices.Where(d => d.Id != id)], [.. _logins.Except(ended)], [.. _pushes.Where(p => p.DeviceId != id)]);
             error = Save(_devices, _logins);
         }
         foreach (var login in ended) login.End.Cancel(); // 잠금 밖에서 — 열려 있던 연결의 뒤처리가 여기서 돈다
@@ -161,6 +165,70 @@ public sealed class RemoteDevices
     }
 
     private const string NoDevice = "이미 끊은 기기예요.";
+
+    /// <summary>신호에 서명할 열쇠 (PKCS#8, 처음 쓸 때 만든다). 폰의 알림 신청이 이 열쇠에 묶이므로 바꾸지 않는다. 오류 문구(null이면 key에).</summary>
+    internal string? PushKey(out byte[]? key)
+    {
+        lock (_lock)
+        {
+            string? error = null;
+            if (_pushKey is null)
+            {
+                using var made = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                _pushKey = made.ExportPkcs8PrivateKey();
+                error = Save(_devices, _logins);
+                if (error is not null) _pushKey = null;
+            }
+            key = _pushKey;
+            return error;
+        }
+    }
+
+    /// <summary>알림을 켠 브라우저들.</summary>
+    internal IReadOnlyList<PushTarget> Pushes()
+    {
+        lock (_lock) return [.. _pushes];
+    }
+
+    /// <summary>
+    /// 알림 켜기 · 바꾸기. 열쇠 하나를 폰과 다른 PC가 같이 쓰기도 하므로(구글 계정에 저장된 열쇠) 기기가 아니라 브라우저마다 켠다 — 브라우저는 알림 쿠키로 알아본다.
+    /// old = 그 브라우저의 앞 알림 쿠키 — 같은 곳이면 받을 것만 바꾸고 cookie는 null, 다른 곳이면 앞의 것을 갈음한다.
+    /// 오류 문구(null이면 바꿈, cookie는 알림 제목을 읽을 쿠키 값).
+    /// </summary>
+    internal string? SetPush(string? login, string address, bool ends, string? old, out string? cookie)
+    {
+        cookie = null;
+        lock (_lock)
+        {
+            if (Current(login) is not { } me) return RemoteGate.NeedsLogin;
+            var before = ByPush(old);
+            var value = before?.Address == address ? null : Secret();
+            var push = value is null ? before! with { DeviceId = me.DeviceId, Ends = ends } : new PushTarget(me.DeviceId, address, ends, Hash(value), Clock());
+            var pushes = _pushes;
+            _pushes = [.. _pushes.Where(p => p.Address != address && p.Hash != before?.Hash), push];
+            var error = Save(_devices, _logins);
+            if (error is null) cookie = value; else _pushes = pushes;
+            return error;
+        }
+    }
+
+    /// <summary>알림 끄기. 저장하지 못해도 지금은 끈다. 오류 문구(null이면 끄고 저장함).</summary>
+    internal string? EndPush(PushTarget push)
+    {
+        lock (_lock)
+        {
+            _pushes = [.. _pushes.Where(p => p.Hash != push.Hash)];
+            return Save(_devices, _logins);
+        }
+    }
+
+    /// <summary>알림 쿠키의 브라우저 (끄거나 기기를 끊었으면 null).</summary>
+    internal PushTarget? ByPush(string? cookie)
+    {
+        if (string.IsNullOrEmpty(cookie)) return null;
+        var hash = Hash(cookie);
+        lock (_lock) return _pushes.Find(p => p.Hash == hash);
+    }
 
     /// <summary>패스키 확인에 쓸 열쇠들.</summary>
     internal IList<UserPasskeyInfo> Keys()
@@ -180,7 +248,7 @@ public sealed class RemoteDevices
     private string? Save(List<Device> devices, List<Login> logins)
     {
         if (LoadError is not null) return _file.Refusal(LoadError);
-        if (_file.TryWrite(new(1, devices, [.. logins.Select(l => new SavedLogin(l.Hash, l.DeviceId, l.Until))])) is { } error) return error;
+        if (_file.TryWrite(new(1, devices, [.. logins.Select(l => new SavedLogin(l.Hash, l.DeviceId, l.Until))], _pushes, _pushKey)) is { } error) return error;
         (_devices, _logins) = (devices, logins);
         return null;
     }
@@ -199,6 +267,9 @@ public sealed class RemoteDevices
 
     public sealed record Device(string Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset LastLoginAt, DeviceKey Key);
 
+    /// <summary>알림을 켠 브라우저 하나. Address = 신호를 보낼 곳(브라우저 회사의 푸시 서버). Ends = 답이 끝난 것도 받는다. Hash = 알림 제목을 읽을 쿠키의 해시. Since = 켠 때.</summary>
+    public sealed record PushTarget(string DeviceId, string Address, bool Ends, string Hash, DateTimeOffset Since);
+
     /// <summary>기기의 패스키 (공개 열쇠). BackedUp = 구글 계정 같은 곳에 저장돼 같은 계정의 다른 기기도 쓸 수 있다.</summary>
     public sealed record DeviceKey(byte[] CredentialId, byte[] PublicKey, uint SignCount, bool BackupEligible, bool BackedUp)
     {
@@ -212,5 +283,5 @@ public sealed class RemoteDevices
 
     private sealed record SavedLogin(string Hash, string DeviceId, DateTimeOffset Until);
 
-    private sealed record DeviceFile(int Version, IReadOnlyList<Device> Devices, IReadOnlyList<SavedLogin> Logins);
+    private sealed record DeviceFile(int Version, IReadOnlyList<Device> Devices, IReadOnlyList<SavedLogin> Logins, IReadOnlyList<PushTarget>? Pushes = null, byte[]? PushKey = null);
 }

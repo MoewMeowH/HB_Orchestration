@@ -1,0 +1,349 @@
+using System.Buffers.Text;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace HB.Chat.Tests;
+
+/// <summary>폰 알림: 무엇을 언제 알리는지 · 어디로 보내는지 · 알림 쿠키로 무엇이 열리는지. 푸시 서버에는 보내지 않는다.</summary>
+public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>, IDisposable
+{
+    private const string Google = "https://fcm.googleapis.com/fcm/send/";
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "hbchat-push-" + Guid.NewGuid().ToString("N"));
+    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+    private readonly List<(string To, string? Ttl, string? Urgency)> _sent = [];
+    private HttpStatusCode _reply = HttpStatusCode.Created;
+    private TimeSpan _later;
+
+    private ChatApp App => remote.App;
+    private RoomHub Hub => App.Services.GetRequiredService<RoomHub>();
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        ChatApp.DeleteFolder(_dir);
+    }
+
+    private RemoteDevices Open()
+    {
+        Directory.CreateDirectory(_dir);
+        return new(Path.Combine(_dir, "remote-devices.json"), () => DateTimeOffset.Now + _later);
+    }
+
+    /// <summary>이 시험만 쓰는 알림 (앱의 알림은 5초마다 스스로 돌아 차례를 정할 수 없다). 방 · 카드는 앱의 것.</summary>
+    private RemotePush Push(RemoteDevices devices) => new(devices, App.Store, Hub, App.Services.GetRequiredService<RoomList>(), App.Services.GetRequiredService<ChatTranscripts>(), NullLogger<RemotePush>.Instance)
+    {
+        Send = (ask, _) =>
+        {
+            Assert.Null(ask.Content); // 푸시 회사에는 내용이 가지 않는다
+            _sent.Add((ask.RequestUri!.ToString(), ask.Headers.GetValues("TTL").Single(), ask.Headers.GetValues("Urgency").Single()));
+            return Task.FromResult(_reply);
+        },
+    };
+
+    /// <summary>새 기기로 들어와 알림을 켠 브라우저의 알림 쿠키.</summary>
+    private static string TurnOn(RemoteDevices devices, byte key, string to = "one", bool ends = true)
+    {
+        Assert.Null(devices.SetPush(RemoteDevicesTests.Add(devices, key), Google + to, ends, null, out var cookie));
+        return cookie!;
+    }
+
+    private static string Hash(RemoteDevices devices, string cookie) => devices.ByPush(cookie)!.Hash;
+
+    private async Task<(Room Room, WaitingCard Card)> CardAsync(string title, string prompt = "approve please")
+    {
+        var room = App.Store.Create("ws", PermissionLevel.Command, "opus", title);
+        Hub.Send(room.Id, prompt);
+        await Until(() => Hub.CardsOf(room.Id).Count == 1);
+        return (room, Hub.CardsOf(room.Id)[0]);
+    }
+
+    private async Task<Room> EndedAsync(string title, string prompt)
+    {
+        var room = App.Room(title);
+        Hub.Send(room.Id, prompt);
+        await Until(() => Hub.StateOf(room.Id) is { Now: RoomNow.Idle, LastEnd: not null });
+        return room;
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var until = DateTime.UtcNow + ChatPage.TurnWait; !done(); await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, "시간 안에 되지 않음");
+    }
+
+    [Fact]
+    public async Task Card_SignalsOnce_WhenNobodyAnswersForAWhile()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var (room, _) = await CardAsync("카드 방");
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+
+        _later = push.Wait;
+        await push.LookAsync(default);
+        await push.LookAsync(default);
+        var sent = Assert.Single(_sent);
+        Assert.Equal((Google + "one", "high"), (sent.To, sent.Urgency));
+        Assert.InRange(int.Parse(sent.Ttl!), 3400, 3600); // 카드가 끝날 때까지
+
+        var notice = Assert.Single(push.Take(Hash(devices, cookie)));
+        Assert.Equal(("승인 요청 · 카드 방", room.Id, "/Room/" + room.Id), (notice.Title, notice.Tag, notice.Url));
+        Assert.Empty(push.Take(Hash(devices, cookie)));
+        Hub.Stop(room.Id);
+    }
+
+    [Fact]
+    public async Task Card_AnsweredInTime_IsSilent_AndAnsweredLaterHasNoTitle()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var (first, card) = await CardAsync("금방 답함");
+        Assert.Null(Hub.Decide(first.Id, card.Id, ApprovalChoice.Allow, null));
+        await Until(() => Hub.StateOf(first.Id).Now == RoomNow.Idle);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+
+        var (second, late) = await CardAsync("질문 방", "ask");
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        Assert.Single(_sent);
+        Assert.True(late.Question);
+        Hub.Stop(second.Id); // 신호가 가는 사이 PC에서 끝냄
+        await Until(() => Hub.CardsOf(second.Id).Count == 0);
+        Assert.Empty(push.Take(Hash(devices, cookie)));
+    }
+
+    [Theory]
+    [InlineData("say 1", "답 끝 · ")]
+    [InlineData("fail", "실패 · ")]
+    public async Task AnswerEnd_Signals_WhenUnread(string prompt, string kind)
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var all = TurnOn(devices, 1, "all");
+        var cards = TurnOn(devices, 2, "cards", ends: false);
+        var room = await EndedAsync("끝난 방", prompt);
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        await push.LookAsync(default);
+        var sent = Assert.Single(_sent);
+        Assert.Equal((Google + "all", "normal"), (sent.To, sent.Urgency));
+        Assert.Equal(kind + "끝난 방", Assert.Single(push.Take(Hash(devices, all))).Title);
+        Assert.Empty(push.Take(Hash(devices, cards)));
+        App.Store.Update(room.Id, r => r with { ReadUpTo = 1000 });
+    }
+
+    [Fact]
+    public async Task AnswerEnd_ReadOrStopped_IsSilent()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        TurnOn(devices, 1);
+        var read = await EndedAsync("읽은 방", "say 1");
+        App.Store.Update(read.Id, r => r with { ReadUpTo = 1000 });
+        var (stopped, _) = await CardAsync("멈춘 방");
+        Hub.Stop(stopped.Id);
+        await Until(() => Hub.StateOf(stopped.Id).Now == RoomNow.Idle);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public async Task ThingsBeforeTurningOn_AreSilent()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var (room, _) = await CardAsync("켜기 전");
+        TurnOn(devices, 1);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+        Hub.Stop(room.Id);
+    }
+
+    [Fact]
+    public async Task Failure_RetriesAFewTimes_AndGoneTurnsOff()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var (room, _) = await CardAsync("못 보냄");
+        _reply = HttpStatusCode.ServiceUnavailable;
+        _later = push.Wait;
+        await push.LookAsync(default);
+        await push.LookAsync(default); // 바로 다시 하지는 않는다
+        Assert.Single(_sent);
+        for (var i = 0; i < 5; i++)
+        {
+            _later += TimeSpan.FromSeconds(31);
+            await push.LookAsync(default);
+        }
+        Assert.Equal(RemotePush.MaxTries, _sent.Count);
+        Assert.NotNull(devices.ByPush(cookie));
+
+        _reply = HttpStatusCode.Gone;
+        var (other, _) = await CardAsync("끝난 신청");
+        _later += push.Wait;
+        await push.LookAsync(default);
+        Assert.Null(devices.ByPush(cookie));
+        Assert.Null(Open().ByPush(cookie));
+        Hub.Stop(room.Id);
+        Hub.Stop(other.Id);
+    }
+
+    /// <summary>구글 계정에 저장된 열쇠는 폰과 다른 PC가 같이 쓴다 — 그래도 알림은 브라우저마다 따로다.</summary>
+    [Fact]
+    public void Browsers_TurnOnSeparately_AndCutDeviceTurnsAllOff()
+    {
+        var devices = Open();
+        var phone = RemoteDevicesTests.Add(devices, 1);
+        Assert.Null(devices.LogIn(RemoteDevicesTests.Key(1), out var pc));
+        Assert.Null(devices.SetPush(phone, Google + "phone", true, null, out var a));
+        Assert.Null(devices.SetPush(pc, Google + "pc", true, null, out var b));
+        Assert.Equal((true, true), (devices.ByPush(a)!.Ends, devices.ByPush(b)!.Ends));
+
+        Assert.Null(devices.SetPush(phone, Google + "phone", false, a, out var same)); // 받을 것만 바꿈
+        Assert.Null(same);
+        Assert.False(devices.ByPush(a)!.Ends);
+        Assert.Null(devices.SetPush(phone, Google + "phone2", true, a, out var moved)); // 같은 브라우저가 새로 신청함
+        Assert.Null(devices.ByPush(a));
+        Assert.Equal([Google + "pc", Google + "phone2"], devices.Pushes().Select(p => p.Address).Order());
+
+        var again = Open();
+        Assert.Equal(Google + "phone2", again.ByPush(moved)!.Address);
+        Assert.Null(again.PushKey(out var key));
+        Assert.Null(Open().PushKey(out var kept));
+        Assert.Equal(key, kept);
+        Assert.Null(again.Remove(again.All().Single().Id));
+        Assert.Empty(again.Pushes());
+        Assert.Empty(Open().Pushes());
+        Assert.Equal(RemoteGate.NeedsLogin, again.SetPush(phone, Google + "phone", true, null, out _));
+    }
+
+    [Theory]
+    [InlineData("https://fcm.googleapis.com/fcm/send/abc", true)]
+    [InlineData("https://updates.push.services.mozilla.com/wpush/v2/abc", true)]
+    [InlineData("https://wns2-pn1p.notify.windows.com/w/?token=abc", true)]
+    [InlineData("http://fcm.googleapis.com/fcm/send/abc", false)]
+    [InlineData("https://fcm.googleapis.com:8443/fcm/send/abc", false)]
+    [InlineData("https://me@fcm.googleapis.com/abc", false)]
+    [InlineData("https://fcm.googleapis.com.example.com/abc", false)]
+    [InlineData("https://evilnotify.windows.com/abc", false)]
+    [InlineData("https://127.0.0.1/abc", false)]
+    [InlineData("/fcm/send/abc", false)]
+    [InlineData(null, false)]
+    public void OnlyBrowserPushServers(string? address, bool ok) => Assert.Equal(ok, RemotePush.IsPushServer(address));
+
+    [Fact]
+    public void Signature_NamesTheServer_AndEndsWithinADay()
+    {
+        using var made = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow;
+        var parts = RemotePush.Authorization(made.ExportPkcs8PrivateKey(), new(Google + "abc"), now).Split(["vapid t=", ", k="], StringSplitOptions.RemoveEmptyEntries);
+        var jwt = parts[0].Split('.');
+        var claims = JsonNode.Parse(Base64Url.DecodeFromChars(jwt[1]))!;
+        Assert.Equal("https://fcm.googleapis.com", (string)claims["aud"]!);
+        Assert.InRange((long)claims["exp"]!, now.ToUnixTimeSeconds() + 60, now.AddHours(24).ToUnixTimeSeconds());
+        var point = Base64Url.DecodeFromChars(parts[1]);
+        using var ec = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new() { X = point[1..33], Y = point[33..] } });
+        Assert.True(ec.VerifyData(Encoding.ASCII.GetBytes($"{jwt[0]}.{jwt[1]}"), Base64Url.DecodeFromChars(jwt[2]), HashAlgorithmName.SHA256));
+    }
+
+    /// <summary>폰 입구로 온 요청. cookie = 로그인 · 알림 쿠키.</summary>
+    private async Task<(HttpStatusCode Code, string Text, string? Cookie)> Phone(string path, string cookie, object? body = null, bool post = true)
+    {
+        using var ask = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{path}");
+        ask.Headers.Host = RemoteApp.Host;
+        ask.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        if (cookie != "") ask.Headers.Add("Cookie", cookie);
+        if (post) ask.Headers.Add("Origin", "https://" + RemoteApp.Host);
+        if (body is not null) ask.Content = JsonContent.Create(body);
+        using var res = await _http.SendAsync(ask);
+        return (res.StatusCode, await res.Content.ReadAsStringAsync(), res.Headers.TryGetValues("Set-Cookie", out var set) ? set.Single().Split(';')[0] : null);
+    }
+
+    [Fact]
+    public async Task Phone_TurnsOnAndOff_AndNoticeCookieOpensTitlesOnly()
+    {
+        var push = App.Services.GetRequiredService<RemotePush>();
+        var signals = 0;
+        push.Send = (_, _) => { Interlocked.Increment(ref signals); return Task.FromResult(HttpStatusCode.Created); };
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/push", "", post: false)).Code);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/push/on", "", new { address = Google + "x", ends = true })).Code);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/remote/notices", remote.Cookie)).Code);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Phone("/push/on", remote.Cookie, new { address = "https://example.com/x", ends = true })).Code);
+        Assert.Empty(remote.Devices.Pushes());
+
+        var before = JsonNode.Parse((await Phone("/push", remote.Cookie, post: false)).Text)!;
+        Assert.Equal((65, false), (Base64Url.DecodeFromChars((string)before["key"]!).Length, (bool)before["on"]!));
+        var (on, why, cookie) = await Phone("/push/on", remote.Cookie, new { address = Google + "x", ends = false });
+        Assert.True(on == HttpStatusCode.NoContent, why);
+        Assert.StartsWith(RemotePush.Cookie + "=", cookie);
+        var both = $"{remote.Cookie}; {cookie}";
+        var after = JsonNode.Parse((await Phone("/push", both, post: false)).Text)!;
+        Assert.Equal((true, false), ((bool)after["on"]!, (bool)after["ends"]!));
+        Assert.False((bool)JsonNode.Parse((await Phone("/push", remote.Cookie, post: false)).Text)!["on"]!); // 같은 열쇠로 들어온 다른 브라우저
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Phone("/push/check", both)).Code);
+        Assert.Equal(1, signals);
+        var notice = Assert.Single(JsonNode.Parse((await Phone("/remote/notices", cookie!)).Text)!.AsArray())!; // 로그인이 끝난 뒤에도
+        Assert.Equal(("알림을 켰어요", "/"), ((string)notice["title"]!, (string)notice["url"]!));
+        Assert.Empty(JsonNode.Parse((await Phone("/remote/notices", cookie!)).Text)!.AsArray());
+        foreach (var path in new[] { "/push", "/api/rooms", "/?handler=SideJson" }) Assert.Equal(HttpStatusCode.Unauthorized, (await Phone(path, cookie!, post: false)).Code);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Phone("/push/off", both)).Code);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/remote/notices", cookie!)).Code);
+        Assert.Empty(remote.Devices.Pushes());
+    }
+
+    /// <summary>브라우저는 앱 정보를 쿠키 없이 받고, 알림 띄우는 코드는 로그인이 끝난 뒤에도 새로 받는다.</summary>
+    [Theory]
+    [InlineData("/sw.js", "text/javascript")]
+    [InlineData("/manifest.webmanifest", "application/manifest+json")]
+    [InlineData("/app-192.png", "image/png")]
+    [InlineData("/app-512.png", "image/png")]
+    public async Task AppFiles_OpenBeforeLogin(string path, string type)
+    {
+        using var ask = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{remote.Port}{path}");
+        ask.Headers.Host = RemoteApp.Host;
+        ask.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+        using var res = await _http.SendAsync(ask);
+        Assert.Equal((HttpStatusCode.OK, type), (res.StatusCode, res.Content.Headers.ContentType?.MediaType));
+    }
+
+    [Fact]
+    public async Task Check_Refused_TurnsOff()
+    {
+        App.Services.GetRequiredService<RemotePush>().Send = (_, _) => Task.FromResult(HttpStatusCode.Forbidden);
+        var cookie = (await Phone("/push/on", remote.Cookie, new { address = Google + "y", ends = true })).Cookie;
+        var (code, why, _) = await Phone("/push/check", $"{remote.Cookie}; {cookie}");
+        Assert.Equal(HttpStatusCode.BadRequest, code);
+        Assert.Contains("403", why);
+        Assert.Empty(remote.Devices.Pushes());
+    }
+
+    [Fact]
+    public async Task PcAddress_HasNoNotices()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync(App.NewUrl("/push"))).StatusCode);
+        foreach (var path in new[] { "/remote/notices", "/push/on", "/push/check", "/push/off" })
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Post, App.NewUrl(path)) { Content = JsonContent.Create(new { address = Google + "x", ends = true }) };
+            ask.Headers.Add("Origin", App.NewUrl("/").GetLeftPart(UriPartial.Authority));
+            Assert.Equal(HttpStatusCode.NotFound, (await _http.SendAsync(ask)).StatusCode);
+        }
+    }
+}
