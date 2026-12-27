@@ -25,8 +25,6 @@ const count = (n: number) => (n > 99 ? "99+" : String(n));
 /** 목록 맨 위에 고정 · 해제. 못 바꾸면 알린다. */
 export const pinRoom = (r: RoomRow, on: boolean, onDone: () => void) =>
   post(r.id, "Pin", { on: String(on) }).then(onDone, (e: unknown) => alert(`고정을 바꾸지 못했어요 — ${errorText(e)}`));
-/** 하위 방은 총괄 방을 따라간다. 고정한 뒤 하위 방이 된 것은 풀 수만 있다. */
-export const canPin = (r: RoomRow) => !r.lead || r.pinned;
 
 interface ListProps {
   rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null;
@@ -165,7 +163,7 @@ function Room({ r, sub, current, picked, locked, onPick, onPinned }: { r: RoomRo
   return (
     <div className={r.pinned && !sub ? "room-row pinned" : "room-row"}>
       <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>
-      {!sub && canPin(r) && <Pin r={r} onPinned={onPinned} />}
+      {!sub && <Pin r={r} onPinned={onPinned} />}
     </div>
   );
 }

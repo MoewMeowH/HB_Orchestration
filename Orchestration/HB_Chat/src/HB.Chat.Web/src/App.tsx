@@ -3,7 +3,7 @@ import { RoomView } from "./chat/RoomView";
 import { NewRoom } from "./home/NewRoom";
 import { Trash } from "./home/Trash";
 import { Palette, type Command } from "./rooms/Palette";
-import { canPin, pinRoom, RoomList } from "./rooms/RoomList";
+import { pinRoom, RoomList } from "./rooms/RoomList";
 import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
@@ -95,10 +95,13 @@ export function App() {
     if (line !== undefined) setReveal({ line });
   };
   const row = rooms?.find((r) => r.id === room);
+  const canPin = row && (row.pinned || !rooms?.some((r) => r.id === row.lead)); // 하위 방은 총괄 방을 따라간다. 고정한 뒤 하위 방이 된 것은 풀 수만 있다
+  const hiding = narrow ? listOpen : listShown;
+  // 하는 일이 다르면 id도 다르게 — 창을 연 사이 상태가 바뀌어도 글과 반대로 뒤집지 않는다
   const commands = (): Command[] => mini ? [] : [
     { id: "new", name: "새 방", icon: "plus", run: () => leave("/") },
-    { id: "list", name: listOpen || (!narrow && listShown) ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(narrow ? !listOpen : !listShown) },
-    ...(row && canPin(row) ? [{ id: "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
+    { id: hiding ? "list-hide" : "list-show", name: hiding ? "방 목록 접기" : "방 목록 펴기", icon: "sidebar", keys: narrow ? undefined : shortcuts.rooms.keys, run: () => showList(!hiding) },
+    ...(canPin ? [{ id: row.pinned ? "unpin" : "pin", name: row.pinned ? "이 방 고정 해제" : "이 방 고정", icon: "pin" as const, run: () => void pinRoom(row, !row.pinned, load) }] : []),
     ...(roomCommands.current?.() ?? []),
     { id: "settings", name: "설정", icon: "settings", run: () => leave("/Settings") },
     { id: "trash", name: "휴지통", icon: "trash", run: () => leave("/?trash=1") },

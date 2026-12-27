@@ -60,7 +60,9 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   const [split, setSplit] = useStoredFlag(splitKey, false);
   const fits = useMedia("(min-width: 1240px) and (min-height: 600px)");
   const [moved, setMoved] = useStoredSet("hbchat.movedTabs"); // 처음 자리에서 다른 칸으로 옮긴 탭만
-  const isLow = (t: Tab) => lowTabs.has(t) !== moved.has(t);
+  const placedLow = (t: Tab) => lowTabs.has(t) !== moved.has(t);
+  const lopsided = new Set(tabs.filter(usable).map(placedLow)).size < 2; // 다른 방에서 옮긴 배치로는 한 칸이 비는 방 (브라우저 · 하위 방 탭이 없는 방) — 처음 자리로 보인다
+  const isLow = (t: Tab) => (lopsided ? lowTabs.has(t) : placedLow(t));
   const other = ([...recent, "steps", "changes", ...tabs] as Tab[]).find((t) => usable(t) && isLow(t) !== isLow(tab)); // 다른 칸에 보일 탭
   const two = split && fits && other !== undefined;
   const upper = two && isLow(tab) ? other : tab;
@@ -85,7 +87,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   const canMove = (t: Tab) => tabs.some((o) => o !== t && usable(o) && isLow(o) === isLow(t)); // 마지막 탭까지 옮기면 칸이 빈다
   const move = (t: Tab) => {
     if (!canMove(t)) return;
-    setMoved((now) => { const next = new Set(now); if (!next.delete(t)) next.add(t); return next; });
+    setMoved((now) => { const next = new Set(lopsided ? [] : now); if (!next.delete(t)) next.add(t); return next; });
     pick(t);
   };
   // 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다 (아이콘 줄까지 사라지는 좁은 창은 빼고)
@@ -100,8 +102,8 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   const after = (t: Tab, run: () => void) => () => { run(); onOpen(true); requestAnimationFrame(() => focusTab(t)); }; // 접혀 있던 곁칸이 그려진 뒤
   useImperativeHandle(commands, () => () => [
     ...tabs.map((t) => ({ id: `tab-${t}`, name: `곁칸: ${tabNames[t]} 열기`, icon: t, run: after(t, () => pick(t)) })),
-    ...(fits ? [{ id: "split", name: split ? "곁칸: 한 칸으로 합치기" : "곁칸: 위아래로 나누기", icon: "split" as const, run: after(tab, toggleSplit) }] : []),
-    ...(two && open ? tabs.filter((t) => isShown(t) && canMove(t)).map((t) => ({ id: `move-${t}`, name: `곁칸: ${tabNames[t]} ${isLow(t) ? "위" : "아래"} 칸으로 옮기기`, icon: t, run: after(t, () => move(t)) })) : []),
+    ...(fits ? [{ id: split ? "join" : "split", name: split ? "곁칸: 한 칸으로 합치기" : "곁칸: 위아래로 나누기", icon: "split" as const, run: after(tab, toggleSplit) }] : []),
+    ...(two && open ? tabs.filter((t) => isShown(t) && canMove(t)).map((t) => ({ id: `move-${t}-${isLow(t) ? "up" : "low"}`, name: `곁칸: ${tabNames[t]} ${isLow(t) ? "위" : "아래"} 칸으로 옮기기`, icon: t, run: after(t, () => move(t)) })) : []),
   ]);
   const onKeys = (e: KeyboardEvent) => {
     const at = rows.indexOf(tab);
@@ -131,6 +133,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
     if (over) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
     if (over !== drag.over) setDrag({ ...drag, over });
   };
+  const onDragLeave = (e: DragEvent<HTMLElement>) => { if (drag?.over && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag({ ...drag, over: null }); };
   const onDrop = (e: DragEvent) => {
     if (!drag?.over) return;
     e.preventDefault();
@@ -151,11 +154,11 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const p = pull.current;
-      if (!p) return;
+      if (!p || !e.currentTarget.hasPointerCapture(e.pointerId)) return; // 끄는 도중 한 칸이 되어 선이 사라졌으면 잡은 것이 남아 있다
       p.at = inRange(at + ((e.clientY - p.y) / p.room) * 100);
       e.currentTarget.style.transform = `translateY(${((p.at - at) / 100) * p.room}px)`;
     },
-    onPointerUp: () => { if (pull.current) saveAt(pull.current.at); },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => { if (pull.current && e.currentTarget.hasPointerCapture(e.pointerId)) saveAt(pull.current.at); },
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => { pull.current = null; e.currentTarget.style.transform = ""; }, // 놓았거나 끊겼거나
     onKeyDown: (e: KeyboardEvent) => {
       const to = { ArrowUp: at - 5, ArrowDown: at + 5, Home: 20, End: 80 }[e.key];
@@ -195,7 +198,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
   // 두 칸이어도 본문은 모두 한 부모 안에 두고 order로만 자리를 바꾼다 — 부모를 옮기면 터미널 · 브라우저가 새로 붙는다
   const place = (t: Tab) => (!two || !isShown(t) ? undefined : t === upper ? { order: 1, flexGrow: at } : { order: 4, flexGrow: 100 - at });
   return (
-    <aside className={`dock-wrap${size}${drag ? " dragging" : ""}`} aria-label="곁칸" hidden={railHides && !open} onDragOver={onDragOver} onDrop={onDrop}>
+    <aside className={`dock-wrap${size}${drag ? " dragging" : ""}`} aria-label="곁칸" hidden={railHides && !open} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className={`dock-host${size}${two ? " two" : ""}`} hidden={!open}>
         <div className={`dock-head${drop("up")}`}>
           <h2 className="dock-title cut" {...dragProps(upper)}>{tabNames[upper]}</h2>

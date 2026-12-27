@@ -73,7 +73,9 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         var refused = await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "true"));
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Contains("총괄 방을 고정하면", await refused.Content.ReadAsStringAsync());
-        app.Store.Update(sub.Id, r => r with { Pinned = true });
+        app.Store.Update(lead.Id, r => r with { DeletedAt = DateTimeOffset.Now }); // 총괄 방이 휴지통에 있으면 목록에 혼자 서는 방이다
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "true"))).StatusCode);
+        app.Store.Update(lead.Id, r => r with { DeletedAt = null });
         Assert.Equal(HttpStatusCode.OK, (await PostAsync($"/Room/{sub.Id}?handler=Pin", ("on", "false"))).StatusCode);
 
         var index = Path.Combine(app.Dir, "data", "rooms.json");
@@ -499,6 +501,11 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(one, Pin(plain));
         await ClickAsync(one, Pin(lead));
         foreach (var p in new[] { one, two }) await p.WaitForAsync("!document.querySelector('.ws')", "모두 풀면 묶음도 없음");
+        // 안 보이는 핀은 그 자리를 누르는 것을 가로채지 않는다 (손가락)
+        Assert.True(await one.EvalAsync<bool>($"(r => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('a')?.dataset.room === '{plain.Id}')(document.querySelector('{Pin(plain)}').getBoundingClientRect())"));
+        app.Store.Update(lead.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        await one.EvalAsync("location.reload()");
+        await one.WaitForAsync($"document.querySelector('{Pin(sub)}') && !document.querySelector('{Pin(lead)}')", "총괄 방이 휴지통에 있으면 하위 방도 고정할 수 있다");
         app.Store.RemoveWhere(r => r.Id == lead.Id || r.Id == sub.Id || r.Id == plain.Id);
         one.AssertNoErrors();
         two.AssertNoErrors();

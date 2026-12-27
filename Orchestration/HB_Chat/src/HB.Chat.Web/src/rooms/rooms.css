@@ -7,9 +7,10 @@
 .room.on { background: var(--bg-elevated); box-shadow: inset 2px 0 0 var(--accent); }
 /* 핀: 고정한 방에는 늘, 다른 방에는 마우스나 초점이 왔을 때 시각 자리에 */
 .room-row { position: relative; }
-.pin { position: absolute; top: 6px; right: 5px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); opacity: 0; cursor: pointer; }
+.pin { position: absolute; top: 6px; right: 5px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); opacity: 0; pointer-events: none; cursor: pointer; }
 .pin:hover { background: var(--bg-elevated); color: var(--text-primary); }
-.pinned > .pin { color: var(--accent); } .pinned > .pin, .room-row:hover > .pin, .pin:focus-visible { opacity: 1; }
+.pinned > .pin { color: var(--accent); } .pinned > .pin, .room-row:hover > .pin, .pin:focus-visible { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .room-row > .pin { pointer-events: none; } } /* 손가락으로는 방을 누르는 자리다. 폰에서는 고정을 바꿀 수 없다 */
 .pinned .r-top { padding-right: 18px; }
 .room-row:not(.pinned):is(:hover, :has(> .pin:focus-visible)):has(> .pin) .r-time { visibility: hidden; }
 /* 옅은 색을 그림으로 겹쳐, 보고 있는 방 · 마우스를 올린 방의 바탕이 비쳐 보이게 */

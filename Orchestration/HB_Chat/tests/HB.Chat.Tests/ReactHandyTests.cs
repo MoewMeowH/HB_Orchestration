@@ -77,6 +77,35 @@ public sealed class ReactHandyTests(ChatApp app, ChatBrowser browser) : IClassFi
         await KeyAsync(page, "Enter");
         await page.WaitForAsync($"location.pathname === '/Room/{plan.Id}' && document.querySelector('.hdr-title').textContent.includes('Plan 정리') && document.activeElement.matches('#text')", "그 방의 입력칸으로");
 
+        // 누르고 있던 Enter가 옮겨 간 방의 초안을 보내지 않는다
+        await ReactScreenTests.TypeAsync(page, "#text", "쓰던 글");
+        await CtrlKAsync(page);
+        await TypeAsync(page, "지금 방");
+        await page.WaitForAsync($"{Picked} === '{here.Id}'", "지금 방");
+        await KeyAsync(page, "Enter");
+        await page.WaitForAsync($"location.pathname === '/Room/{here.Id}' && document.activeElement.matches('#text')", "옮김");
+        await ReactScreenTests.TypeAsync(page, "#text", "보내면 안 되는 글");
+        await KeyAsync(page, "Enter", ", repeat: true");
+        await page.EvalAsync("dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))");
+        await Task.Delay(300);
+        Assert.Equal("보내면 안 되는 글", await page.EvalAsync<string>("document.querySelector('#text').value"));
+        await page.EvalAsync($"document.querySelector('.rooms [data-room=\"{plan.Id}\"]').click()");
+        await page.WaitForAsync($"location.pathname === '/Room/{plan.Id}' && document.querySelector('#text')", "돌아옴");
+
+        // 창을 연 사이 다른 창에서 고정하면, "이 방 고정"이 해제로 뒤집히지 않는다
+        await CtrlKAsync(page);
+        await TypeAsync(page, "이 방 고정");
+        await page.WaitForAsync($"{Picked} === 'pin'", "고정 명령");
+        app.Store.Update(plan.Id, r => r with { Pinned = true });
+        app.Services.GetRequiredService<RoomHub>().Touch(plan.Id);
+        await page.WaitForAsync("document.querySelector('.pins')", "다른 창에서 고정");
+        await KeyAsync(page, "Enter");
+        await Task.Delay(300);
+        Assert.True(app.Store.Get(plan.Id)!.Pinned);
+        app.Store.Update(plan.Id, r => r with { Pinned = false });
+        app.Services.GetRequiredService<RoomHub>().Touch(plan.Id);
+        await page.WaitForAsync("!document.querySelector('.pins')", "해제");
+
         // 명령: 고정, 곁칸 탭, 페이지
         async Task RunAsync(string text, string key)
         {
@@ -197,6 +226,29 @@ public sealed class ReactHandyTests(ChatApp app, ChatBrowser browser) : IClassFi
             await ShotAsync(again, "split-narrow");
             await again.ResizeAsync(1440, 900);
             await again.WaitForAsync($"{Shown} === 'changes,term'", "커지면 다시 두 칸");
+
+            // 끌다가 곁칸 밖으로 나가면 놓을 칸 표시가 사라진다
+            var (tx, ty) = await MiddleAsync(page, "[data-tab=term]");
+            var (cx, cy) = await MiddleAsync(page, "#panel-changes");
+            await page.MouseAsync("mousePressed", tx, ty);
+            foreach (var x2 in new[] { tx - 10, cx, cx + 1 }) await page.MouseAsync("mouseMoved", x2, cy);
+            await page.WaitForAsync("document.querySelector('.dock-panel.drop')", "놓을 칸");
+            foreach (var x2 in new[] { 700.0, 690 }) await page.MouseAsync("mouseMoved", x2, cy);
+            await page.WaitForAsync("!document.querySelector('.drop')", "밖으로 나감");
+            await page.MouseAsync("mouseReleased", 690, cy);
+            await page.WaitForAsync("!document.querySelector('.dragging')", "끌기 끝");
+            Assert.Equal("changes,term", await page.EvalAsync<string>(Shown));
+
+            // 아래 칸에 브라우저 탭만 남긴 배치로, 그 탭이 없는 읽기 방을 열어도 두 칸이다
+            var kept = await page.EvalAsync<string>("localStorage.getItem('hbchat.movedTabs')");
+            await page.EvalAsync("localStorage.setItem('hbchat.movedTabs', JSON.stringify(['steps', 'term', 'mcp', 'info']))");
+            await using (var read = await OpenAsync("/Room/" + app.Room("읽기 방").Id))
+            {
+                await read.WaitForAsync($"{Shown} === 'changes,term'", "처음 자리로 두 칸");
+                Assert.False(await read.EvalAsync<bool>("!!document.querySelector('[data-tab=browser]')"));
+                read.AssertNoErrors();
+            }
+            await page.EvalAsync($"localStorage.setItem('hbchat.movedTabs', {ReactScreenTests.Js(kept)})");
 
             // 보이는 탭을 다시 누르면 곁칸이 접힌다
             await ClickAsync(page, "[data-tab=changes]");

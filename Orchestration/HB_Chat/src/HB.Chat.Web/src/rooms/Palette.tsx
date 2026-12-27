@@ -23,6 +23,13 @@ function matches<T>(list: T[], name: (t: T) => string, text: string) {
   return [...list.filter((t) => at(t) === 0), ...list.filter((t) => at(t) > 0)];
 }
 
+/** 누르고 있는 Enter가 옮겨 간 자리(입력칸 · 아이콘)에 다시 들어가지 않게, 뗄 때까지 되풀이된 것을 버린다. */
+function dropHeldKey() {
+  const drop = (e: globalThis.KeyboardEvent) => { if (e.repeat) { e.preventDefault(); e.stopPropagation(); } };
+  addEventListener("keydown", drop, true);
+  addEventListener("keyup", () => removeEventListener("keydown", drop, true), { once: true, capture: true });
+}
+
 /** 방 · 명령을 쳐서 바로 가는 창. 미니 창에서는 방만 — 다른 화면으로 가면 미니 모양이 풀린다. */
 export function Palette(p: PaletteProps) {
   const { box } = p;
@@ -54,6 +61,7 @@ export function Palette(p: PaletteProps) {
       setPicked(rows.at(to % rows.length)?.key ?? null);
     } else if (e.key === "Enter") {
       e.preventDefault();
+      dropHeldKey();
       rows[at]?.run();
     }
   };
