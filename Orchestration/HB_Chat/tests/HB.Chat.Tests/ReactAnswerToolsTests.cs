@@ -49,6 +49,12 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
             <table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1<script>window.bad = 1</script></td><td>2<img src="/bad.png" onerror="window.bad = 1"></td></tr></tbody></table>
             <div>사이</div><table><tr><td><table><tr><th>c</th></tr><tr><td>3</td></tr></table></td></tr></table><p>뒤</p>
             """));
+        // 합친 칸 아래의 빈 줄 · 숨은 줄까지 센 rowspan이 다음 줄의 칸을 밀지 않는다
+        foreach (var between in new[] { "<tr></tr>", "<tr style='display:none'><td>숨음</td></tr>" })
+            Assert.Equal("| 제목 | | |\n| --- | --- | --- |\n| a | b | c |\n\n", await PastedAsync(page, $"<table><tr><td colspan=3 rowspan=2>제목</td></tr>{between}<tr><td>a</td><td>b</td><td>c</td></tr></table>"));
+        // 스타일 · &nbsp;로 들여 쓴 빈칸은 그대로, 빈칸뿐인 칸은 빈 칸
+        Assert.Equal("| 1 |     if a  b: |\n| --- | --- |\n| 2 | \tx |\n|   안 | y z |\n| | 끝 |\n\n", await PastedAsync(page,
+            "<table><tr><td>1</td><td style='white-space: pre-wrap'><span>    if</span> a  b:</td></tr><tr><td>2</td><td><pre>\tx</pre></td></tr><tr><td>&nbsp;&nbsp;안</td><td style='white-space: pre'><i style='white-space: normal'>y   z</i></td></tr><tr><td>&nbsp;</td><td>끝</td></tr></table>"));
         await Task.Delay(200);
         Assert.False(await page.EvalAsync<bool>("!!window.bad || performance.getEntriesByType('resource').some(r => r.name.includes('bad.png'))"));
 
@@ -74,6 +80,9 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
         Assert.True(await PasteAsync(page, $"<table>{string.Concat(Enumerable.Repeat("<tr><td>a</td><td>b</td></tr>", 500))}</table>"));
         Assert.False(await PasteAsync(page, $"<table>{string.Concat(Enumerable.Repeat("<tr><td>a</td><td>b</td></tr>", 501))}</table>"));
         await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '표가 500줄을 넘어 글자로 붙였어요.'", "줄 상한");
+        await TypeAsync(page, "#text", "");
+        Assert.False(await PasteAsync(page, $"<table><tr>{string.Concat(Enumerable.Repeat("<td rowspan=400 colspan=1000>a</td>", 200))}</tr>{string.Concat(Enumerable.Repeat("<tr><td>b</td></tr>", 400))}</table>"));
+        await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '표에 칸이 너무 많아 글자로 붙였어요.'", "칸 상한");
         await TypeAsync(page, "#text", "");
         Assert.False(await PasteAsync(page, $"<table><tr><td>{new string('가', 100_000)}</td><td>b</td></tr></table>"));
         await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '표로 바꾸면 100,000자를 넘어 글자로 붙였어요.'", "글자 상한");
@@ -101,7 +110,7 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
     /// <summary>보내기를 가로채 보낸 글을 window.sent에 모은다. window.fail이면 서버가 거절한 것으로.</summary>
     private static Task CatchSendAsync(ChatPage page) => page.EvalAsync("""
         (() => { const real = fetch; window.sent = []; window.fail = false;
-          window.fetch = (u, o) => { if (!String(u).includes('handler=Send')) return real(u, o); sent.push(o.body.get('text')); return Promise.resolve(fail ? new Response('막힘', { status: 400 }) : new Response('{}')); }; })()
+          window.fetch = (u, o) => { if (!String(u).includes('handler=Send')) return real(u, o); sent.push(o.body.get('text')); return (window.hold ?? Promise.resolve()).then(() => fail ? new Response('막힘', { status: 400 }) : new Response('{}')); }; })()
         """);
 
     [ReactFact]
@@ -137,11 +146,24 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
         await ClickAsync(page, ".island-acts .primary");
         await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '막힘'", "거절");
         await CountTagsAsync(page, 5); // 못 보냈으면 그대로 돌아온다
-        await page.EvalAsync("window.fail = false; document.querySelector('.island .tag .chip-x').click()");
+        // 보내는 사이 새로 단 인용은 못 보낸 것과 합쳐진다 — 같은 것은 한 번만, 5개를 넘으면 빼야 보낸다
+        await page.EvalAsync("window.hold = new Promise(r => window.letGo = r); 0");
+        await ClickAsync(page, ".island-acts .primary");
+        await CountTagsAsync(page, 0);
+        Assert.True(await QuoteAsync(page, first, 0, first, 3));
+        Assert.True(await QuoteAsync(page, "ps[2].firstChild", 0, "ps[2].firstChild", 2));
+        await CountTagsAsync(page, 2);
+        await page.EvalAsync("window.letGo(); 0");
+        await CountTagsAsync(page, 6);
+        await ClickAsync(page, ".island-acts .primary");
+        await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '인용은 한 말에 5개까지예요. 빼고 다시 보내세요.'", "넘으면 보내지 않음");
+        await page.EvalAsync("window.fail = false; document.querySelectorAll('.island .tag .chip-x')[5].click()");
+        await CountTagsAsync(page, 5);
+        await page.EvalAsync("document.querySelector('.island .tag .chip-x').click()");
         await CountTagsAsync(page, 4);
         await ClickAsync(page, ".island-acts .primary");
         await CountTagsAsync(page, 0);
-        var text = await page.EvalAsync<string>("sent[1].replace(/\\(\\d\\d-\\d\\d \\d\\d:\\d\\d\\)/g, '(때)')");
+        var text = await page.EvalAsync<string>("sent[2].replace(/\\(\\d\\d-\\d\\d \\d\\d:\\d\\d\\)/g, '(때)')");
         Assert.Equal("> 지휘자 (때):\n> 첫 문단의\n\n> 나 (때):\n> 어본 말\n\n> 지휘자 (때):\n> 둘째 $x^2 + 1$\n\n> 지휘자 (때):\n> 끝.\n> \n> echo hi\n> \n> 마지막\n\n이건 뭐야?", text);
         page.AssertNoErrors();
     }
@@ -149,12 +171,12 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
     [ReactFact]
     public async Task Quote_LongAndOldDraft()
     {
-        var room = app.Room("긴 인용", ChatApp.User("물음", 1), ChatApp.Conductor(new string('가', 2500), 2));
+        var room = app.Room("긴 인용", ChatApp.User("물음", 1), ChatApp.Conductor(new string('가', 1999) + "😀" + new string('가', 499), 2));
         await using var page = await OpenAsync(room);
         const string all = "document.querySelector('.history .msg.conductor .body > p').firstChild";
         await page.WaitForAsync("document.querySelector('.history .msg.conductor .body > p')", "답");
         Assert.True(await QuoteAsync(page, all, 0, all, 2500));
-        await page.WaitForAsync($"JSON.parse(sessionStorage.getItem('hbchat.draft.{room.Id}'))?.quotes?.[0]?.text === '가'.repeat(2000) + '…'", "2,000자까지");
+        await page.WaitForAsync($"JSON.parse(sessionStorage.getItem('hbchat.draft.{room.Id}'))?.quotes?.[0]?.text === '가'.repeat(1999) + '…'", "2,000자까지 — 이모지는 가르지 않는다");
         // 인용이 하나이던 판에서 쓰던 초안
         await page.EvalAsync($"sessionStorage.setItem('hbchat.draft.{room.Id}', JSON.stringify({{ text: '쓰던 글', quote: {{ who: '나', when: '', text: '옛 인용' }}, attached: [], request: null }})); location.reload()");
         await page.WaitForAsync("document.querySelector('.island .tag')?.textContent.includes('나: 옛 인용') && document.querySelector('#text').value === '쓰던 글'", "옛 초안");
@@ -181,6 +203,7 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
         await page.EvalAsync($"{buttons}[1].click()");
         Assert.Equal("방금 답을 더 쉽게 설명해 줘.|방금 답을 그림(도표)으로 보여 줘.", await page.EvalAsync<string>("sent.join('|')"));
         Assert.Equal("쓰던 글", await page.EvalAsync<string>($"{Input}.value"));
+        await page.WaitForAsync($"{buttons}.every(b => !b.disabled)", "도는 것을 보지 못했으면 다시 풀림");
         page.AssertNoErrors();
     }
 

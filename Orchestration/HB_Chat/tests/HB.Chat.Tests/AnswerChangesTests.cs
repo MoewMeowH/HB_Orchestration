@@ -107,21 +107,23 @@ public sealed class AnswerChangesTests(ChatApp app, ChatBrowser browser) : IClas
     [Fact]
     public async Task Lines_WithoutUsableCopy_SayWhy()
     {
-        string[] names = ["적힌 적 없음.txt", "사본 지워짐.txt", "이상한 이름.txt", "그림.png", "큰.txt", "그대로.txt"];
+        string[] names = ["적힌 적 없음.txt", "사본 지워짐.txt", "이상한 이름.txt", "그림.png", "큰.txt", "그대로.txt", "커짐.txt", "잠김.txt"];
         foreach (var name in names) Write(name, "뒤\n");
         File.WriteAllBytes(Ws("그림.png"), [1, 0, 2]);
         var big = new string('a', AnswerChanges.MaxBytes + 1);
+        File.WriteAllText(Ws("커짐.txt"), big);
         var room = app.Room("까닭", ChatApp.User("말", 1), Snapshot(), "{\"type\":\"file-history-delta\",\"trackingPath\":",
             Delta(Ws("사본 지워짐.txt"), CopyName(1)), Delta(Ws("이상한 이름.txt"), "../../../ws/.mcp.json"), Delta(Ws("그림.png"), CopyName(2)),
-            Delta(Ws("큰.txt"), CopyName(3)), Delta(Ws("그대로.txt"), CopyName(4)), ChatApp.Conductor("답", 2));
+            Delta(Ws("큰.txt"), CopyName(3)), Delta(Ws("그대로.txt"), CopyName(4)), Delta(Ws("커짐.txt"), CopyName(4)), Delta(Ws("잠김.txt"), CopyName(4)), ChatApp.Conductor("답", 2));
         Keep(room, CopyName(2), "x");
         Keep(room, CopyName(3), big);
         Keep(room, CopyName(4), "뒤\n");
-        Mark(room, 5, 0, [.. names.Select(n => new FileMark(Ws(n), n == "그림.png" ? Convert.ToHexString(SHA256.HashData([1, 0, 2])) : Hash("뒤\n")))]);
+        Mark(room, 5, 0, [.. names.Select(n => new FileMark(Ws(n), n == "그림.png" ? Convert.ToHexString(SHA256.HashData([1, 0, 2])) : n == "커짐.txt" ? Hash(big) : Hash("뒤\n")))]);
 
+        using var held = new FileStream(Ws("잠김.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
         using var client = new AppClient(app);
-        Assert.Equal(6, Assert.Single(await AnswersAsync(client, room)).Files.Count);
-        Assert.Equal([NoCopy, NoCopy, NoCopy, "글 파일이 아니라 줄은 보이지 않아요.", "파일이 커서 줄은 보이지 않아요.", "바뀐 줄이 없어요."],
+        Assert.Equal(8, Assert.Single(await AnswersAsync(client, room)).Files.Count);
+        Assert.Equal([NoCopy, NoCopy, NoCopy, "글 파일이 아니라 줄은 보이지 않아요.", "파일이 커서 줄은 보이지 않아요.", "바뀐 줄이 없어요.", "파일이 커서 줄은 보이지 않아요.", "지금 파일을 읽지 못해 줄은 볼 수 없어요."],
             await Task.WhenAll(names.Select(n => DiffAsync(client, room, 1, Rel(n)))));
     }
 
@@ -165,6 +167,14 @@ public sealed class AnswerChangesTests(ChatApp app, ChatBrowser browser) : IClas
         Assert.Equal((1, 2, 1), (one.Line, one.Commands, one.Files.Count));
         Assert.Equal("|-1|+3", await DiffAsync(client, room, 1, Rel("a.txt")));
 
+        // 그 사이 서브에이전트도 고쳤으면 그 줄은 사본에 이미 들어 있어 빠질 수 있다
+        var mixed = app.Room("섞임", ChatApp.User(new string('가', 79) + "😀끝", 1), Snapshot(), Delta(a, CopyName(1)), ChatApp.Conductor("답", 2));
+        Keep(mixed, CopyName(1), "1\n");
+        Mark(mixed, 5, 0, new FileMark(a, Hash("2\n"), Agent: true));
+        Mark(mixed, 9, 0, new FileMark(a, Hash("3\n")));
+        Assert.Equal(new string('가', 79) + "…", Assert.Single(await AnswersAsync(client, mixed)).Ask);
+        Assert.Equal("서브에이전트도 고친 파일이라 그 줄은 빠졌을 수 있어요.|-1|+3", await DiffAsync(client, mixed, 1, Rel("a.txt")));
+
         var steered = new JsonObject
         {
             ["type"] = "attachment", ["uuid"] = "a1", ["timestamp"] = ChatApp.Base.AddSeconds(3).ToString("O"),
@@ -185,19 +195,23 @@ public sealed class AnswerChangesTests(ChatApp app, ChatBrowser browser) : IClas
         using var own = new ChatApp(); // 저장소인지는 잠깐 기억해 둔다 — 다른 시험이 먼저 물은 폴더는 쓰지 않는다
         var ws = Path.Combine(own.Dir, "ws");
         TestGit.Init(ws);
-        File.WriteAllText(Path.Combine(ws, ".hbchatignore"), "숨김*/\n");
+        File.WriteAllText(Path.Combine(ws, ".hbchatignore"), "숨김*/\n!숨김?2?/\n");
+        File.WriteAllText(Path.Combine(ws, ".gitignore"), "*.gone\n"); // 저장소의 무시 규칙은 상관없다
         string[] paths = [Path.Combine(ws, "숨김[1]", "A.txt"), Path.Combine(ws, "숨김[1]", "tracked.txt"), Path.Combine(ws, "보임.txt")];
         Directory.CreateDirectory(Path.GetDirectoryName(paths[0])!);
         foreach (var path in paths) File.WriteAllText(path, "글\n");
-        TestGit.Run(ws, "add", "-f", "--", ":(literal)숨김[1]/tracked.txt");
+        var dropped = Path.Combine(ws, "숨김[1]", "추적하다 지움.txt");
+        File.WriteAllText(dropped, "글\n");
+        TestGit.Run(ws, "add", "-f", "--", ":(literal)숨김[1]/tracked.txt", ":(literal)숨김[1]/추적하다 지움.txt");
+        File.Delete(dropped);
         var room = own.Room("숨김", ChatApp.User("말", 1), ChatApp.Conductor("답", 2));
-        string[] marked = [Path.Combine(ws, "숨김[1]", "a.TXT"), paths[1], paths[2]];
+        string[] marked = [Path.Combine(ws, "숨김[1]", "a.TXT"), paths[1], paths[2], dropped, Path.Combine(ws, "숨김[1]", "지움.gone"), Path.Combine(ws, "숨김[2]", "지움.txt"), Path.Combine(ws, "지움.gone")];
         new RoomUndo(() => Path.Combine(own.Dir, "data")).AddMark(room.Id, new TurnMark(ChatApp.Base.AddSeconds(5), [.. marked.Select(p => new FileMark(p, Hash("글\n")))], 0));
 
         using var client = new AppClient(own);
         var answer = Assert.Single(await AnswersAsync(client, room));
-        Assert.Equal(["보임.txt", "숨김[1]/tracked.txt"], answer.Files.Select(f => f.Path));
-        Assert.Equal(1, answer.Hidden);
+        Assert.Equal(new[] { "보임.txt", "숨김[1]/tracked.txt", "숨김[1]/추적하다 지움.txt", "숨김[2]/지움.txt", "지움.gone" }.Order(), answer.Files.Select(f => f.Path).Order());
+        Assert.Equal(2, answer.Hidden);
         Assert.Equal(HttpStatusCode.NotFound, (await client.Http.GetAsync(DiffUrl(room, 1, "숨김[1]/a.TXT"))).StatusCode);
     }
 
@@ -237,5 +251,30 @@ public sealed class AnswerChangesTests(ChatApp app, ChatBrowser browser) : IClas
         await using var mini = await browser.OpenAsync(app.NewUrl($"/Room/{room.Id}?view=mini"), 420, 700, "#text");
         await mini.WaitForAsync("document.querySelectorAll('.answer-acts button').length === 3", "미니 창에는 다시 묻기만");
         mini.AssertNoErrors();
+    }
+
+    /// <summary>답 글 없이 멈춘 턴은 내 말 아래에 단추가 붙고, 펴 둔 줄은 답이 이어지면 새로 받는다.</summary>
+    [ReactFact]
+    public async Task Screen_StoppedTurn_AndOpenLinesFollow()
+    {
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        var a = Write("a.txt", "2\n");
+        var room = app.Room("멈춤", ChatApp.User("고쳐", 1), Snapshot(), Delta(a, CopyName(1)));
+        Keep(room, CopyName(1), "1\n");
+        Mark(room, 5, 0, new FileMark(a, Hash("2\n")));
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, "#text");
+        await page.WaitForAsync("document.querySelector('.msg.user .answer-acts')?.textContent === '바꾼 파일 1개'", "내 말 아래");
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "answer-stopped.png"));
+        await page.EvalAsync("document.querySelector('.answer-acts .made').click()");
+        await page.WaitForAsync("document.querySelector('[data-answer-file]')", "변경 탭");
+        await page.EvalAsync("document.querySelector('[data-answer-file]').click()");
+        const string lines = "[...document.querySelectorAll('.answer-diff .dl:is(.add, .del) .code')].map(c => c.textContent).join('|')";
+        await page.WaitForAsync($"{lines} === '-1|+2'", "줄");
+
+        Write("a.txt", "3\n");
+        Mark(room, 9, 0, new FileMark(a, Hash("3\n")));
+        Assert.Null(hub.Send(room.Id, "say 1"));
+        await page.WaitForAsync($"{lines} === '-1|+3'", "이어진 답의 줄", ChatPage.TurnWait);
+        page.AssertNoErrors();
     }
 }

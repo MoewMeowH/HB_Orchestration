@@ -22,7 +22,7 @@ import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
 import { askUndo, UndoDialog, UndoneLine } from "./Undo";
 
-const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300, PickedChars = 2000;
+const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300, PickedChars = 2000, ReaskMs = 3000;
 const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
 
 const findSpot = (box: Element, to: Spot) => box.querySelector(to.key ? `[data-key="${to.key}"]` : `[data-line="${to.line}"]`);
@@ -36,7 +36,7 @@ interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
   onClose: (id: string) => void; onQuote: (q: Quote) => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
   /** 마지막으로 파일이나 명령을 남긴 답. */
-  changed: TurnChangesJson | undefined; onChanged: (line: number) => void;
+  changed: TurnChangesJson | undefined; onChanged: (answer: TurnChangesJson) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
@@ -195,11 +195,15 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (at.closest(".undo")) { setUndoing(askUndo(room)); return; }
     const say = asks[Number(at.closest<HTMLElement>("[data-say]")?.dataset.say)];
     if (say) {
-      setAsked(at.closest<HTMLElement>("[data-ask]")!.dataset.ask!);
-      void onSay(say[1]).then((ok) => { if (!ok) setAsked(null); });
+      const key = at.closest<HTMLElement>("[data-ask]")!.dataset.ask!, free = () => setAsked((now) => (now === key ? null : now));
+      setAsked(key);
+      void onSay(say[1]).then((ok) => {
+        if (!ok) free();
+        else setTimeout(() => { if (!store.snapshot().busy) free(); }, ReaskMs); // 시작하자마자 실패했거나 연결이 끊긴 사이 끝나면 도는 것을 보지 못한다
+      });
       return;
     }
-    if (at.closest(".answer-acts .made")) { onChanged(changed!.line); return; }
+    if (at.closest(".answer-acts .made")) { onChanged(changed!); return; }
     const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
     if (run) { onRun(run); return; }
     const file = fileAt(at);
@@ -281,8 +285,9 @@ const History = memo(function History({ items, trailing, kept, room, people, und
   const left = [...kept];
   // 되돌리기 단추는 마지막 답에, 답이 없으면(중지 · 실패) 그 내 말에
   const undo = undoLine === null ? undefined : (items.findLast((m) => m.kind === "conductor" && !m.narration && (m.line ?? -1) > undoLine) ?? items.find((m) => m.line === undoLine))?.key;
+  // 다시 부탁하기는 답에만, 바꾼 파일은 되돌리기처럼 답이 없으면 그 내 말에
   const last = ask || made ? [...items, ...trailing].findLast((m) => m.kind === "user" || (m.kind === "conductor" && !m.narration)) : undefined;
-  const actsOf = (m: MessageJson) => (m !== last || m.kind !== "conductor" ? {} : { ask: ask ? (m.key === asked ? "sent" as const : "on" as const) : undefined, made });
+  const actsOf = (m: MessageJson) => (m !== last ? {} : { ask: ask && m.kind === "conductor" ? (m.key === asked ? "sent" as const : "on" as const) : undefined, made });
   const rows: ReactNode[] = [];
   const put = (k: Kept) => rows.push(<Item key={k.item.key} i={k.item} room={room} people={people} />);
   for (const m of items) {
@@ -304,7 +309,7 @@ const saidBy = (msg: Element) => ({
   who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : msg.matches(".conductor") ? "지휘자" : msg.querySelector(".who b")!.textContent,
   when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
 });
-const cutTo = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)}…` : text);
+const cutTo = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars).replace(/[\uD800-\uDBFF]$/, "")}…` : text); // 이모지를 반으로 가르지 않게
 
 /** 이 말풍선에서 고른 글. 걸쳐 고른 이웃 말 · 이름 줄 · 단추는 빼고, 수식은 원래 글로. */
 function pickedQuote(msg: Element): Quote | null {

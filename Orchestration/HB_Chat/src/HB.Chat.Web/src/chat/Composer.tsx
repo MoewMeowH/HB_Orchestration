@@ -8,10 +8,10 @@ import { useAction } from "../shared/useAction";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
-import { boxOf, changeDraft, countUpload, MaxQuotes, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
+import { boxOf, changeDraft, countUpload, MaxQuotes, quoteBlock, rememberSent, sameQuote, useBox, type Attached, type Draft, type Quote } from "./draft";
 import { displayText } from "./live";
 import { ModePick } from "./ModePick";
-import { MaxTableRows, tableText } from "./pasteTable";
+import { tableText } from "./pasteTable";
 
 export interface ComposerHandle {
   quote: (q: Quote) => void;
@@ -79,7 +79,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   useImperativeHandle(ref, () => ({
     quote: (q) => {
       const { quotes } = boxOf(room).draft;
-      const again = quotes.some((o) => o.who === q.who && o.when === q.when && o.text === q.text);
+      const again = quotes.some((o) => sameQuote(o, q));
       const full = !again && quotes.length >= MaxQuotes;
       setError(full ? `인용은 한 말에 ${MaxQuotes}개까지예요.` : null);
       if (!again && !full) change((d) => ({ quotes: [...d.quotes, q] }));
@@ -101,6 +101,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     const text = d.text.trim();
     if (!text && d.attached.length === 0) { box.current?.focus(); return; }
     if (left > 0) { setError("첨부를 올리는 중이에요. 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
+    if (d.quotes.length > MaxQuotes) { setError(`인용은 한 말에 ${MaxQuotes}개까지예요. 빼고 다시 보내세요.`); return; } // 보내지 못한 말이 새로 단 인용과 합쳐졌다
     setError(null);
     const bare = d.quotes.length === 0 && d.attached.length === 0;
     const bang = bare && !d.request ? /^!\s*(\S[\s\S]*)$/.exec(text)?.[1] : undefined;
@@ -132,7 +133,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
       onSent();
     } catch (e) {
       setError(errorText(e));
-      change((now) => ({ text: now.text || d.text, quotes: [...d.quotes, ...now.quotes], attached: [...d.attached, ...now.attached], request: now.request ?? d.request }));
+      change((now) => ({ text: now.text || d.text, quotes: [...d.quotes, ...now.quotes.filter((q) => !d.quotes.some((o) => sameQuote(o, q)))], attached: [...d.attached, ...now.attached], request: now.request ?? d.request }));
     }
   };
 
@@ -151,7 +152,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
       const before = value.slice(0, from), after = value.slice(to);
       // 표에 붙은 글은 표의 한 줄로 읽힌다 — 빈 줄로 뗀다
       const text = (!before.trim() || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n") + table.text + (after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n");
-      const why = table.rows > MaxTableRows ? `표가 ${MaxTableRows}줄을 넘어`
+      const why = table.over ? table.over
         : maxLength >= 0 && before.length + text.length + after.length > maxLength ? `표로 바꾸면 ${maxLength.toLocaleString()}자를 넘어` : null;
       setError(why && `${why} 글자로 붙였어요.`);
       if (why) return;

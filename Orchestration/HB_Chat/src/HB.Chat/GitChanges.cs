@@ -171,7 +171,40 @@ public sealed class GitChanges
         // 큰 저장소를 다 훑지 않게 그 파일만 묻는다 (명령줄에 다 들지 않을 만큼 많으면 전부). icase: 모델이 쓴 경로는 대소문자가 다를 수 있다
         var ask = paths.Sum(p => p.Length + 20) < MaxAskChars ? paths.Select(p => ":(literal,icase)" + p).ToList() : [];
         var hidden = (await IgnoredAsync(root, ignore, ask, ct) ?? none).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // ls-files는 지금 있는 파일만 말한다 — 답이 만들었다가 지운 파일은 이름만으로 묻는다 (추적하던 파일은 숨기지 않는다)
+        var gone = paths.Where(p => !File.Exists(Path.Combine(root, p))).ToList();
+        if (gone.Count > 0)
+        {
+            var (exit, tracked, _, _) = await RunAsync(root, ["ls-files", "-z", "--", .. ask], ct);
+            if (exit == 0) hidden.UnionWith(await MatchedAsync(ignore, [.. gone.Except(tracked.Split('\0'), StringComparer.OrdinalIgnoreCase)], ct));
+        }
         return files.Where(f => hidden.Contains(Path.GetRelativePath(root, f).Replace('\\', '/'))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>무시 파일에 이름이 맞는 경로들 — 파일이 없어도 된다. 저장소의 .gitignore가 섞이지 않게 빈 임시 저장소에서 묻는다.</summary>
+    private async Task<IReadOnlyList<string>> MatchedAsync(string ignore, IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var matched = new List<string>();
+        if (paths.Count == 0) return matched;
+        var folder = Directory.CreateTempSubdirectory("hbchat-ignore-");
+        try
+        {
+            File.Copy(ignore, Path.Combine(folder.FullName, ".gitignore"));
+            if ((await RunAsync(folder.FullName, ["init", "-q", "--template="], ct)).Exit != 0) return matched;
+            foreach (var some in paths.Chunk(100)) // 명령줄 길이
+            {
+                var (exit, output, _, _) = await RunAsync(folder.FullName, ["-c", "core.excludesFile=", "check-ignore", "--no-index", "--", .. some], ct);
+                if (exit == 0) matched.AddRange(output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r'))); // 1 = 맞는 것이 없음
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        finally { Drop(folder); }
+        return matched;
+    }
+
+    private static void Drop(DirectoryInfo folder)
+    {
+        try { folder.Delete(recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private const int MaxAskChars = 20_000;
@@ -191,10 +224,7 @@ public sealed class GitChanges
             return (start < 0 ? "" : output[(start + 1)..], cut ? "앞부분만 보여요 (차이가 커요)." : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "견주지 못했어요: " + ex.Message); }
-        finally
-        {
-            try { folder.Delete(recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        finally { Drop(folder); }
     }
 
     /// <summary>변경 탭에서 미추적 파일을 숨기는 앱 전용 무시 파일 (저장소 루트, gitignore 문법).</summary>
@@ -401,7 +431,7 @@ public sealed class GitChanges
                 var (output, cut) = await ReadAsync(process.StandardOutput, maxChars, timeout.Token);
                 if (cut)
                 {
-                    Kill(process);
+                    await KillAsync(process);
                     return (0, output, "", true);
                 }
                 await process.WaitForExitAsync(timeout.Token);
@@ -409,16 +439,22 @@ public sealed class GitChanges
             }
             catch (OperationCanceledException)
             {
-                Kill(process);
+                await KillAsync(process);
                 ct.ThrowIfCancellationRequested();
                 return (-1, "", "git이 시간 안에 끝나지 않았어요.", false);
             }
         }
     }
 
-    private static void Kill(Process process)
+    /// <summary>끄고, 사라질 때까지 잠깐 기다린다 — 살아 있는 동안에는 그 작업 폴더를 지울 수 없다.</summary>
+    private static async Task KillAsync(Process process)
     {
-        try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or TimeoutException) { }
     }
 
     /// <summary>출력 읽기 — max가 있으면 그 글자 수를 넘는 순간 멈춘다 (잘린 앞부분, true).</summary>

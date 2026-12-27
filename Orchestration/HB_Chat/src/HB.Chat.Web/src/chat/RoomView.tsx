@@ -104,8 +104,8 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
   const touch = useMedia("(pointer: coarse)"); // 폰에는 이 자료를 주지 않는다
   const changes = useRoomJson<AnswerChangesJson>(room, "AnswerChangesJson", !mini && !touch && chat?.codex === false, refresh);
   const answers = changes.data?.answers ?? noAnswers;
-  const [answer, setAnswer] = useState<{ line: number } | null>(null); // 변경 탭에서 볼 답
-  const openAnswer = (line: number) => { setAnswer({ line }); setDockOpen(true); };
+  const [answer, setAnswer] = useState<TurnChangesJson | null>(null); // 변경 탭에서 볼 답
+  const openAnswer = (to: TurnChangesJson) => { setAnswer({ ...to }); setDockOpen(true); };
   const goTo = (to: Spot) => {
     if (narrow) setDockOpen(false); // 좁으면 곁칸이 대화를 덮는다
     setSpot({ from: reveal, to });

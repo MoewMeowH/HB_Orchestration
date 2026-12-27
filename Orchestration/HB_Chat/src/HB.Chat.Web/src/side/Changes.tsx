@@ -5,13 +5,13 @@ import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
 import { shortTime } from "../shared/format";
 import { useRoomJson } from "../shared/useRoomJson";
-import { AnswerPick, AnswerView } from "./AnswerChanges";
+import { AnswerPick, AnswerView, sameAnswer } from "./AnswerChanges";
 import { CommentCard, DiffView } from "./Diff";
 import type { TabProps } from "./Runs";
 
 /** 변경 탭: 저장소 전체(기본)나 고른 답 하나. 저장소는 파일 목록 → 누르면 diff. diff를 보는 동안 목록은 다시 받지 않고, 보고 있는 diff도 그대로 둔다. */
-export function Changes({ room, shown, refresh, open, onOpen, onFile, answers, answer: picked, onAnswer }: TabProps & { open: string | null; onOpen: (path: string | null) => void; onFile: (path: string) => void; answers: TurnChangesJson[]; answer: number | null; onAnswer: (line: number | null) => void }) {
-  const answer = answers.find((a) => a.line === picked); // 되돌려 사라진 답이면 저장소 전체로
+export function Changes({ room, shown, refresh, open, onOpen, onFile, answers, answer: picked, onAnswer }: TabProps & { open: string | null; onOpen: (path: string | null) => void; onFile: (path: string) => void; answers: TurnChangesJson[]; answer: TurnChangesJson | null; onAnswer: (answer: TurnChangesJson | null) => void }) {
+  const answer = answers.find((a) => sameAnswer(a, picked)); // 되돌려 사라진 답이면 저장소 전체로
   const { data, error, setData, reload } = useRoomJson<ChangesJson>(room, "ChangesJson", shown && open === null && !answer, refresh);
   const menu = useFileMenu(room);
   const opened = data?.files.find((f) => f.path === open);
@@ -19,7 +19,7 @@ export function Changes({ room, shown, refresh, open, onOpen, onFile, answers, a
     <>
       <div className="scroll changes-list" hidden={open !== null}>
         {answers.length > 0 && <AnswerPick answers={answers} answer={answer} onPick={onAnswer} />}
-        {answer ? <AnswerView key={answer.line} room={room} answer={answer} /> : <>
+        {answer ? <AnswerView key={answer.line} room={room} answer={answer} refresh={refresh} /> : <>
         <div className="dock-tools">
           {data && !data.error && (
             <span className="changes-sum">

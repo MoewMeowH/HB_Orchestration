@@ -84,4 +84,6 @@ export function clearOffered(room: string, step: string) {
   if (boxOf(room).draft.offered === step) changeDraft(room, () => none);
 }
 
+export const sameQuote = (a: Quote, b: Quote) => a.who === b.who && a.when === b.when && a.text === b.text;
+
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;

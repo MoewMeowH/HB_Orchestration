@@ -52,8 +52,8 @@ public sealed partial class RoomModel
         var (before, after, note) = AnswerChanges.Texts(transcript, copies, WorkspacePath, Transcript!.Entries, line, file.Mark);
         if (before is null || after is null) return Json(new AnswerDiffJson(note, []));
         var (text, cut) = await git.CompareAsync(before, after, HttpContext.RequestAborted);
-        return Json(text is null ? new AnswerDiffJson(cut, [])
-            : text.Length == 0 ? new AnswerDiffJson(note ?? "바뀐 줄이 없어요.", [])
-            : new AnswerDiffJson(cut ?? note, DiffLines.Parse(text, untracked: false)));
+        if (text is null) return Json(new AnswerDiffJson(cut, []));
+        string?[] notes = [cut ?? note ?? (text.Length == 0 ? "바뀐 줄이 없어요." : null), file.Mixed ? "서브에이전트도 고친 파일이라 그 줄은 빠졌을 수 있어요." : null];
+        return Json(new AnswerDiffJson(notes.Any(n => n is not null) ? string.Join(' ', notes.Where(n => n is not null)) : null, text.Length == 0 ? [] : DiffLines.Parse(text, untracked: false)));
     }
 }

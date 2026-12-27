@@ -5,8 +5,8 @@ using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
-/// <summary>답 하나가 고친 파일. Path는 작업 폴더 기준 '/' 경로 (밖이면 전체 경로), Why가 있으면 줄은 보이지 않고 그 까닭만.</summary>
-internal sealed record AnswerFile(string Path, FileMark Mark, string? Why);
+/// <summary>답 하나가 고친 파일. Path는 작업 폴더 기준 '/' 경로 (밖이면 전체 경로), Why가 있으면 줄은 보이지 않고 그 까닭만. Mixed는 서브에이전트도 고친 것.</summary>
+internal sealed record AnswerFile(string Path, FileMark Mark, string? Why, bool Mixed);
 
 /// <summary>답 하나 = 내 말 하나(기록의 Line번째 줄) 뒤로 다음 내 말 전까지 끝난 턴들. Ask는 그 말의 첫 줄.</summary>
 internal sealed record AnswerChange(int Line, DateTimeOffset At, string Ask, int Commands, IReadOnlyList<AnswerFile> Files);
@@ -21,6 +21,7 @@ internal static partial class AnswerChanges
     public const int MaxBytes = 10 * 1024 * 1024;
 
     private const int AskChars = 80;
+    private const string TooBig = "파일이 커서 줄은 보이지 않아요.";
 
     /// <summary>답들 (기록 차례). 고친 파일도 명령도 없는 답은 없다.</summary>
     public static IReadOnlyList<AnswerChange> List(string? workspace, IReadOnlyList<ChatEntry> entries, IReadOnlyList<TurnMark> marks)
@@ -36,17 +37,17 @@ internal static partial class AnswerChanges
 
     private static IReadOnlyList<AnswerFile> Files(string? workspace, IEnumerable<TurnMark> turns) =>
     [.. turns.OrderBy(t => t.At).SelectMany(t => t.Files).GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
-        .Select(f => f.Last() with { Agent = f.All(m => m.Agent) }) // 마지막 턴이 남긴 모습이 이 답이 남긴 것
-        .Select(f => Known(workspace, f)).OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)];
+        .Select(f => Known(workspace, f.Last() with { Agent = f.All(m => m.Agent) }, f.Any(m => m.Agent))) // 마지막 턴이 남긴 모습이 이 답이 남긴 것
+        .OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)];
 
-    private static AnswerFile Known(string? workspace, FileMark mark)
+    private static AnswerFile Known(string? workspace, FileMark mark, bool mixed)
     {
         var root = workspace is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace));
-        if (root is null || !WorkspaceStore.SameOrInside(mark.Path, root)) return new(mark.Path, mark, "작업 폴더 밖의 파일이에요.");
+        if (root is null || !WorkspaceStore.SameOrInside(mark.Path, root)) return new(mark.Path, mark, "작업 폴더 밖의 파일이에요.", mixed);
         var path = Path.GetRelativePath(root, mark.Path).Replace('\\', '/');
         return new(path, mark, WorkspaceFiles.IsSecret(path) ? "비밀이 들었을 수 있는 파일이라 내용은 보이지 않아요."
             : mark.Agent ? "서브에이전트가 고친 파일은 고치기 전 사본이 없어요."
-            : !RoomUndo.IsPlain(mark.Path) ? "링크나 네트워크를 거치는 파일이라 내용은 보이지 않아요." : null);
+            : !RoomUndo.IsPlain(mark.Path) ? "링크나 네트워크를 거치는 파일이라 내용은 보이지 않아요." : null, mixed);
     }
 
     /// <summary>목록에서 알아볼 만큼만 — 인용 줄과 빈 줄은 건너뛴다.</summary>
@@ -54,7 +55,7 @@ internal static partial class AnswerChanges
     {
         var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
         var line = lines.Find(l => !l.StartsWith('>')) ?? lines.FirstOrDefault() ?? "";
-        return line.Length > AskChars ? line[..AskChars] + "…" : line;
+        return line.Length > AskChars ? line[..(char.IsHighSurrogate(line[AskChars - 1]) ? AskChars - 1 : AskChars)] + "…" : line; // 이모지를 반으로 가르지 않게
     }
 
     /// <summary>파일 하나의 고치기 전 · 뒤 글. 글을 줄 수 없으면 Note가 까닭, 있으면 새 파일 · 지운 파일이라는 안내.</summary>
@@ -69,11 +70,13 @@ internal static partial class AnswerChanges
         var gone = mark.Hash == RoomUndo.Gone;
         if (!gone)
         {
-            now = new[] { mark.Path }.Concat(copies is null ? [] : later.Select(c => Path.Combine(copies, c)))
-                .Select(p => RoomUndo.IsPlain(p) ? Read(p) : null).FirstOrDefault(b => b is not null && Convert.ToHexString(SHA256.HashData(b)) == mark.Hash);
-            if (now is null) return (null, null, "그 뒤에 또 바뀌어 줄은 볼 수 없어요.");
+            var current = RoomUndo.IsPlain(mark.Path) ? Read(mark.Path) : null;
+            now = new[] { current }.Concat(copies is null ? [] : later.Select(c => Path.Combine(copies, c)).Select(p => RoomUndo.IsPlain(p) ? Read(p) : null))
+                .FirstOrDefault(b => b is not null && Convert.ToHexString(SHA256.HashData(b)) == mark.Hash);
+            if (now is null) return (null, null, current is null && File.Exists(mark.Path) ? "지금 파일을 읽지 못해 줄은 볼 수 없어요."
+                : current?.Length > MaxBytes ? TooBig : "그 뒤에 또 바뀌어 줄은 볼 수 없어요.");
         }
-        if (was.Length > MaxBytes || now.Length > MaxBytes) return (null, null, "파일이 커서 줄은 보이지 않아요.");
+        if (was.Length > MaxBytes || now.Length > MaxBytes) return (null, null, TooBig);
         if (WorkspaceFiles.TextOf(was) is not { } old || WorkspaceFiles.TextOf(now) is not { } text) return (null, null, "글 파일이 아니라 줄은 보이지 않아요.");
         if (before is null && gone) return (null, null, "이 답 안에서 만들었다가 지운 파일이에요.");
         return (old, text, before is null ? "새로 만든 파일이에요." : gone ? "지운 파일이에요." : null);
