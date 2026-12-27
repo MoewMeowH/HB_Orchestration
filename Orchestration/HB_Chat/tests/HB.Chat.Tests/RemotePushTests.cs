@@ -395,7 +395,9 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Null(devices.SetPush(pc, Google + "pc", false, b, out _, "Windows")); // 받을 것만 바꿈
         Assert.Equal(["SM-F966N", "Windows"], Open().Pushes().Select(p => p.Name));
 
-        Assert.Null(devices.EndPush(devices.ByPush(b)!.Hash));
+        var off = devices.ByPush(b)!.Hash;
+        Assert.Null(devices.EndPush(off));
+        Assert.Contains("이미 꺼졌거나", devices.EndPush(off)); // 목록을 연 뒤 그 브라우저가 새로 켰으면 껐다고 하지 않는다
         Assert.Equal((null, "SM-F966N"), (devices.ByPush(b)?.Name, devices.ByPush(a)?.Name));
         Assert.NotNull(devices.Find(pc));
         Assert.Equal("SM-F966N", Assert.Single(Open().Pushes()).Name);
@@ -491,6 +493,8 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
 
         Assert.Equal(HttpStatusCode.NoContent, (await Phone("/push/off", both)).Code);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/remote/notices", cookie!)).Code);
+        var (change, off, _) = await Phone("/push/on", both, new { address = Google + "x", ends = true, change = true });
+        Assert.True(change == HttpStatusCode.BadRequest && off.Contains("알림이 꺼져 있어요"), off); // 받을 것만 바꾸는 요청은 꺼진 알림을 켜지 않는다
         Assert.Empty(remote.Devices.Pushes());
     }
 

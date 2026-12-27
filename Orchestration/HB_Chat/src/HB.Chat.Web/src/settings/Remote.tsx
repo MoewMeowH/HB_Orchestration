@@ -55,7 +55,7 @@ function Device({ d, max, busy, onRename, onPushOff, onRemove }: { d: RemoteDevi
         {d.pushes.map((p) => (
           <div key={p.id} className="push-to">
             <span className="muted note">알림 켬 · {p.name} · {shortTime(p.since)}부터{p.ends ? "" : " · 승인 · 질문만"}</span>
-            <button type="button" className="btn" disabled={busy} onClick={() => onPushOff(p.id)}>알림 끄기</button>
+            <button type="button" className="btn" aria-label={`${p.name} 알림 끄기`} disabled={busy} onClick={() => onPushOff(p.id)}>알림 끄기</button>
           </div>
         ))}
       </form>

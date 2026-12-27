@@ -287,8 +287,11 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         await pc.WaitForAsync("document.querySelector('#phone [data-device]') && !document.querySelector('#phone .push-to')", "알림 줄만 빠짐");
         Assert.Empty(Devices.Pushes());
         pc.AssertNoErrors();
-        await phone.EvalAsync("location.reload()");
-        await phone.WaitForAsync($"document.readyState === 'complete' && document.querySelector('{Button}')?.textContent === '알림 켜기'", "들어와 있고 알림은 꺼짐");
+        await phone.EvalAsync($"document.querySelector('{Label}').click()"); // 끄기 전에 열어 둔 화면
+        await phone.WaitForAsync("document.querySelector('.side-foot .menu-items')", "고르기");
+        await phone.EvalAsync("[...document.querySelectorAll('.side-foot .menu-items button')].find((b) => b.textContent === '승인 · 질문만 받기').click()");
+        await phone.WaitForAsync($"document.querySelector('{Button}')?.textContent === '알림 켜기' && document.querySelector('.side-foot > .error-line')?.textContent.includes('알림이 꺼져 있어요')", "들어와 있고 알림은 꺼진 채");
+        Assert.Empty(Devices.Pushes());
     }
 
     /// <summary>이 제목의 알림이 떠 있을 때까지.</summary>

@@ -218,8 +218,9 @@ public sealed class RemoteDevices
     {
         lock (_lock)
         {
+            if (!_pushes.Exists(p => p.Hash == hash)) return "이미 꺼졌거나 그 뒤에 새로 켠 알림이에요. 목록을 다시 봐 주세요.";
             _pushes = [.. _pushes.Where(p => p.Hash != hash)];
-            return Save(_devices, _logins) is { } error ? $"지금은 껐지만 앱을 다시 켜면 되살아날 수 있어요. {error}" : null;
+            return Save(_devices, _logins) is { } error ? $"지금은 껐지만 PC의 앱을 다시 켜면 되살아날 수 있어요. {error}" : null;
         }
     }
 

@@ -242,6 +242,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         group.MapPost("/on", (Asked body, HttpContext ctx) =>
         {
             if (!IsPushServer(body.Address)) return Refuse("이 브라우저의 알림 서버는 쓸 수 없어요. Chrome · Edge · Firefox로 열어 주세요.");
+            if (body.Change && Mine(ctx) is null) return Refuse("알림이 꺼져 있어요. 받으려면 다시 켜 주세요."); // PC에서 끄기 전에 열어 둔 화면
             if (devices.SetPush(ctx.Request.Cookies[RemoteLogin.Cookie], body.Address!, body.Ends, ctx.Request.Cookies[Cookie], out var cookie, body.Name) is { } error) return Refuse(error);
             if (cookie is not null) ctx.Response.Cookies.Append(Cookie, cookie, new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = CookieLife });
             return Results.NoContent();
@@ -279,5 +280,6 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
 
     internal sealed record Notice(string Title, string Tag, string Url);
 
-    private sealed record Asked(string? Address, bool Ends, string? Name);
+    /// <param name="Change">켜는 것이 아니라 받을 것만 바꾼다.</param>
+    private sealed record Asked(string? Address, bool Ends, string? Name, bool Change);
 }

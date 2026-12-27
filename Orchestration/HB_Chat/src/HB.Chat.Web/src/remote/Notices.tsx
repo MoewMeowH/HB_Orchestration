@@ -63,7 +63,7 @@ async function turnOn() {
 }
 
 async function choose(ends: boolean) {
-  await postJson("/push/on", { address: (await subscription())?.endpoint, ends, name: await deviceName() });
+  await postJson("/push/on", { address: (await subscription())?.endpoint, ends, name: await deviceName(), change: true });
 }
 
 async function turnOff() {
