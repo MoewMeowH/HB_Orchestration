@@ -55,7 +55,7 @@ public sealed class RoomUnityTests : IDisposable
 
     private async Task<AgyProcessResult> RunAsync(AgyCall call, TimeSpan limit, CancellationToken ct)
     {
-        Assert.Contains(Path.Combine(_dir, "ws", "game"), call.Arguments);
+        Assert.Contains(_options.UnityProjects["game"], call.Arguments);
         if (call.Arguments[0] == "status") Interlocked.Increment(ref _looks);
         if (call.Arguments[0] != "recompile") return new(0, call.Arguments[0] == "status" ? _status : _editor, "");
         Interlocked.Increment(ref _compiles);
@@ -113,6 +113,20 @@ public sealed class RoomUnityTests : IDisposable
     }
 
     // ---- 언제 ----
+
+    /// <summary>설정 파일에는 경로를 어떻게 적어도 된다. 고친 파일은 늘 '\\'로 온다.</summary>
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "\\")]
+    public async Task ProjectPath_InAnyForm_Checks(bool slashes, string tail)
+    {
+        var path = _options.UnityProjects["game"];
+        _options.UnityProjects["game"] = (slashes ? path.Replace('\\', '/') : path) + tail;
+
+        await Say(Code);
+
+        await Until(() => _looks > 0, "확인하지 않음");
+    }
 
     [Fact]
     public async Task CodeEdit_ChecksOnce_AfterTheAnswer()

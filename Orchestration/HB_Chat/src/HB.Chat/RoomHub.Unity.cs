@@ -31,7 +31,7 @@ public sealed partial class RoomHub
     /// <summary>이 턴이 고친 파일에 연결한 Unity 프로젝트의 코드가 있으면 확인할 것으로 적는다. 명령으로만 고친 것은 알 수 없다.</summary>
     private void NoteUnity(Room room, Live live, IEnumerable<string> files)
     {
-        if (room.UnityProject is null || options.Value.UnityProjectPath(room.UnityProject) is not { } project) return;
+        if (room.UnityProject is null || options.Value.UnityProjectPath(room.UnityProject) is not { } typed || WorkspaceStore.Full(typed) is not { } project) return;
         if (!files.Any(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && WorkspaceStore.SameOrInside(f, project))) return;
         lock (live.Gate) live.UnityDirty = true;
     }

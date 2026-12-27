@@ -37,7 +37,12 @@ public sealed class ReactUnityTests : IClassFixture<ChatApp>, IClassFixture<Chat
     private static Task ShowsAsync(ChatPage page, string text) => page.WaitForAsync($"({Text}).includes('{text}')", text, ChatPage.TurnWait);
     private static async Task ShotAsync(ChatPage page, string name)
     {
-        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, name));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is not { } shots) return;
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+            await page.ScreenshotAsync(Path.Combine(shots, $"{name}-{theme}.png"));
+        }
     }
 
     private Room NewRoom(string title)
@@ -59,13 +64,13 @@ public sealed class ReactUnityTests : IClassFixture<ChatApp>, IClassFixture<Chat
         await ShowsAsync(page, "Unity 컴파일 오류 25개");
         Assert.Equal("고쳐 달라고 하기|다시 확인|닫기", await ButtonsAsync(page));
         Assert.Equal(3, await page.EvalAsync<int>($"document.querySelectorAll('{Line} > ul li').length"));
-        await ShotAsync(page, "unity-errors.png");
+        await ShotAsync(page, "unity-errors");
         await page.EvalAsync<bool>($"document.querySelector('{Line} summary').click(), true");
         await ShowsAsync(page, "이 밖에 5개가 더 있어요");
         Assert.Equal(20, await page.EvalAsync<int>($"document.querySelectorAll('{Line} li').length"));
         await page.ResizeAsync(390, 800);
         Assert.True(await page.EvalAsync<bool>($"(() => {{ const c = document.querySelector('{Line}'); return c.scrollWidth <= c.clientWidth && document.documentElement.scrollWidth <= innerWidth; }})()"));
-        await ShotAsync(page, "unity-errors-narrow.png");
+        await ShotAsync(page, "unity-errors-narrow");
         await page.ResizeAsync(1440, 900);
 
         _editor = UnityCheckTests.Playing;
@@ -87,7 +92,7 @@ public sealed class ReactUnityTests : IClassFixture<ChatApp>, IClassFixture<Chat
         Assert.Null(Hub.Send(room.Id, @"edit game\A.cs=2"));
         await ShowsAsync(page, "오류가 없어요");
         Assert.Equal("", await ButtonsAsync(page));
-        await ShotAsync(page, "unity-clean.png");
+        await ShotAsync(page, "unity-clean");
     }
 
     /// <summary>고쳐 달라는 말은 앱이 쓴 글이라 내 말풍선이 아니라 이름 붙은 상자로 보인다.</summary>
@@ -98,7 +103,7 @@ public sealed class ReactUnityTests : IClassFixture<ChatApp>, IClassFixture<Chat
             ChatApp.User(RoomRelay.UnityHead + "\n\n열려 있는 Unity 에디터에서 컴파일 오류가 1개 나왔어요.\n\n> Assets\\A.cs:1 CS0029: x", 2), ChatApp.Conductor("고쳤어요", 3));
         await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, ".history .relay");
         Assert.Equal("Unity 컴파일 오류", await page.EvalAsync<string>("document.querySelector('.history .relay').ariaLabel"));
-        await ShotAsync(page, "unity-sent.png");
+        await ShotAsync(page, "unity-sent");
     }
 
     [ReactFact]
@@ -111,7 +116,7 @@ public sealed class ReactUnityTests : IClassFixture<ChatApp>, IClassFixture<Chat
         await page.EvalAsync<bool>("document.querySelector('#tab-btn-work').click(), true");
         await page.WaitForAsync($"{toggle}?.checked === true", "켜져 있음", ChatPage.TurnWait);
         await page.EvalAsync<bool>($"{toggle}.scrollIntoView({{ block: 'center' }}), true");
-        await ShotAsync(page, "unity-setting.png");
+        await ShotAsync(page, "unity-setting");
         await page.EvalAsync<bool>($"{toggle}.click(), true");
         await page.WaitForAsync($"{toggle}.checked === false", "꺼짐", ChatPage.TurnWait);
         var until = DateTime.UtcNow + ChatPage.TurnWait;
