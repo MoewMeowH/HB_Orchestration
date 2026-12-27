@@ -88,7 +88,7 @@ function PlanCard({ room, a, onClose }: CardProps) {
       <ErrorLine text={error} />
       <div className="acts">
         <button type="button" className="btn primary" disabled={locked} onClick={() => allow()}>승인하고 진행</button>
-        <DenyBox id={a.id} locked={locked} label="고쳐 달라고 거절" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 물어요)" onDeny={deny} />
+        <DenyBox id={a.id} locked={locked} label="고쳐 달라고 거절" toggle="고칠 점 쓰기" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 물어요)" onDeny={deny} />
       </div>
     </Frame>
   );

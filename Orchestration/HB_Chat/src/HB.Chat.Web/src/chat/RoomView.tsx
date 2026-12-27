@@ -19,7 +19,8 @@ import { Composer, type ComposerHandle } from "./Composer";
 import { giveBack } from "./draft";
 import type { FileAt } from "./fileRefs";
 import { Find, type Spot } from "./Find";
-import { Header, MiniHeader } from "./Header";
+import { Header } from "./Header";
+import { MiniHeader } from "./MiniHeader";
 import { InsertContext } from "./insert";
 import { SideAsk, type SideAskHandle } from "./SideAsk";
 import { ChatStore } from "./store";
@@ -199,7 +200,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   return (
     <InsertContext value={insert}>
       <main className={dropping ? "main dropping" : "main"}>
-        {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} quick={quick} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
+        {mini ? <MiniHeader room={room} title={title} chat={chat} face={face} row={row} alert={alert} idle={idle} others={othersBadge} quick={quick} onPick={onPick} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
           onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }}
           pin={canPin && row ? { on: row.pinned, flip: () => void pinRoom(row, !row.pinned, onRooms) } : null} quick={quick} />}

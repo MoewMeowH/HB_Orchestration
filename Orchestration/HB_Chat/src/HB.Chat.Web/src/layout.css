@@ -55,9 +55,27 @@
 @media (max-height: 240px) { [data-remote] .hdr { display: none; } } /* 가로로 든 폰에서 화면 키보드가 올라온 높이 — 보내기 단추가 잘리지 않게 */
 
 /* 데스크톱 미니 창 (안쪽 최소 284×251): 머리 한 줄, 입력칸과 단추도 한 줄 */
-.mini .hdr { flex-wrap: nowrap; min-height: 34px; padding: 4px 10px; gap: 8px; }
-.mini .hdr-title { flex: 0 1 auto; min-width: 0; font-size: 13.5px; }
-.mini .hdr-sub { flex: 1 0 auto; }
+.mini .hdr { flex-wrap: nowrap; min-height: 34px; padding: 2px 8px; gap: 6px; }
+.mini-face { position: relative; flex: none; } .mini .mini-face .avatar { width: 26px; height: 26px; border-radius: 7px; }
+.mini-face .dot, .mini-rooms .dot { width: 9px; height: 9px; border-color: var(--bg-canvas); }
+.mini-pick { flex: 1; min-width: 0; }
+.mini-room { position: relative; display: flex; flex-direction: column; width: fit-content; max-width: 100%; padding: 0 4px; }
+.mini-room h1 { min-width: 0; margin: 0; font: inherit; }
+.mini-room button { display: flex; align-items: center; gap: 3px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.mini-room button::after { content: ""; position: absolute; inset: -1px 0; border-radius: 6px; } /* 상태 글까지 한 단추처럼 눌린다 */
+.mini-room:hover { border-radius: 6px; background: var(--bg-hover); }
+.mini-room button:focus-visible { outline: none; } .mini-room button:focus-visible::after { outline: 2px solid var(--accent); }
+.mini .hdr-title { font-size: 13px; line-height: 15px; }
+.mini .hdr-sub { font-size: 11px; line-height: 12px; }
+.mini-open { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; }
+.mini-open:hover { background: var(--bg-hover); color: var(--text-primary); }
+.mini .wait-badge { padding: 2px 7px; font-size: 11px; }
+@container (max-width: 330px) { .mini-keep > span { display: none; } }
+.mini-rooms { position: absolute; top: calc(100% + 4px); left: 8px; right: 8px; max-height: calc(100vh - 100px); /* 아래 입력칸 자리는 남긴다 — 눌러서 닫을 바깥 */ padding: 4px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.mini-rooms > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: pointer; }
+.mini-rooms > button:hover, .mini-rooms > button:focus { background: var(--bg-hover); } .mini-rooms > .on { background: var(--bg-elevated); }
+.mini-rooms > button > :not(.cut) { flex: none; } .mini-rooms p { margin: 6px 8px; }
+.mini-rooms .av { width: 20px; height: 20px; } :root:not(.company) .mini-rooms .av { font-size: 11px; } /* 회사 모드는 글자를 감추고 점만 둔다 */
 .mini .feed { --feed-pad: 8px; }
 .mini .composer { padding: 4px 8px 8px; }
 .mini .island { flex-flow: row wrap; align-items: flex-end; padding: 5px 6px; }
@@ -71,7 +89,10 @@
 .mini .find { padding: 6px 8px; } .mini .find-hits { max-height: 20vh; } .mini .find-note { display: none; }
 .mini .menu-items.up { left: auto; right: 0; }
 .mini .island-bar .btn { padding: 5px 7px; }
-.mini .approve-card { padding: 8px 10px; gap: 6px; }
-.mini .deny-box { flex-basis: 180px; }
+.mini .approve-card { padding: 6px 9px; gap: 4px; line-height: 1.4; } .mini .approve-card .acts { gap: 4px 6px; } .mini .approve-card .btn { padding: 3px 9px; }
+.mini .approve-cmd { padding: 5px 8px; max-height: clamp(46px, 100vh - 210px, 240px); } /* 제목부터 거절까지 한눈에 — 긴 명령은 칸 안에서 내려 본다 */
+.mini .deny-box { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.mini .deny-box .reason { flex: 1 1 100%; }
+.deny-more { flex: none; font-size: 12px; }
 .mini .wait-bar { padding: 5px 10px; }
 .mini .mini-file { margin: 4px 8px 0; overflow-wrap: anywhere; }

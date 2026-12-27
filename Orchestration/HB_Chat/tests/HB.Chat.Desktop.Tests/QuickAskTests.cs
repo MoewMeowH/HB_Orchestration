@@ -53,7 +53,7 @@ public sealed class QuickAskTests
         Assert.Equal("pin", choice.Next(listed, "quick", false));
     }
 
-    /// <summary>띄우지 않은 미니 창에서: 위 줄의 "자동"은 고정을 풀고, 보던 빠른 질문이 목록에서 사라지면 붙잡기를 푼다.</summary>
+    /// <summary>띄우지 않은 미니 창에서: 머리줄의 "자동"은 고정을 풀고, 보던 빠른 질문이 목록에서 사라지면 붙잡기를 푼다.</summary>
     [Fact]
     public void Mini_AutoUnpins_DeletedQuickLetsGo()
     {
@@ -63,19 +63,25 @@ public sealed class QuickAskTests
             try
             {
                 using var mini = new MiniForm(new Uri("http://localhost:1"), Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
-                var rooms = mini.Controls.OfType<Panel>().Single().Controls.OfType<ComboBox>().Single();
                 var choice = (MiniChoice)typeof(MiniForm).GetField("_choice", Private)!.GetValue(mini)!;
-                void Pick(string label)
-                {
-                    rooms.SelectedIndex = rooms.Items.Cast<object>().ToList().FindIndex(i => i.ToString()!.Contains(label));
-                    typeof(ComboBox).GetMethod("OnSelectionChangeCommitted", Private)!.Invoke(rooms, [EventArgs.Empty]);
-                }
-                RoomState[] listed = [R("a", "Idle"), R("b", "Idle")];
+                void Pick(string? id) => mini.Receive("http://localhost:1/Room/x?view=mini", id is null ? """{"type":"pin-room","roomId":null}""" : $$"""{"type":"pin-room","roomId":"{{id}}"}""");
+                const string a = "00000000000a", b = "00000000000b";
+                RoomState[] listed = [R(a, "Idle"), R(b, "Idle")];
                 mini.UpdateRooms(listed);
-                Pick("방 b");
-                Assert.Equal("b", choice.Pinned);
-                Pick("자동");
+                Pick(b);
+                Assert.Equal(b, choice.Pinned);
+                Pick("0000000000ff"); // 없는 방
+                Assert.Equal(b, choice.Pinned);
+                Pick(null);
                 Assert.Null(choice.Pinned);
+                foreach (var from in new[] { "http://localhost:2/", "about:srcdoc", "", null }) mini.Receive(from, $$"""{"type":"pin-room","roomId":"{{b}}"}""");
+                Assert.Null(choice.Pinned); // 앱 화면이 보낸 것이 아니다
+
+                var opened = new List<string?>();
+                mini.OpenInMain += opened.Add;
+                mini.Receive("http://localhost:1/", """{"type":"open-main"}""");
+                mini.Receive("http://localhost:2/", """{"type":"open-main"}""");
+                Assert.Equal([null], opened); // 아직 연 방이 없다
 
                 mini.UpdateRooms([.. listed, R("q", "Idle", true)]);
                 typeof(MiniForm).GetProperty(nameof(MiniForm.Current))!.SetValue(mini, "q");

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { errorText, HttpError, post } from "../shared/api";
+import { mini } from "../shared/nav";
+import { dropHeldKey } from "../shared/shortcuts";
 import { useDraft } from "./drafts";
 
 /** 모든 카드의 틀: 제목 · 남은 시간. 답이 필요한 카드는 모양과 단추 말이 같다. */
@@ -53,16 +56,26 @@ export function useAnswer(room: string, id: string, onClose: (id: string) => voi
 
 export const ErrorLine = ({ text }: { text: string | null }) => (text ? <div className="error-line" role="alert">{text}</div> : null);
 
-export function DenyBox({ id, locked, onDeny, label = "거절", placeholder = "거절 이유 (선택, 지휘자에게 전해짐)" }: { id: string; locked: boolean; onDeny: (reason: string) => void; label?: string; placeholder?: string }) {
+interface DenyProps { id: string; locked: boolean; onDeny: (reason: string) => void; label?: string; placeholder?: string; toggle?: string }
+
+/** 거절 단추와 이유 칸. 미니 창에서는 이유 칸을 접어 둔다 — 접어도 쓴 이유는 남고 함께 보낸다. */
+export function DenyBox({ id, locked, onDeny, label = "거절", placeholder = "거절 이유 (선택, 지휘자에게 전해짐)", toggle = "사유 입력" }: DenyProps) {
   const [reason, setReason] = useDraft(id, "deny", () => "");
+  const [open, setOpen] = useDraft(id, "deny-open", () => !mini);
+  const box = useRef<HTMLInputElement>(null);
   const enter = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault();
     onDeny(reason);
   };
+  const flip = () => {
+    flushSync(() => setOpen(!open));
+    box.current?.focus();
+  };
   return (
     <div className="deny-box">
-      <input className="reason" type="text" maxLength={500} placeholder={placeholder} aria-label={placeholder} value={reason} disabled={locked} onChange={(e) => setReason(e.target.value)} onKeyDown={enter} />
+      {open && <input ref={box} className="reason" type="text" maxLength={500} placeholder={placeholder} aria-label={placeholder} value={reason} disabled={locked} onChange={(e) => setReason(e.target.value)} onKeyDown={enter} />}
+      {mini && <button type="button" className="link deny-more" disabled={locked} aria-expanded={open} title={reason} onKeyDown={(e) => { if (e.key === "Enter") dropHeldKey(); }} /* 펴진 칸에 다시 들어가 거절하지 않게 */ onClick={flip}>{open ? "접기" : reason.trim() ? "사유 있음" : toggle}</button>}
       <button type="button" className="btn danger" disabled={locked} onClick={() => onDeny(reason)}>{label}</button>
     </div>
   );

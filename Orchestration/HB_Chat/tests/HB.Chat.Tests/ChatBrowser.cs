@@ -65,8 +65,8 @@ public sealed class ChatBrowser : IAsyncLifetime
         await _root.ConnectAsync(new Uri($"ws://127.0.0.1:{_port}{lines[1]}"), default);
     }
 
-    /// <summary>새 탭에서 주소를 열고 <paramref name="ready"/> 요소가 그려질 때까지 기다린다.</summary>
-    public async Task<ChatPage> OpenAsync(Uri url, int width, int height, string ready)
+    /// <summary>새 탭에서 주소를 열고 <paramref name="ready"/> 요소가 그려질 때까지 기다린다. <paramref name="init"/>은 화면 스크립트보다 먼저 도는 글.</summary>
+    public async Task<ChatPage> OpenAsync(Uri url, int width, int height, string ready, string? init = null)
     {
         if (_root is null) throw new InvalidOperationException("브라우저가 없습니다.");
         var target = (string)(await _root.CallAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }))["targetId"]!;
@@ -83,6 +83,7 @@ public sealed class ChatBrowser : IAsyncLifetime
             await cdp.CallAsync("Log.enable");
             await cdp.CallAsync("Page.enable");
             await page.ResizeAsync(width, height);
+            if (init is not null) await cdp.CallAsync("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = init });
             await cdp.CallAsync("Page.navigate", new JsonObject { ["url"] = url.ToString() });
             await page.WaitForAsync($"document.readyState === 'complete' && !!document.querySelector({JsonSerializer.Serialize(ready)})", ready);
             return page;
