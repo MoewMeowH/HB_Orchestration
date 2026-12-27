@@ -440,6 +440,13 @@ export interface HomeWorkspaceJson {
   codex: boolean;
 }
 
+export interface HotkeyState {
+  name: string;
+  keys: string;
+  held: string;
+  error?: string | null;
+}
+
 export interface LevelJson {
   value: string;
   label: string;
@@ -957,6 +964,8 @@ export interface ShellView {
 export interface ShortcutsJson {
   keys: Record<string, string>;
   error?: string | null;
+  hotkeys?: HotkeyState[] | null;
+  pausedMs: number;
 }
 
 export interface ShownDocJson {

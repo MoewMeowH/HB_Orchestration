@@ -31,3 +31,9 @@ const browserUses: Record<string, string> = {
 };
 /** 저장은 하지만 알릴 것 — 브라우저가 하던 일을 대신한다. */
 export const browserUse = (keys: string) => browserUses[keys] ?? (/^Ctrl\+Digit[1-9]$/.test(keys) ? "탭 바꾸기" : undefined);
+
+const mods = (keys: string) => keys.split("+").length - 1;
+/** 전역 단축키로 쓸 수 없는 까닭 — 다른 앱에서도 그 키가 안 듣게 된다. */
+export const whyNotEverywhere = (keys: string) => (/^(Shift\+)?F\d+$/.test(keys) ? "다른 앱에서도 가져가는 키라 Ctrl이나 Alt와 함께 누르세요." : undefined);
+/** 저장은 하지만 알릴 것. */
+export const everywhereNote = (keys: string) => (mods(keys) < 2 ? `다른 앱에서도 ${keyText(keys)}를 이 단축키가 가져가요.` : undefined);

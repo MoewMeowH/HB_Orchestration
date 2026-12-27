@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
 using static HB.Chat.Tests.ReactScreenTests;
 
 namespace HB.Chat.Tests;
@@ -16,14 +18,14 @@ public sealed class ShortcutStoreTests : IDisposable
     public void Set_KeepsOnlyChanged_AndSurvivesRestart()
     {
         var store = new ShortcutStore(File1);
-        Assert.Empty(store.Read().Keys);
+        Assert.Empty(store.Read());
         Assert.Null(store.Set("rooms", "Ctrl+Shift+KeyB"));
         Assert.Null(store.Set("find", "")); // 끄기
         Assert.Null(store.Set("palette", "F2"));
         Assert.Null(store.Set("palette", null)); // 기본값으로
-        var again = new ShortcutStore(File1).Read();
-        Assert.Null(again.Error);
-        Assert.Equal([("find", ""), ("rooms", "Ctrl+Shift+KeyB")], again.Keys.OrderBy(k => k.Key).Select(k => (k.Key, k.Value)));
+        var again = new ShortcutStore(File1);
+        Assert.Null(again.LoadError);
+        Assert.Equal([("find", ""), ("rooms", "Ctrl+Shift+KeyB")], again.Read().OrderBy(k => k.Key).Select(k => (k.Key, k.Value)));
     }
 
     [Theory]
@@ -51,7 +53,7 @@ public sealed class ShortcutStoreTests : IDisposable
     {
         File.WriteAllText(File1, """{"version":1,"keys":{"rooms":"그냥 B","find":null,"side":"Ctrl+KeyI"}}""");
         var store = new ShortcutStore(File1);
-        Assert.Equal(["side"], store.Read().Keys.Keys);
+        Assert.Equal(["side"], store.Read().Keys);
         Assert.Null(store.Set("palette", "F2"));
         var keys = JsonNode.Parse(File.ReadAllText(File1))!["keys"]!.AsObject();
         Assert.Equal(["find", "palette", "rooms", "side"], keys.Select(k => k.Key).Order());
@@ -65,8 +67,8 @@ public sealed class ShortcutStoreTests : IDisposable
     {
         File.WriteAllText(File1, text);
         var store = new ShortcutStore(File1);
-        Assert.Empty(store.Read().Keys);
-        Assert.NotNull(store.Read().Error);
+        Assert.Empty(store.Read());
+        Assert.NotNull(store.LoadError);
         Assert.Contains("shortcuts.json", store.Set("rooms", "F2"));
         Assert.Equal(text, File.ReadAllText(File1));
     }
@@ -203,6 +205,60 @@ public sealed class ReactShortcutTests(ChatBrowser browser) : IClassFixture<Chat
         await PressAsync(page, "Ctrl+KeyK");
         await page.WaitForAsync("document.querySelector('.palette[open]')", "명령 창이 열린 채");
         page.AssertNoErrors();
+    }
+
+    /// <summary>받는 동안 전역 단축키를 비켜 달라고 하고, 데스크톱이 알린 실패를 그 줄에 보인다. 전역 단축키와도 겹치지 않게 한다.</summary>
+    [ReactFact]
+    public async Task Hotkey_ShowsDesktopState_AndAsksToStepAside()
+    {
+        var status = app.Services.GetRequiredService<HotkeyStatus>();
+        await using var page = await SettingsAsync();
+        Assert.True(await page.EvalAsync<bool>("document.body.textContent.includes('데스크톱 앱에서 받은 상태가 없어요')"));
+        Assert.Equal(HttpStatusCode.NoContent, await TellAsync(new HotkeyState("mini", "Ctrl+Alt+Space", "Ctrl+Alt+Space", null)));
+        await page.WaitForAsync("!document.body.textContent.includes('데스크톱 앱에서 받은 상태가 없어요')", "상태를 받음");
+
+        await ChangeAsync(page, "rooms");
+        for (var i = 0; i < 50 && status.PausedMs == 0; i++) await Task.Delay(100);
+        Assert.InRange(status.PausedMs, 1, 20_000);
+        await PressAsync(page, "Ctrl+Alt+Space");
+        await page.WaitForAsync(Note("rooms") + ".includes(\"'미니 창 열기 · 닫기'에 쓰고 있어요\")", "전역과 겹침");
+        await page.PressEscapeAsync();
+        for (var i = 0; i < 50 && status.PausedMs > 0; i++) await Task.Delay(100);
+        Assert.Equal(0, status.PausedMs);
+
+        await ChangeAsync(page, "mini");
+        await PressAsync(page, "F9");
+        await page.WaitForAsync(Note("mini") + ".includes('Ctrl이나 Alt와 함께')", "혼자 쓰는 F키는 전역으로 안 됨");
+        await PressAsync(page, "Ctrl+KeyK");
+        await page.WaitForAsync(Note("mini") + ".includes(\"'방 · 명령 찾기'\")", "화면 단축키와 겹침");
+        await PressAsync(page, "Ctrl+Alt+KeyM");
+        await page.WaitForAsync(Shown("mini") + " === 'Ctrl+Alt+M'", "저장");
+        await TellAsync(new HotkeyState("mini", "Ctrl+Alt+KeyM", "Ctrl+Alt+Space", "다른 프로그램이 쓰고 있어서 등록하지 못했어요."));
+        await page.WaitForAsync(Note("mini") + " === '다른 프로그램이 쓰고 있어서 등록하지 못했어요. 지금은 앞의 키 Ctrl+Alt+Space로 들어요.'", "실패 까닭");
+        await ShotAsync(page, "keys-hotkey");
+        page.AssertNoErrors();
+    }
+
+    private async Task<HttpStatusCode> TellAsync(params HotkeyState[] states) => await SendStatesAsync(app.BaseAddress.GetLeftPart(UriPartial.Authority), states);
+    private async Task<HttpStatusCode> SendStatesAsync(string? origin, HotkeyState[] states)
+    {
+        using var http = new HttpClient { BaseAddress = app.BaseAddress };
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/hotkeys") { Content = JsonContent.Create(states) };
+        if (origin is not null) req.Headers.Add("Origin", origin);
+        return (await http.SendAsync(req)).StatusCode;
+    }
+
+    [Fact]
+    public async Task HotkeyStates_OnlySameOrigin_AndSaneSizes()
+    {
+        HotkeyState ok = new("mini", "Ctrl+Alt+Space", "", null);
+        foreach (var origin in new[] { null, "https://evil.example" }) Assert.Equal(HttpStatusCode.Forbidden, await SendStatesAsync(origin, [ok]));
+        foreach (var bad in new HotkeyState[][] { [ok with { Name = "" }], [ok with { Keys = new('a', 201) }], [ok with { Error = new('a', 201) }], [.. Enumerable.Repeat(ok, 21)] })
+            Assert.Equal(HttpStatusCode.BadRequest, await TellAsync(bad));
+        Assert.Null(app.Services.GetRequiredService<HotkeyStatus>().States);
+        var status = new HotkeyStatus();
+        Assert.Equal((false, true), status.Take([ok]));
+        Assert.Equal((false, false), status.Take([ok with { }])); // 같은 내용이면 신호를 내지 않는다
     }
 
     [Fact]

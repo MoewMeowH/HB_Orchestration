@@ -206,6 +206,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [InlineData("/House/{room}")]
     [InlineData("/house.js")]
     [InlineData("/api/limits/alerts")]
+    [InlineData("/api/hotkeys")]
     [InlineData("/mcp/terminal")]
     [InlineData("/MCP/terminal")]
     [InlineData("/Room/{room}/more")]

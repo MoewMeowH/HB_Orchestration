@@ -14,6 +14,14 @@ public sealed partial class SettingsModel
 
     public IActionResult OnPostShortcutReset(string? name) => SaveShortcut(name, null, "shortcut-reset");
 
+    /// <summary>새 키를 받는 동안 데스크톱 앱이 전역 단축키를 비켜 준다 — 잡고 있으면 그 키가 화면에 오지 않는다.</summary>
+    public IActionResult OnPostShortcutListen(bool on)
+    {
+        HttpContext.RequestServices.GetRequiredService<HotkeyStatus>().Pause(on);
+        hub.TouchAll();
+        return RedirectToPage();
+    }
+
     private IActionResult SaveShortcut(string? name, string? keys, string done)
     {
         Error = Shortcuts.Set(name, keys);

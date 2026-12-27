@@ -82,7 +82,25 @@ public readonly record struct Hotkey(uint Modifiers, Keys Key)
 {
     public const uint Alt = 0x1, Control = 0x2, Shift = 0x4, Win = 0x8, NoRepeat = 0x4000;
 
-    /// <summary>"Ctrl+Alt+Space" 같은 글. 수정 키가 하나도 없거나 키가 없으면 null (아무 키나 가로채지 않게). 비우면 단축키 없음.</summary>
+    /// <summary>화면의 키 자리 이름(KeyboardEvent.code) ↔ 가상 키. 글자 · 숫자 · F1~F12는 이름에서 바로 나온다.</summary>
+    private static readonly (string Code, Keys Key)[] Codes =
+    [
+        ("Minus", Keys.OemMinus), ("Equal", Keys.Oemplus), ("BracketLeft", Keys.OemOpenBrackets), ("BracketRight", Keys.OemCloseBrackets), ("Backslash", Keys.OemPipe),
+        ("Semicolon", Keys.OemSemicolon), ("Quote", Keys.OemQuotes), ("Backquote", Keys.Oemtilde), ("Comma", Keys.Oemcomma), ("Period", Keys.OemPeriod), ("Slash", Keys.OemQuestion),
+        ("NumpadAdd", Keys.Add), ("NumpadSubtract", Keys.Subtract), ("NumpadMultiply", Keys.Multiply), ("NumpadDivide", Keys.Divide), ("NumpadDecimal", Keys.Decimal),
+        .. Enumerable.Range(0, 26).Select(i => ($"Key{(char)('A' + i)}", Keys.A + i)),
+        .. Enumerable.Range(0, 10).SelectMany(i => new[] { ($"Digit{i}", Keys.D0 + i), ($"Numpad{i}", Keys.NumPad0 + i) }),
+    ];
+
+    /// <summary>화면이 저장하는 모양 ("Ctrl+Alt+KeyM"). 화면에 없는 키는 Keys 이름 그대로.</summary>
+    public override string ToString()
+    {
+        var key = Key;
+        return string.Concat((Modifiers & Win) != 0 ? "Win+" : "", (Modifiers & Control) != 0 ? "Ctrl+" : "", (Modifiers & Alt) != 0 ? "Alt+" : "", (Modifiers & Shift) != 0 ? "Shift+" : "",
+            Codes.FirstOrDefault(c => c.Key == key).Code ?? key.ToString());
+    }
+
+    /// <summary>"Ctrl+Alt+Space" 같은 글 (키는 Keys 이름이나 화면의 키 자리 이름). 수정 키가 하나도 없거나 키가 없으면 null (아무 키나 가로채지 않게). 비우면 단축키 없음.</summary>
     public static Hotkey? Parse(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
@@ -96,6 +114,10 @@ public readonly record struct Hotkey(uint Modifiers, Keys Key)
                 case "alt": mods |= Alt; break;
                 case "shift": mods |= Shift; break;
                 case "win": mods |= Win; break;
+                case var code when Array.FindIndex(Codes, c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at:
+                    if (key is not null) return null;
+                    key = Codes[at].Key;
+                    break;
                 default:
                     // 숫자만 쓴 글은 Enum.TryParse가 값으로 읽고("1" → LButton), 쉼표는 플래그를 합친다("A,B") — 키 이름 하나만 받는다
                     if (key is not null || raw.All(char.IsDigit) || raw.Contains(',') || !Enum.TryParse<Keys>(raw, ignoreCase: true, out var k)

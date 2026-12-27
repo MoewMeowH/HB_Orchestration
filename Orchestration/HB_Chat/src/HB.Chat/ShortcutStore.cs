@@ -3,8 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace HB.Chat;
 
-/// <summary>`/api/appearance`의 단축키 칸. Keys는 사용자가 바꾼 것만 (이름 → 키, 빈 글은 끈 것), Error는 저장된 것을 읽지 못한 까닭.</summary>
-public sealed record ShortcutsJson(IReadOnlyDictionary<string, string> Keys, string? Error);
+/// <summary>`/api/appearance`의 단축키 칸. Keys는 사용자가 바꾼 것만 (이름 → 키, 빈 글은 끈 것), Error는 저장된 것을 읽지 못한 까닭.
+/// Hotkeys는 데스크톱 앱이 알린 전역 단축키 (알린 적이 없으면 null), PausedMs는 데스크톱 앱이 전역 단축키를 비켜 줄 남은 시간.</summary>
+public sealed record ShortcutsJson(IReadOnlyDictionary<string, string> Keys, string? Error, IReadOnlyList<HotkeyState>? Hotkeys, int PausedMs)
+{
+    public static ShortcutsJson Of(ShortcutStore store, HotkeyStatus status) => new(store.Read(), store.LoadError, status.States, status.PausedMs);
+}
 
 /// <summary>
 /// 사용자가 바꾼 단축키 (데이터 폴더 shortcuts.json, 앱 전체). 기본 키는 화면(shortcuts.ts) · 데스크톱(Hotkeys)이 안다 — 여기는 이름과 모양만 본다.
@@ -31,10 +35,10 @@ public sealed partial class ShortcutStore
     }
 
     /// <summary>들을 수 있는 것만.</summary>
-    public ShortcutsJson Read()
+    public IReadOnlyDictionary<string, string> Read()
     {
         lock (_lock)
-            return new(_keys.Where(k => IsName(k.Key) && k.Value is { } keys && (keys.Length == 0 || IsKeys(keys))).ToDictionary(k => k.Key, k => k.Value!), LoadError);
+            return _keys.Where(k => IsName(k.Key) && k.Value is { } keys && (keys.Length == 0 || IsKeys(keys))).ToDictionary(k => k.Key, k => k.Value!);
     }
 
     /// <summary>저장. keys가 빈 글이면 끄기, null이면 기본값으로. 오류 문구(null이면 저장).</summary>

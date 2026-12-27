@@ -147,6 +147,7 @@ builder.Services.AddSingleton<RoomList>();
 builder.Services.AddSingleton(sp => new ProfileStore(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton<ProfileView>();
 builder.Services.AddSingleton(sp => new ShortcutStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "shortcuts.json")));
+builder.Services.AddSingleton<HotkeyStatus>();
 builder.Services.AddSingleton<FaceCatalog>();
 builder.Services.AddSingleton<StickerPacks>(); // 스티커 팩 (4차 D2)
 builder.Services.AddSingleton(sp => new HousePetCatalog(() => sp.GetRequiredService<IOptionsMonitor<StickerOptions>>().CurrentValue.Dir)); // 놀이방 캐릭터 (스티커 폴더 Pets)
@@ -356,10 +357,18 @@ app.MapReactScreen(); // /v2/token · 옛 /v2/… 주소 넘기기
 // notifyBody: 데스크톱 알림에 답 앞부분을 보일지 (설정 화면 토글, 기본 끔)
 // conductorImage: 지휘자 프로필 그림 주소 (/profile-image/…, 없으면 null) — 데스크톱 토스트 왼쪽 그림 (결정 "지휘자 프로필 그림")
 // shortcuts: 사용자가 바꾼 단축키 — 화면과 데스크톱 앱(전역 단축키)이 같은 것을 듣는다
-app.MapGet("/api/appearance", (ProfileStore profiles, ProfileView view, ShortcutStore shortcuts, HttpContext ctx) =>
+app.MapGet("/api/appearance", (ProfileStore profiles, ProfileView view, ShortcutStore shortcuts, HotkeyStatus hotkeys, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
-    return Results.Json(new { theme = profiles.Theme(), notifyBody = profiles.NotifyBody(), conductorImage = view.ImageUrl(ProfileStore.Conductor), shortcuts = shortcuts.Read() });
+    return Results.Json(new { theme = profiles.Theme(), notifyBody = profiles.NotifyBody(), conductorImage = view.ImageUrl(ProfileStore.Conductor), shortcuts = ShortcutsJson.Of(shortcuts, hotkeys) });
+});
+// 데스크톱 앱이 전역 단축키를 잡았는지 알린다 — 설정 화면이 보인다. 바뀌었을 때만 신호를 낸다 (데스크톱이 그 신호로 다시 읽으므로)
+app.MapPost("/api/hotkeys", IResult (HotkeyState[] states, HotkeyStatus hotkeys, RoomHub hub) =>
+{
+    var (bad, changed) = hotkeys.Take(states);
+    if (bad) return Results.BadRequest();
+    if (changed) hub.TouchAll();
+    return Results.NoContent();
 });
 // 스티커 팩 그림 (4차 D2): 있는 팩 · 목록에 있는 태그만, 팩 폴더 → 없으면 기본 폴더 (StickerCatalog.FileFor가 폴더 밖을 막는다)
 app.MapGet("/sticker-pack/{pack}/{tag}", IResult (string pack, string tag, StickerPacks packs, HttpResponse response) =>

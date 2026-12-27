@@ -1,67 +1,82 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { fixedKeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type Shortcut } from "../shared/shortcuts";
+import { postPage } from "../shared/api";
+import { fixedKeys, hotkeyIds, hotkeyOf, hotkeys, keyText, shortcutIds, shortcuts, useKeys, useSavedShortcuts, type HotkeyId, type Shortcut } from "../shared/shortcuts";
 import { Section, useSave, Warn } from "./parts";
-import { browserUse, pick } from "./shortcutKeys";
+import { browserUse, everywhereNote, pick, whyNotEverywhere } from "./shortcutKeys";
 
 const giveUpMs = 20_000; // 누르지 않고 두면 그만둔다
+
+interface Line { id: Shortcut | HotkeyId; name: string; base: string; now: string; note?: string }
 
 /** 단축키 보기 · 바꾸기. onSaved는 저장된 것을 다시 받는다. */
 export function Shortcuts({ onSaved }: { onSaved: () => void }) {
   const keys = useKeys();
   const saved = useSavedShortcuts();
   const save = useSave(onSaved);
-  const [asking, setAsking] = useState<{ id: Shortcut; why?: string } | null>(null); // 키를 받는 줄
-  const [told, setTold] = useState<{ id: Shortcut; text: string } | null>(null); // 저장한 줄 아래에 남는 글
+  const saveHotkey = useSave(onSaved);
+  const [asking, setAsking] = useState<{ id: Line["id"]; why?: string } | null>(null); // 키를 받는 줄
+  const [told, setTold] = useState<{ id: Line["id"]; text: string } | null>(null); // 저장한 줄 아래에 남는 글
   const box = useRef<HTMLDivElement>(null);
-  const user = (combo: string, but: Shortcut) => shortcutIds.find((id) => id !== but && keys[id] === combo);
 
-  const send = (id: Shortcut, handler: string, more: Record<string, string> = {}, text?: string) => {
+  const screen: Line[] = shortcutIds.map((id) => ({ id, name: shortcuts[id].name, base: shortcuts[id].keys, now: keys[id] }));
+  const desktop: Line[] = hotkeyIds.map((id) => {
+    const now = hotkeyOf(id, saved);
+    const state = saved.hotkeys?.find((h) => h.name === id && h.keys === now);
+    return { id, name: hotkeys[id].name, base: hotkeys[id].keys, now, note: state?.error ? `${state.error} ${state.held ? `지금은 앞의 키 ${keyText(state.held)}로 들어요.` : "지금은 듣지 않아요."}` : undefined };
+  });
+  const user = (combo: string, but: Line) => [...screen, ...desktop].find((l) => l.id !== but.id && l.now === combo);
+  const isHotkey = (l: Line) => l.id in hotkeys;
+
+  const send = (l: Line, handler: string, more: Record<string, string> = {}, text?: string) => {
     setTold(null);
-    void save.run(handler, { name: id, ...more }).then((ok) => { if (ok && text) setTold({ id, text }); });
+    void (isHotkey(l) ? saveHotkey : save).run(handler, { name: l.id, ...more }).then((ok) => { if (ok && text) setTold({ id: l.id, text }); });
   };
-  const reset = (id: Shortcut) => {
-    const other = user(shortcuts[id].keys, id);
-    if (other) setTold({ id, text: `기본 키 ${keyText(shortcuts[id].keys)}를 '${shortcuts[other].name}'에 쓰고 있어요. 그쪽을 먼저 바꾸세요.` });
-    else send(id, "ShortcutReset");
+  const reset = (l: Line) => {
+    const other = user(l.base, l);
+    if (other) setTold({ id: l.id, text: `기본 키 ${keyText(l.base)}를 '${other.name}'에 쓰고 있어요. 그쪽을 먼저 바꾸세요.` });
+    else send(l, "ShortcutReset");
   };
   /** 바꾸는 칸을 닫고 초점을 그 줄의 바꾸기 단추로. */
-  const close = (id: Shortcut) => {
+  const close = (l: Line) => {
     setAsking(null);
-    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-shortcut=${id}] [data-change]`)?.focus());
+    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-shortcut=${l.id}] [data-change]`)?.focus());
   };
-  const take = (id: Shortcut, combo: string) => {
-    const other = user(combo, id);
-    if (other) { setAsking({ id, why: `${keyText(combo)}는 '${shortcuts[other].name}'에 쓰고 있어요. 다른 키를 누르세요.` }); return; }
-    close(id);
-    if (combo === keys[id]) return;
-    if (combo === shortcuts[id].keys) { send(id, "ShortcutReset"); return; }
+  const take = (l: Line, combo: string) => {
+    const other = user(combo, l);
+    const why = other ? `${keyText(combo)}는 '${other.name}'에 쓰고 있어요. 다른 키를 누르세요.` : isHotkey(l) ? whyNotEverywhere(combo) : undefined;
+    if (why) { setAsking({ id: l.id, why }); return; }
+    close(l);
+    if (combo === l.now) return;
+    if (isHotkey(l)) { send(l, "ShortcutSave", { keys: combo }, everywhereNote(combo)); return; }
+    if (combo === l.base) { send(l, "ShortcutReset"); return; }
     const use = browserUse(combo);
-    send(id, "ShortcutSave", { keys: combo }, use && `브라우저의 '${use}' 대신 움직여요.`);
+    send(l, "ShortcutSave", { keys: combo }, use && `브라우저의 '${use}' 대신 움직여요.`);
+  };
+  const row = (l: Line) => {
+    const taking = asking?.id === l.id;
+    const note = taking ? asking.why : (told?.id === l.id ? told.text : undefined) ?? l.note;
+    return (
+      <li key={l.id} data-shortcut={l.id}>
+        <div className="grow">{l.name}{note && <p className="warn-text note" role="status">{note}</p>}</div>
+        {taking
+          ? <KeyField name={l.name} hotkeys={!!saved.hotkeys} onKeys={(combo) => take(l, combo)} onWhy={(why) => setAsking({ id: l.id, why })} onStop={() => close(l)} onLeave={() => setAsking(null)} />
+          : <div className="key-set">
+            {l.now ? <kbd>{keyText(l.now)}</kbd> : <span className="muted">꺼짐</span>}
+            <button type="button" className="btn" data-change aria-label={`${l.name} 바꾸기`} onClick={() => { setTold(null); setAsking({ id: l.id }); }}>바꾸기</button>
+            <button type="button" className="btn" aria-label={`${l.name} 기본값으로`} onClick={() => reset(l)}>기본값</button>
+            <button type="button" className="btn" aria-label={`${l.name} 끄기`} onClick={() => send(l, "ShortcutOff")}>끄기</button>
+          </div>}
+      </li>
+    );
   };
 
   return (
     <div ref={box}>
-      <Section title="이 앱 안에서" save={save}>
-        {saved.error && <Warn>저장된 단축키를 읽지 못해 기본 키로 듣고 있어요. 고치기 전에는 바꿀 수 없어요 — {saved.error}</Warn>}
-        <ul className="set-rows keys">
-          {shortcutIds.map((id) => {
-            const taking = asking?.id === id;
-            const note = taking ? asking.why : told?.id === id ? told.text : undefined;
-            return (
-              <li key={id} data-shortcut={id}>
-                <div className="grow">{shortcuts[id].name}{note && <p className="warn-text note" role="status">{note}</p>}</div>
-                {taking
-                  ? <KeyField name={shortcuts[id].name} onKeys={(combo) => take(id, combo)} onWhy={(why) => setAsking({ id, why })} onStop={() => close(id)} onLeave={() => setAsking(null)} />
-                  : <div className="key-set">
-                    {keys[id] ? <kbd>{keyText(keys[id])}</kbd> : <span className="muted">꺼짐</span>}
-                    <button type="button" className="btn" data-change aria-label={`${shortcuts[id].name} 바꾸기`} onClick={() => { setTold(null); setAsking({ id }); }}>바꾸기</button>
-                    <button type="button" className="btn" aria-label={`${shortcuts[id].name} 기본값으로`} onClick={() => reset(id)}>기본값</button>
-                    <button type="button" className="btn" aria-label={`${shortcuts[id].name} 끄기`} onClick={() => send(id, "ShortcutOff")}>끄기</button>
-                  </div>}
-              </li>
-            );
-          })}
-        </ul>
+      {saved.error && <Section title="저장된 단축키를 읽지 못했어요" warn><Warn>기본 키로 듣고 있어요. 고치기 전에는 바꿀 수 없어요 — {saved.error}</Warn></Section>}
+      <Section title="이 앱 안에서" save={save}><ul className="set-rows keys">{screen.map(row)}</ul></Section>
+      <Section title="다른 앱을 쓰는 중에도 (데스크톱 앱)" save={saveHotkey}>
+        {!saved.hotkeys && <p className="muted note">데스크톱 앱에서 받은 상태가 없어요. 여기서 바꾼 키는 데스크톱 앱을 켜면 들어요.</p>}
+        <ul className="set-rows keys">{desktop.map(row)}</ul>
       </Section>
       <Section title="바꿀 수 없는 키">
         <ul className="set-rows keys">
@@ -72,8 +87,8 @@ export function Shortcuts({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-/** 새 키를 받는 칸. 받는 동안 누른 키는 다른 곳에 가지 않는다. Esc는 그만두기, Tab은 빠져나가기. */
-function KeyField({ name, onKeys, onWhy, onStop, onLeave }: { name: string; onKeys: (keys: string) => void; onWhy: (why: string) => void; onStop: () => void; onLeave: () => void }) {
+/** 새 키를 받는 칸. 받는 동안 누른 키는 다른 곳에 가지 않는다. Esc는 그만두기, Tab은 빠져나가기. hotkeys면 그동안 데스크톱 앱이 전역 단축키를 비켜 준다. */
+function KeyField({ name, hotkeys, onKeys, onWhy, onStop, onLeave }: { name: string; hotkeys: boolean; onKeys: (keys: string) => void; onWhy: (why: string) => void; onStop: () => void; onLeave: () => void }) {
   const field = useRef<HTMLButtonElement>(null);
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return; // 초점이 나가며 닫힌다
@@ -85,6 +100,12 @@ function KeyField({ name, onKeys, onWhy, onStop, onLeave }: { name: string; onKe
     if (got) if ("keys" in got) onKeys(got.keys); else onWhy(got.why);
   });
   const stop = useEffectEvent(onStop);
+  useEffect(() => {
+    if (!hotkeys) return;
+    const listen = (on: boolean) => postPage("/Settings", "ShortcutListen", { on: String(on) }).catch(() => { /* 비켜 주지 못하면 전역 단축키만 여기서 안 잡힌다 */ });
+    const asked = listen(true);
+    return () => { void asked.then(() => listen(false)); };
+  }, [hotkeys]);
   useEffect(() => {
     field.current?.focus();
     const key = (e: KeyboardEvent) => onKey(e);

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -90,17 +91,23 @@ public sealed class MainForm : Form
     private MiniForm? _mini;
     private Task? _miniReady;
     private IReadOnlyList<RoomState> _roomList = [];
-    private bool _hotkeyRegistered;
+    private readonly Hotkeys _hotkeys;
+    private HotkeyWish? _hotkeyWish; // 서버에서 읽은 것 — 읽기 전에는 잡지 않는다 (바꾼 키가 있는데 기본 키를 잡지 않게)
+    private IReadOnlyList<HotkeyState> _hotkeyStates = [], _hotkeysTold = [];
+    private readonly System.Windows.Forms.Timer _hotkeyPause = new();
 
     // 바탕화면 펫
     private PetController? _pet;
     private readonly ToolStripMenuItem _petItem = new("펫 보이기");
-    private const int HotkeyId = 0x4842, WmHotkey = 0x0312;
+    private const int WmHotkey = 0x0312;
 
     /// <param name="args">앱이 받은 인자 — "다시 빌드하고 켜기"가 같은 인자로 다시 켠다.</param>
     public MainForm(DesktopSettings settings, string? startWarning, EventWaitHandle show, EventWaitHandle exit, IReadOnlyList<string> args)
     {
         _settings = settings;
+        // 다른 앱을 쓰는 중에도 듣는 단축키 — 여기 한 줄, 화면의 hotkeys 표(shortcuts.ts)에 한 줄
+        _hotkeys = Hotkeys.For(this, [new("mini", "미니 창", settings.Hotkey, () => ToggleMini())]);
+        _hotkeyPause.Tick += (_, _) => { _hotkeyWish = _hotkeyWish! with { PausedMs = 0 }; ApplyHotkeys(); };
         _startWarning = startWarning;
         _show = show;
         _exitSignal = exit;
@@ -491,8 +498,14 @@ public sealed class MainForm : Form
     }
 
     /// <summary>상태 줄: 이번 글 + 계속 남는 경고(시작 설정 · 단축키). 다른 글이 경고를 덮지 않게 한 곳에서 붙인다.</summary>
-    private void SetStatus(string text) =>
-        _titleBar.Status = string.Join(" · ", new[] { text }.Concat(_warnings).Where(s => !string.IsNullOrEmpty(s)));
+    private void SetStatus(string text)
+    {
+        _statusText = text;
+        var keys = _hotkeyStates.Where(s => s.Error is not null).Select(s => $"{_hotkeys.LabelOf(s.Name)} 단축키를 못 쓰고 있어요 — 설정의 단축키 탭을 보세요");
+        _titleBar.Status = string.Join(" · ", new[] { text }.Concat(_warnings).Concat(keys).Where(s => !string.IsNullOrEmpty(s)));
+    }
+
+    private string _statusText = "";
 
     /// <summary>두 번째 실행 신호(앞으로 · --exit) (스레드 풀). 창이 닫히는 중이거나 핸들이 없으면 버린다.</summary>
     private void OnShowSignal(Action action)
@@ -666,6 +679,7 @@ public sealed class MainForm : Form
             return;
         }
         _ = _chatServer?.DisconnectedAsync();
+        _hotkeysTold = []; // 서버는 메모리에만 둔다 — 다시 이어지면 다시 알린다
         if (_rooms is null) return;
         _rooms = null;
         _pet?.Disconnected();
@@ -783,47 +797,64 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// 설정 Hotkey를 등록한다. 형식이 틀리거나 다른 프로그램이 쓰고 있으면 상태 줄에 남기고(서버 상태 뒤에 계속) 기록한다 —
-    /// 실제 확인에서 Ctrl+Alt+Space가 이미 다른 프로그램 것이라 등록이 조용히 실패했다.
+    /// 전역 단축키를 서버에서 읽은 것에 맞춘다. 설정 화면이 새 키를 받는 동안은 모두 놓았다가, 끝나거나 시간이 지나면 다시 잡는다.
+    /// 못 잡으면 상태 줄 · 기록 · 설정 화면에 남긴다.
     /// </summary>
-    private void RegisterHotkey()
+    private void ApplyHotkeys()
     {
-        if (string.IsNullOrWhiteSpace(_settings.Hotkey)) return; // 비우면 단축키 없음 (C9)
-        var text = _settings.Hotkey.Trim();
-        string? problem = null;
-        if (Hotkey.Parse(text) is not { } key) problem = $"단축키 형식이 맞지 않아요: {text} (예: Ctrl+Alt+Space)";
-        else if (!(_hotkeyRegistered = RegisterHotKey(Handle, HotkeyId, key.Modifiers | Hotkey.NoRepeat, (uint)key.Key)))
-            problem = Marshal.GetLastWin32Error() == ErrorHotkeyAlreadyRegistered
-                ? $"단축키 {text}를 다른 프로그램이 쓰고 있어요 — 트레이 메뉴의 미니 창을 쓰거나 desktop.json의 Hotkey를 바꾸세요"
-                : $"단축키 {text}를 등록하지 못했어요 (오류 {Marshal.GetLastWin32Error()})";
-        Trace(problem ?? $"단축키 {text} 등록");
-        if (problem is null) return;
-        _warnings.Add(problem);
-        SetStatus("");
+        _hotkeyPause.Stop();
+        if (_hotkeyWish is not { } wish || !IsHandleCreated) return;
+        if (wish.PausedMs > 0)
+        {
+            _hotkeys.Release();
+            _hotkeyPause.Interval = wish.PausedMs;
+            _hotkeyPause.Start();
+            return;
+        }
+        var states = _hotkeys.Apply(wish.Saved);
+        if (!states.SequenceEqual(_hotkeyStates))
+        {
+            _hotkeyStates = states;
+            foreach (var s in states) Trace($"단축키 {s.Name}: {(s.Held.Length > 0 ? s.Held : "없음")}{(s.Error is null ? "" : $" — {s.Keys} {s.Error}")}");
+            SetStatus(_statusText);
+        }
+        TellHotkeys();
     }
 
-    private const int ErrorHotkeyAlreadyRegistered = 1409;
+    /// <summary>바뀐 상태를 서버에 알린다. 못 알렸으면 다음에 읽을 때 다시.</summary>
+    private async void TellHotkeys()
+    {
+        var states = _hotkeyStates;
+        if (states.SequenceEqual(_hotkeysTold)) return;
+        _hotkeysTold = states;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(_chatUrl, "/api/hotkeys")) { Content = JsonContent.Create(states) };
+            req.Headers.Add("Origin", _chatUrl.GetLeftPart(UriPartial.Authority)); // 서버는 같은 출처의 요청만 받는다
+            using var _ = await _http.SendAsync(req, _cts.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or ObjectDisposedException)
+        {
+            _hotkeysTold = [];
+        }
+    }
 
     /// <summary>핸들이 (다시) 만들어질 때마다 단축키를 등록한다 (C10).</summary>
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        RegisterHotkey();
+        ApplyHotkeys();
         WindowFrame.SetDark(Handle, Appearance.IsDark(_theme, Appearance.SystemDark()));
         WindowFrame.Refresh(Handle); // 제목 영역 지우기를 처음 틀에도 (5차 b)
         UpdateMinimumSize();         // 좌우 테두리 폭은 틀이 생긴 뒤에야 안다
     }
 
-    /// <summary>상태 줄에 서버 상태 뒤로 계속 보일 경고 (단축키 등).</summary>
+    /// <summary>상태 줄에 서버 상태 뒤로 계속 보일 경고 (시작 설정).</summary>
     private readonly List<string> _warnings = [];
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey && m.WParam == HotkeyId)
-        {
-            ToggleMini();
-            return;
-        }
+        if (m.Msg == WmHotkey && _hotkeys.Run(m.WParam)) return;
         // 테두리 없는 창 (5차 b): 제목 영역을 지우고, 맨 위 줄의 빈 곳을 제목 줄로 · 맨 위 띠를 위쪽 크기 조절로
         if (m.Msg == WindowFrame.WmNcCalcSize && m.WParam != IntPtr.Zero)
         {
@@ -897,6 +928,8 @@ public sealed class MainForm : Form
         if (_closing || read != _appearanceRead) return;
         _notifyBody = Appearance.NotifyBody(json); // 알림에 답 앞부분 보이기 (설정 화면 토글, 기본 끔)
         LoadToastLogo(Appearance.ConductorImage(json));
+        _hotkeyWish = HotkeyWish.Parse(json);
+        ApplyHotkeys();
         if (Appearance.Parse(json) is not { } theme || theme == _theme) return;
         Trace($"테마 {_theme} → {theme}");
         ApplyTheme(theme);
@@ -918,12 +951,6 @@ public sealed class MainForm : Form
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int process);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
-
-    [DllImport("user32.dll")]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     /// <summary>채팅 주소의 `/Room/{12자리 16진}`이면 방 ID.</summary>
     internal static string? RoomIdOf(string? url, Uri chatUrl)
@@ -1222,8 +1249,7 @@ public sealed class MainForm : Form
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
-        if (_hotkeyRegistered) UnregisterHotKey(Handle, HotkeyId);
-        _hotkeyRegistered = false;
+        _hotkeys.Release();
         base.OnHandleDestroyed(e);
     }
 
@@ -1246,6 +1272,7 @@ public sealed class MainForm : Form
             _trayIcons.Dispose();
             _chatView.Dispose();
             _dashView.Dispose();
+            _hotkeyPause.Dispose();
             _http.Dispose();
             _job?.Dispose(); // 앱이 띄운 서버 · claude 트리를 끝낸다
             _cts.Dispose();

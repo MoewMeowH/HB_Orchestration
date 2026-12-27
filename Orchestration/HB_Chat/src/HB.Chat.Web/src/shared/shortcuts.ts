@@ -14,6 +14,13 @@ export const shortcuts = {
 export type Shortcut = keyof typeof shortcuts;
 export const shortcutIds = Object.keys(shortcuts) as Shortcut[];
 
+/** 다른 앱을 쓰는 중에도 데스크톱 앱이 듣는 것. 하는 일은 데스크톱의 표(MainForm의 _hotkeys)에 — 이름과 기본 키를 거기와 같게. */
+export const hotkeys = {
+  mini: { keys: "Ctrl+Alt+Space", name: "미니 창 열기 · 닫기" },
+} as const;
+export type HotkeyId = keyof typeof hotkeys;
+export const hotkeyIds = Object.keys(hotkeys) as HotkeyId[];
+
 /** 바꿀 수 없는 키 (보여 주기만). */
 export const fixedKeys: { name: string; keys: string[] }[] = [
   { name: "보내기", keys: ["Enter"] },
@@ -26,7 +33,7 @@ export const fixedKeys: { name: string; keys: string[] }[] = [
 /** 지금 듣는 키. 빈 글이면 안 듣는다. */
 export type Keys = Readonly<Record<Shortcut, string>>;
 
-let saved: ShortcutsJson = { keys: {} };
+let saved: ShortcutsJson = { keys: {}, pausedMs: 0 };
 let keys = effective(saved);
 const listeners = new Set<() => void>();
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
@@ -46,6 +53,9 @@ export function takeShortcuts(next: ShortcutsJson | undefined) {
 }
 
 export const useKeys = () => useSyncExternalStore(subscribe, () => keys);
+/** 전역 단축키에 정해진 키: 사용자가 바꾼 것 → 데스크톱이 알린 것(desktop.json에 적은 것일 수 있다) → 기본 키. */
+export const hotkeyOf = (id: HotkeyId, { keys: mine, hotkeys: told }: ShortcutsJson): string => mine[id] ?? told?.find((h) => h.name === id)?.keys ?? hotkeys[id].keys;
+
 export const useSavedShortcuts = () => useSyncExternalStore(subscribe, () => saved);
 
 const signs: Record<string, string> = {
