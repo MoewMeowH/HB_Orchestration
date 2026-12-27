@@ -41,8 +41,9 @@ public sealed class ChatBrowser : IAsyncLifetime
     {
         Directory.CreateDirectory(_profile);
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        // NativeNotifications를 끄면 알림이 이 브라우저 안에만 뜬다 — 켜 두면 시험이 진짜 Windows 알림을 띄우고, PC의 Chrome 알림 설정에 따라 떨어진다
         foreach (var a in (string[])["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + _profile, "--no-first-run",
-                     "--no-default-browser-check", "--disable-extensions", "--window-size=1280,800", .. Arguments, "about:blank"])
+                     "--no-default-browser-check", "--disable-extensions", "--disable-features=NativeNotifications", "--window-size=1280,800", .. Arguments, "about:blank"])
             info.ArgumentList.Add(a);
         _process = Process.Start(info) ?? throw new InvalidOperationException("브라우저를 띄우지 못했습니다.");
         _process.OutputDataReceived += (_, _) => { };
@@ -239,12 +240,17 @@ public sealed class ChatPage : IAsyncDisposable
     public Task AllowNoticesAsync(string origin) =>
         _cdp.CallAsync("Browser.grantPermissions", new JsonObject { ["origin"] = origin, ["permissions"] = new JsonArray("notifications") });
 
-    /// <summary>서비스 워커에 내용 없는 푸시 신호를 times번 잇달아 준다 — 푸시 서버를 거치지 않고.</summary>
+    /// <summary>
+    /// 서비스 워커에 내용 없는 푸시 신호를 times번 잇달아 주고, 워커가 모두 처리할 때까지 기다린다 — 푸시 서버를 거치지 않고.
+    /// 알림을 띄우는 도중에 떠 있는 목록을 물으면(getNotifications) Chrome이 그 알림을 닫힌 것으로 보고 지운다.
+    /// </summary>
     public async Task PushAsync(string origin, int times = 1)
     {
         var found = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var done = new SemaphoreSlim(0);
         void See(string method, JsonNode? p)
         {
+            if (method == "BackgroundService.backgroundServiceEventReceived" && (string?)p!["backgroundServiceEvent"]!["eventName"] == "Push event completed") done.Release();
             if (method != "ServiceWorker.workerRegistrationUpdated") return;
             foreach (var r in p!["registrations"]!.AsArray())
                 if ((string)r!["scopeURL"]! == origin + "/" && !(bool)r["isDeleted"]!) found.TrySetResult((string)r["registrationId"]!);
@@ -254,7 +260,10 @@ public sealed class ChatPage : IAsyncDisposable
         {
             await _cdp.CallAsync("ServiceWorker.enable");
             var id = await found.Task.WaitAsync(DefaultWait);
+            await _cdp.CallAsync("BackgroundService.startObserving", new JsonObject { ["service"] = "pushMessaging" });
+            await _cdp.CallAsync("BackgroundService.setRecording", new JsonObject { ["shouldRecord"] = true, ["service"] = "pushMessaging" });
             await Task.WhenAll(Enumerable.Range(0, times).Select(_ => _cdp.CallAsync("ServiceWorker.deliverPushMessage", new JsonObject { ["origin"] = origin, ["registrationId"] = id, ["data"] = "" })));
+            for (var i = 0; i < times; i++) Assert.True(await done.WaitAsync(DefaultWait), $"푸시 신호 {times}개 가운데 {i}개만 처리됨");
             await _cdp.CallAsync("ServiceWorker.disable");
         }
         finally { _cdp.Event -= See; }
