@@ -3,58 +3,119 @@
 @model VerdictsModel
 @{
     ViewData["Title"] = "HB Orchestration · 판정";
+    ViewData["Live"] = true;
     var s = Model.Summary;
+    var overall = NavInfo.Rate(s.ByAgent);
+    static string Width(int part, int whole) => (whole == 0 ? 0 : part * 100.0 / whole).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    static string BadgeOf(string verdict) => verdict switch
+    {
+        Verdicts.Adopted => "good", Verdicts.Partial => "accent", Verdicts.Rejected => "bad", _ => "",
+    };
 }
 
 <style>
-    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-    .toolbar select { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
-    .block { padding: 14px 16px; margin-bottom: 14px; }
-    .block h2 { font-size: 14px; margin: 0 0 8px; }
     .note { font-size: 12.5px; margin: 0 0 10px; }
-    .v-adopted { color: var(--ok); } .v-partial { color: var(--accent); } .v-rejected { color: var(--err); }
-    .v-deferred, .v-duplicate { color: var(--muted); }
-    .empty { padding: 40px; text-align: center; }
+    .agents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .agent { padding: 14px 16px; min-width: 0; }
+    .agent .name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .agent .name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agent .rate { margin: 8px 0 6px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .agent .rate small { font-size: 12.5px; font-weight: 400; letter-spacing: 0; color: var(--text-muted); }
+    .agent p { margin: 7px 0 0; font-size: 12.5px; color: var(--text-secondary); }
+    .feed .line2.wrap2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .feed .t.wrap2 { white-space: normal; }
+    .hl > li { align-items: start; }
 </style>
 
-<form method="get" class="toolbar">
-    <select name="Days" onchange="this.form.submit()">
-        @foreach (var (v, label) in new[] { (7, "최근 7일"), (30, "최근 30일"), (90, "최근 90일"), (0, "전체") })
+<div class="toolbar">
+    <div class="seg" role="group" aria-label="기간">
+        @foreach (var (v, label) in new[] { (7, "7일"), (30, "30일"), (90, "90일"), (0, "전체") })
         {
-            <option value="@v" selected="@(Model.Days == v)">@label</option>
+            <a href="?Days=@v" class="@(Model.Days == v ? "on" : null)" aria-current="@(Model.Days == v ? "true" : null)">@label</a>
         }
-    </select>
-    <span class="muted">판정한 실행 @s.JudgedRuns · 판정 없는 실행 <span class="@(s.Unjudged.Count > 0 ? "err" : null)">@s.Unjudged.Count</span></span>
-    <span class="muted mono" style="margin-left:auto">@Model.VerdictPath</span>
-</form>
-
-<p class="muted note">
-    채택률 = (채택 + 부분 채택 × 0.5) / (채택 + 부분 채택 + 기각). 보류·중복은 빼고 센다.
-    판정은 지휘자(Claude)가 내리므로 정확도가 아니라 <strong>지휘자가 받아들인 비율</strong>이다.
-    기간은 실행 시작 시각 기준 (소급 판정 포함).
-</p>
+    </div>
+    <span class="muted">채택률 <strong style="color:var(--text-primary)">@VerdictsModel.Percent(overall)</strong> · 판정한 실행 @s.JudgedRuns.ToString("N0") · 판정 없는 실행 <span class="@(s.Unjudged.Count > 0 ? "err" : null)">@s.Unjudged.Count.ToString("N0")</span></span>
+</div>
 
 @if (s.ByAgent.Count == 0 && s.ClaudeOnlyByMode.Count == 0)
 {
-    <section class="panel empty"><span class="muted">이 기간에 판정이 없습니다. 결과 종합 뒤 <span class="mono">record_verdicts</span>로 남기면 여기에 모입니다.</span></section>
+    <section class="panel empty">이 기간에는 판정이 없어요. 결과를 종합한 뒤 <span class="mono">record_verdicts</span>로 남기면 여기에 모여요.</section>
 }
 else
 {
-    <section class="panel block">
-        <h2>에이전트별</h2>
-        <p class="muted note">에이전트만 = ownReview에 없던 채택·부분 채택. 놓침 = Claude만 지적해 채택된 것이 있던 실행에서 이 에이전트가 지적을 내는 단계였던 수 (구조화 출력을 냈거나 그 실행에서 지적을 하나라도 낸 단계, 판정자·검증 역할 제외).</p>
-        @await Html.PartialAsync("_VerdictTable", s.ByAgent)
+    <section class="agents-grid" aria-label="에이전트별 채택률">
+        @foreach (var r in s.ByAgent)
+        {
+            var judged = r.Adopted + r.Partial + r.Rejected;
+            <article class="panel agent">
+                <div class="name"><span class="ava" aria-hidden="true">@IndexModel.Initials(r.Key)</span><strong title="@r.Key">@r.Key</strong></div>
+                <div class="rate">@VerdictsModel.Percent(r.Rate) <small>채택률 · 지적 @r.Findings</small></div>
+                <div class="meter" role="img" aria-label="채택 @r.Adopted, 부분 채택 @r.Partial, 기각 @r.Rejected">
+                    <span class="f-ok" style="width:@Width(r.Adopted, judged)%"></span>
+                    <span class="f-warn" style="width:@Width(r.Partial, judged)%"></span>
+                    <span class="f-err" style="width:@Width(r.Rejected, judged)%"></span>
+                </div>
+                <p>채택 @r.Adopted · 부분 @r.Partial · 기각 @r.Rejected</p>
+                <p class="muted">혼자 찾음 @r.AgentOnlyAdopted · 놓침 @r.Missed</p>
+            </article>
+        }
     </section>
 
-    <section class="panel block">
-        <h2>모드 · 역할별</h2>
-        @await Html.PartialAsync("_VerdictTable", s.ByModeRole)
+    <section class="panel card-box">
+        <div class="card-head"><h2>최근 판정</h2><span class="sub">줄을 누르면 그 실행이 오른쪽에 보여요</span></div>
+        <ul class="feed plain hl">
+            @foreach (var (i, v) in s.Recent.Index())
+            {
+                if (i == 12)
+                {
+                    @Html.Raw("</ul><details data-key=\"verdict-more\"><summary class=\"muted\" style=\"padding:12px 16px\">지난 판정 더 보기</summary><ul class=\"feed plain hl\">")
+                }
+                var r = v.Verdict;
+                <li data-row>
+                    <div style="min-width:0">
+                        <div class="line1" style="align-items:baseline">
+                            <span class="badge @BadgeOf(r.Verdict)">@Verdicts.Label(r.Verdict)</span>
+                            @if (r.Severity is { } sev) { <span class="badge">@sev</span> }
+                            @if (v.FirstCallId is { } id) { <a class="t wrap2" href="/Call/@id" data-drawer="/Call/@id?handler=Drawer" data-drawer-title="실행 상세">@r.Summary</a> }
+                            else { <span class="t wrap2" style="position:static">@r.Summary</span> }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(r.Reason)) { <div class="line2 wrap2" title="@r.Reason">@r.Reason</div> }
+                        <div class="line2">
+                            <span class="mono">@v.Mode</span> · @(r.IsClaudeOnly ? "Claude만" : string.Join(", ", v.Agents))@(!r.IsClaudeOnly && r.ClaudeAlsoFound ? " (+Claude)" : "")@if (r.File is { } f) { <span class="mono"> · @f</span> }
+                        </div>
+                    </div>
+                    <div>@if (Model.Rooms.GetValueOrDefault(r.RunId) is { } room) { <a class="btn sm" href="/Room/@room.SessionId#run-@r.RunId" title="@(room.IsEstimated ? "이 실행이 이어진 세션 (추정 연결)" : "이 실행이 이어진 세션")">세션</a> }</div>
+                </li>
+            }
+        </ul>
+        @if (s.Recent.Count > 12) { @Html.Raw("</details>") }
     </section>
+
+    <details class="panel card-box fold" data-keep="verdict-agents">
+        <summary class="card-head"><h2>에이전트별 표</h2></summary>
+        <div class="card-body">
+            <p class="muted note">
+                채택률 = (채택 + 부분 채택 × 0.5) / (채택 + 부분 채택 + 기각). 보류·중복은 빼고 센다.
+                판정은 지휘자(Claude)가 내리므로 정확도가 아니라 <strong>지휘자가 받아들인 비율</strong>이다.
+                기간은 실행 시작 시각 기준 (소급 판정 포함).
+            </p>
+            <p class="muted note">에이전트만 = ownReview에 없던 채택·부분 채택. 놓침 = Claude만 지적해 채택된 것이 있던 실행에서 이 에이전트가 지적을 내는 단계였던 수 (구조화 출력을 냈거나 그 실행에서 지적을 하나라도 낸 단계, 판정자·검증 역할 제외).</p>
+            @await Html.PartialAsync("_VerdictTable", s.ByAgent)
+        </div>
+    </details>
+
+    <details class="panel card-box fold" data-keep="verdict-modes">
+        <summary class="card-head"><h2>모드 · 역할별 표</h2></summary>
+        <div class="card-body">
+            @await Html.PartialAsync("_VerdictTable", s.ByModeRole)
+        </div>
+    </details>
 
     @if (s.ClaudeOnlyByMode.Count > 0)
     {
-        <section class="panel block">
-            <h2>Claude만 지적 (에이전트가 놓친 것)</h2>
+        <details class="panel card-box fold" data-keep="verdict-claude">
+            <summary class="card-head"><h2>Claude만 지적 (에이전트가 놓친 것)</h2></summary>
+            <div class="card-body">
             <div class="table-scroll">
                 <table>
                     <thead><tr><th>모드</th><th class="num">지적</th><th class="num">채택</th><th class="num">부분</th><th class="num">기각</th><th class="num">보류</th><th class="num">중복</th></tr></thead>
@@ -66,36 +127,16 @@ else
                     </tbody>
                 </table>
             </div>
-        </section>
+            </div>
+        </details>
     }
-
-    <section class="panel block">
-        <h2>최근 판정</h2>
-        <div class="table-scroll">
-            <table>
-                <thead><tr><th>판정</th><th>모드</th><th>지적</th><th>낸 단계</th><th>근거</th></tr></thead>
-                <tbody>
-                @foreach (var v in s.Recent)
-                {
-                    var r = v.Verdict;
-                    <tr>
-                        <td class="v-@r.Verdict" style="white-space:nowrap">@Verdicts.Label(r.Verdict)@(r.Severity is { } sev ? $" · {sev}" : "")</td>
-                        <td class="mono">@if (v.FirstCallId is { } id) { <a href="/Call/@id">@v.Mode</a> } else { @v.Mode }@if (Model.Rooms.GetValueOrDefault(r.RunId) is { } room) { <a class="muted" style="margin-left:6px" href="/Room/@room.SessionId#run-@r.RunId" title="@(room.IsEstimated ? "이 실행이 이어진 세션 (추정 연결)" : "이 실행이 이어진 세션")">세션</a> }</td>
-                        <td>@r.Summary@if (r.File is { } f) { <div class="muted mono">@f</div> }</td>
-                        <td>@(r.IsClaudeOnly ? "Claude만" : string.Join(", ", v.Agents))@if (!r.IsClaudeOnly && r.ClaudeAlsoFound) { <span class="muted"> (+Claude)</span> }</td>
-                        <td class="muted">@r.Reason</td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-        </div>
-    </section>
 }
 
 @if (s.Requests is { } q && (q.Total > 0 || q.Weeks.Count > 0))
 {
-    <section class="panel block">
-        <h2>자료 요청 처리</h2>
+    <details class="panel card-box fold" data-keep="verdict-requests">
+        <summary class="card-head"><h2>자료 요청 처리</h2><span class="sub">요청 @q.Total@(q.Open.Count > 0 ? $" · 처리 안 함 {q.Open.Count}" : "")</span></summary>
+        <div class="card-body">
         <p class="muted note">에이전트가 낸 자료 요청(<span class="mono">1-N1</span>)을 지휘자가 어떻게 처리했는지. 채택률에는 넣지 않는다. 보충 = followUp으로 보냄, 보내지 않음 = 전송 불가·불필요(이유 기록).</p>
         <p>요청 @q.Total · 보충 @q.Supplied · 보내지 않음 @q.Declined · 보류 @q.Deferred · <span class="@(q.Open.Count > 0 ? "err" : null)">처리 안 함 @q.Open.Count</span>@if (q.FromFollowUps > 0) { <span class="muted"> · 보충 단계가 낸 요청 @q.FromFollowUps (다시 보충 불가)</span> }</p>
         <p class="muted note">followUp으로 보낸 요청은 따로 기록하지 않아도 보충으로 센다.</p>
@@ -130,13 +171,15 @@ else
                 </tbody>
             </table>
         }
-    </section>
+        </div>
+    </details>
 }
 
 @if (s.Unjudged.Count > 0)
 {
-    <section class="panel block">
-        <h2>판정 없는 실행</h2>
+    <details class="panel card-box fold" data-keep="verdict-unjudged">
+        <summary class="card-head"><h2>판정 없는 실행</h2><span class="sub">@s.Unjudged.Count.ToString("N0")개</span></summary>
+        <div class="card-body">
         <ul>
             @foreach (var u in s.Unjudged.Take(30))
             {
@@ -144,5 +187,6 @@ else
             }
         </ul>
         @if (s.Unjudged.Count > 30) { <p class="muted note">외 @(s.Unjudged.Count - 30)건</p> }
-    </section>
+        </div>
+    </details>
 }

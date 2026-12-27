@@ -188,8 +188,52 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
         }
 
         // 호출 기록을 못 읽었으면 최근 실행 수만 0으로 보인다.
-        if (Snapshot is not null)
-            EditorJson = ModeEditorData.Build(Snapshot, calls, now, HasModesSource, Mode, Draft);
+        if (Snapshot is null) return;
+        var runs = calls.Where(c => c.Timestamp >= now - ModesUsage.Window && c.Mode is not null && c.RunId is not null)
+            .GroupBy(c => c.Mode!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(c => c.RunId).Distinct().Count(), StringComparer.OrdinalIgnoreCase);
+        FlowCards = [.. Snapshot.Typed.Modes.Select(m => new FlowCard(m.Key, m.Value.Description, runs.GetValueOrDefault(m.Key),
+            StagesOf(m.Value), m.Value.Flow == ModeFlow.Debate, ModeGraph.Resolve(m.Value).Error))];
+        EditorJson = ModeEditorData.Build(Snapshot, calls, now, HasModesSource, Mode, Draft);
+    }
+
+    // ── 흐름 카드 ──────────────────────────────────────────────────────────
+
+    /// <summary>모드 하나의 요약: 같은 Stage의 단계는 동시에, 다음 Stage는 그 뒤에 돈다.</summary>
+    public sealed record FlowCard(string Name, string Description, int Runs, IReadOnlyList<IReadOnlyList<StepDefinition>> Stages, bool IsDebate, string? Error);
+
+    public List<FlowCard> FlowCards { get; private set; } = [];
+
+    /// <summary>편집기를 먼저 보일 때인가 (모드를 골라 왔거나, 저장했거나, 저장이 거절됨).</summary>
+    public bool EditorFirst => Mode is not null || Saved is not null || Draft is not null || Errors.Count > 0;
+
+    /// <summary>에이전트 표 저장이 거절돼 보낸 값을 되돌려 보이는 중인가 (접어 두면 고치던 값이 안 보인다).</summary>
+    public bool AgentsRejected => _postedAgents is not null;
+
+    public static List<IReadOnlyList<StepDefinition>> StagesOf(ModeDefinition mode)
+    {
+        var steps = mode.Steps;
+        switch (mode.Flow)
+        {
+            case ModeFlow.Concurrent:
+                return [steps];
+            case ModeFlow.Debate:
+                return steps.Count > 2 ? [steps.Take(2).ToList(), steps.Skip(2).ToList()] : [steps];
+            case ModeFlow.Graph:
+                // 보는 단계 중 가장 늦은 것의 다음 칸. From은 앞 단계만 가리킨다 (틀린 이름은 첫 칸으로 — 오류 표시는 따로)
+                var level = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                var stages = new SortedDictionary<int, List<StepDefinition>>();
+                foreach (var step in steps)
+                {
+                    var at = (step.From ?? []).Select(f => level.TryGetValue(f, out var l) ? l + 1 : 0).DefaultIfEmpty(0).Max();
+                    if (step.Id is { Length: > 0 } id) level[id] = at;
+                    if (!stages.TryGetValue(at, out var list)) stages[at] = list = [];
+                    list.Add(step);
+                }
+                return [.. stages.Values];
+            default:
+                return [.. steps.Select(s => (IReadOnlyList<StepDefinition>)[s])];
+        }
     }
 
     // ── 화면 도우미 ─────────────────────────────────────────────────────────

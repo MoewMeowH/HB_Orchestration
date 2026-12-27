@@ -85,6 +85,9 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
         return Page();
     }
 
+    /// <summary>목록 화면의 오른쪽 서랍에 넣을 요약 조각.</summary>
+    public IActionResult OnGetDrawer(string id) => OnGet(id) is NotFoundResult missing ? missing : Partial("_CallDrawer", this);
+
     /// <summary>
     /// 지침·설정 원문 보기. 이 기록이 가리키는 해시만 연다 (64자리 소문자 hex, 저장 폴더는 기록의 값).
     /// 그 밖은 모두 404. 원문 바이트 그대로 text/plain으로 돌려준다.

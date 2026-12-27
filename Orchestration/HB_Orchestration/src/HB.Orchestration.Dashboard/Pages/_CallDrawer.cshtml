@@ -1,0 +1,60 @@
+@model CallModel
+@{
+    var c = Model.Call;
+}
+<div class="line1" style="flex-wrap:wrap">
+    <span class="badge @(c.Success ? "good" : "bad")">@(c.Success ? "성공" : "실패")@(c.ErrorKind is { } kind ? $" · {kind}" : "")</span>
+    <span class="badge accent">@c.Tool</span>
+    @if (Model.StepAttempts > 1) { <span class="badge warn">시도 @(c.Attempt ?? 1)/@Model.StepAttempts</span> }
+</div>
+<p class="muted" style="margin:8px 0 12px">
+    @(c.Step is { } st ? $"{st}. " : "")@(c.Role ?? "-") · @(c.Agent ?? c.Tool) · <span class="mono">@c.Model</span>@(c.ReasoningEffort is { } effort ? $" · 추론 {effort}" : "")
+</p>
+<dl class="kv">
+    <div><dt>시각</dt><dd>@c.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss")</dd></div>
+    <div><dt>응답 시간</dt><dd>@((c.ElapsedMs / 1000.0).ToString("0.0"))초</dd></div>
+    <div><dt>입력 토큰</dt><dd>@(c.Estimate is null ? "" : "≈")@(c.InputTokens?.ToString("N0") ?? "-")</dd></div>
+    <div><dt>출력 토큰</dt><dd>@(c.Estimate is null ? "" : "≈")@(c.Estimate is { OutputUnknown: true } ? "?" : c.OutputTokens?.ToString("N0") ?? "-")</dd></div>
+    <div><dt>캐시에서 읽음</dt><dd>@(c.CachedInputTokens?.ToString("N0") ?? "정보 없음")</dd></div>
+    <div><dt>프로젝트</dt><dd title="@c.ProjectDir">@FolderName.Of(c.ProjectDir)</dd></div>
+</dl>
+@if (Model.Room is { } room)
+{
+    <p style="margin:10px 0 0"><a href="/Room/@room.SessionId#run-@c.RunId">이 실행이 이어진 세션 열기</a></p>
+}
+@if (c.Warnings.Count > 0)
+{
+    <h3>경고 @c.Warnings.Count</h3>
+    <ul style="margin:0;padding-left:18px">@foreach (var w in c.Warnings) { <li>@w</li> }</ul>
+}
+@if (!string.IsNullOrWhiteSpace(c.Reason))
+{
+    <h3>부른 이유</h3>
+    <div class="excerpt" style="white-space:pre-wrap">@c.Reason</div>
+}
+<h3>@(c.Success ? "응답" : "오류")</h3>
+@if (c.Success) { <div class="excerpt md">@Html.Raw(Model.ResponseHtml)</div> }
+else { <div class="excerpt err" style="white-space:pre-wrap">@c.Error</div> }
+@if (Model.RunVerdicts.Count > 0)
+{
+    <h3>지휘자 판정 @Model.RunVerdicts.Count</h3>
+    <ul style="margin:0;padding-left:18px">
+        @foreach (var v in Model.RunVerdicts.Take(8)) { <li>@HB.Orchestration.Shared.Verdicts.Label(v.Verdict.Verdict) — @v.Verdict.Summary</li> }
+    </ul>
+    if (Model.RunVerdicts.Count > 8) { <p class="muted">그 밖 @(Model.RunVerdicts.Count - 8)건은 전체 화면에서 보여요.</p> }
+}
+@if (Model.RunSteps.Count > 1)
+{
+    <h3>같은 실행의 단계</h3>
+    <ul style="margin:0;padding-left:18px">
+        @foreach (var s in Model.RunSteps)
+        {
+            <li>@if (s.Id == c.Id) { <strong>@s.Step. @s.Role · @s.Agent</strong> } else { <a href="/Call/@s.Id" data-drawer="/Call/@s.Id?handler=Drawer" data-drawer-title="실행 상세">@s.Step. @s.Role · @s.Agent</a> }@if (!s.Success) { <span class="err"> 실패</span> }</li>
+        }
+    </ul>
+}
+@if (c.Files.Count > 0)
+{
+    <h3>관련 파일 @c.Files.Count</h3>
+    <ul class="mono" style="margin:0;padding-left:18px;overflow-wrap:anywhere">@foreach (var f in c.Files.Take(12)) { <li>@f</li> }</ul>
+}
