@@ -11,18 +11,22 @@ export interface ModeRequest { mode: string; value: ModeValue; fields: Record<st
  * 입력칸에 쓰던 것. 탭마다 따로 남긴다 (sessionStorage) — 방을 옮기거나 새로고침해도 돌아온다.
  * offered는 앱이 넣은 말이 어느 되돌리기 것인지 — 무엇이든 손대면 사라진다.
  */
-export interface Draft { text: string; quote: Quote | null; attached: Attached[]; request: ModeRequest | null; offered?: string }
+export interface Draft { text: string; quotes: Quote[]; attached: Attached[]; request: ModeRequest | null; offered?: string }
 
-const none: Draft = { text: "", quote: null, attached: [], request: null };
+export const MaxQuotes = 5;
+const none: Draft = { text: "", quotes: [], attached: [], request: null };
 const key = (room: string) => `hbchat.draft.${room}`;
 
 function readDraft(room: string): Draft {
-  try { return { ...none, ...(JSON.parse(sessionStorage.getItem(key(room)) ?? "{}") as Partial<Draft>) }; } catch { return none; }
+  try {
+    const { quote, ...saved } = JSON.parse(sessionStorage.getItem(key(room)) ?? "{}") as Partial<Draft> & { quote?: Quote | null }; // 인용이 하나이던 판의 초안
+    return { ...none, ...(quote ? { quotes: [quote] } : {}), ...saved };
+  } catch { return none; }
 }
 
 function writeDraft(room: string, d: Draft) {
   try {
-    if (d.text || d.quote || d.attached.length || d.request) sessionStorage.setItem(key(room), JSON.stringify(d));
+    if (filled(d)) sessionStorage.setItem(key(room), JSON.stringify(d));
     else sessionStorage.removeItem(key(room));
   } catch { /* 저장 공간이 찼어도 입력은 그대로 */ }
 }
@@ -68,7 +72,7 @@ export function giveBack(room: string, prompt: string): boolean {
   changeDraft(room, () => mine.draft);
   return true;
 }
-const filled = (d: Draft) => !!d.text || !!d.quote || d.attached.length > 0 || !!d.request;
+const filled = (d: Draft) => !!d.text || d.quotes.length > 0 || d.attached.length > 0 || !!d.request;
 
 /** 되돌린 내 말을 입력칸에 — 쓰던 것이 있으면 두고 건드리지 않는다. */
 export function offerDraft(room: string, text: string, step: string) {

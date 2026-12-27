@@ -24,6 +24,20 @@ export interface AgyJson {
   lastCanary?: string | null;
 }
 
+export interface AnswerChangesJson {
+  answers: TurnChangesJson[];
+}
+
+export interface AnswerDiffJson {
+  note?: string | null;
+  lines: DiffLine[];
+}
+
+export interface AnswerFileJson {
+  path: string;
+  why?: string | null;
+}
+
 export interface AnswerJson {
   question: string;
   answer?: string | null;
@@ -1094,6 +1108,15 @@ export interface TrashRoomJson {
   title: string;
   deletedAt: string;
   daysLeft: number;
+}
+
+export interface TurnChangesJson {
+  line: number;
+  at: string;
+  ask: string;
+  commands: number;
+  hidden: number;
+  files: AnswerFileJson[];
 }
 
 export interface UndoOutcome {

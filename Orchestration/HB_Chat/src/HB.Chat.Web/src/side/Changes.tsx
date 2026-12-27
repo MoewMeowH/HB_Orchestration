@@ -1,21 +1,25 @@
 import { useContext } from "react";
-import type { ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
+import type { TurnChangesJson, ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
 import { useFileMenu, type FileTarget } from "../chat/fileMenu";
 import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
 import { shortTime } from "../shared/format";
 import { useRoomJson } from "../shared/useRoomJson";
+import { AnswerPick, AnswerView } from "./AnswerChanges";
 import { CommentCard, DiffView } from "./Diff";
 import type { TabProps } from "./Runs";
 
-/** 변경 탭: 파일 목록 → 누르면 diff. diff를 보는 동안 목록은 다시 받지 않고, 보고 있는 diff도 그대로 둔다. */
-export function Changes({ room, shown, refresh, open, onOpen, onFile }: TabProps & { open: string | null; onOpen: (path: string | null) => void; onFile: (path: string) => void }) {
-  const { data, error, setData, reload } = useRoomJson<ChangesJson>(room, "ChangesJson", shown && open === null, refresh);
+/** 변경 탭: 저장소 전체(기본)나 고른 답 하나. 저장소는 파일 목록 → 누르면 diff. diff를 보는 동안 목록은 다시 받지 않고, 보고 있는 diff도 그대로 둔다. */
+export function Changes({ room, shown, refresh, open, onOpen, onFile, answers, answer: picked, onAnswer }: TabProps & { open: string | null; onOpen: (path: string | null) => void; onFile: (path: string) => void; answers: TurnChangesJson[]; answer: number | null; onAnswer: (line: number | null) => void }) {
+  const answer = answers.find((a) => a.line === picked); // 되돌려 사라진 답이면 저장소 전체로
+  const { data, error, setData, reload } = useRoomJson<ChangesJson>(room, "ChangesJson", shown && open === null && !answer, refresh);
   const menu = useFileMenu(room);
   const opened = data?.files.find((f) => f.path === open);
   return (
     <>
       <div className="scroll changes-list" hidden={open !== null}>
+        {answers.length > 0 && <AnswerPick answers={answers} answer={answer} onPick={onAnswer} />}
+        {answer ? <AnswerView key={answer.line} room={room} answer={answer} /> : <>
         <div className="dock-tools">
           {data && !data.error && (
             <span className="changes-sum">
@@ -28,6 +32,7 @@ export function Changes({ room, shown, refresh, open, onOpen, onFile }: TabProps
         {error && <p className="error-line" role="alert">변경 목록을 받지 못했어요 — {error}</p>}
         {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
         {data && <List data={data} room={room} onOpen={onOpen} onFile={onFile} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
+        </>}
       </div>
       {open !== null && <div className="scroll"><DiffView key={open} room={room} path={open} onBack={() => onOpen(null)} onMenu={opened && ((e) => menu(e, menuTarget(opened, data!.under, onFile)))} /></div>}
     </>

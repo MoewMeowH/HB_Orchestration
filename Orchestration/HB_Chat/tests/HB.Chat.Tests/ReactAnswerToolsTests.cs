@@ -4,7 +4,7 @@ using static HB.Chat.Tests.ReactScreenTests;
 
 namespace HB.Chat.Tests;
 
-/// <summary>답 다루기를 실제 브라우저로: 표 붙여 넣기.</summary>
+/// <summary>답 다루기를 실제 브라우저로: 표 붙여 넣기 · 고른 글 인용 · 답 아래 단추.</summary>
 public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
     private const string Input = "document.querySelector('#text')";
@@ -79,6 +79,126 @@ public sealed class ReactAnswerToolsTests(ChatApp app, ChatBrowser browser) : IC
         await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '표로 바꾸면 100,000자를 넘어 글자로 붙였어요.'", "글자 상한");
         Assert.True(await PasteAsync(page, html));
         await page.WaitForAsync("!document.querySelector('.island .error-line')", "알림 사라짐");
+        page.AssertNoErrors();
+    }
+
+    // ---- 고른 글 인용 ----
+
+    /// <summary>글을 고르고(시작 · 끝은 [요소를 고르는 JS, 자리]) 그 말풍선의 우클릭 메뉴에서 '고른 글 인용'을 누른다. 항목이 없으면 false.</summary>
+    private static async Task<bool> QuoteAsync(ChatPage page, string from, int start, string to, int end, string on = ".history .msg.conductor .body")
+    {
+        Assert.True(await page.EvalAsync<bool>($"(() => {{ const s = getSelection(); s.setBaseAndExtent({from}, {start}, {to}, {end}); const was = s.toString(); document.querySelector({Js(on)}).dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: 500, clientY: 300 }})); return s.toString() === was; }})()")); // 메뉴를 열어도 고른 것은 그대로
+        await page.WaitForAsync("document.querySelector('.ctx-menu')", "메뉴");
+        var there = await page.EvalAsync<bool>("[...document.querySelectorAll('.ctx-menu button')].some(b => b.textContent === '고른 글 인용')");
+        if (there) await ClickAsync(page, ".ctx-menu button", "고른 글 인용");
+        else await page.PressEscapeAsync();
+        await page.WaitForAsync("!document.querySelector('.ctx-menu')", "메뉴 닫힘");
+        return there;
+    }
+
+    private static Task CountTagsAsync(ChatPage page, int n) => page.WaitForAsync($"document.querySelectorAll('.island .tag').length === {n}", $"인용 {n}개");
+
+    /// <summary>보내기를 가로채 보낸 글을 window.sent에 모은다. window.fail이면 서버가 거절한 것으로.</summary>
+    private static Task CatchSendAsync(ChatPage page) => page.EvalAsync("""
+        (() => { const real = fetch; window.sent = []; window.fail = false;
+          window.fetch = (u, o) => { if (!String(u).includes('handler=Send')) return real(u, o); sent.push(o.body.get('text')); return Promise.resolve(fail ? new Response('막힘', { status: 400 }) : new Response('{}')); }; })()
+        """);
+
+    [ReactFact]
+    public async Task Quote_PickedText()
+    {
+        var room = app.Room("인용", ChatApp.User("물어본 말", 1), ChatApp.Conductor("첫 문단의 글.\n\n둘째 $x^2 + 1$ 끝.\n\n```cmd\necho hi\n```\n\n마지막 줄", 2));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelector('.history .katex') && document.querySelector('.history .run-cmd')", "수식 · 실행 단추");
+        const string first = "document.querySelector('.history .msg.conductor .body > p').firstChild", asked = "document.querySelector('.history .msg.user .body > p').firstChild";
+        await page.EvalAsync("window.ps = document.querySelectorAll('.history .msg.conductor .body > p'); 0");
+
+        Assert.True(await QuoteAsync(page, first, 0, first, 3));
+        await CountTagsAsync(page, 1);
+        Assert.True(await QuoteAsync(page, first, 0, first, 3)); // 같은 것은 한 번만
+        await CountTagsAsync(page, 1);
+        // 두 말풍선에 걸쳐 골랐으면 우클릭한 쪽 글만 — 이름 줄 · 단추 글자는 섞이지 않는다
+        Assert.True(await QuoteAsync(page, asked, 1, first, 5));
+        Assert.True(await QuoteAsync(page, asked, 1, first, 5, ".history .msg.user .body"));
+        // 수식은 가운데서 끊어 골라도 원래 글로, 코드 블록의 단추 글자는 빠진다
+        Assert.True(await QuoteAsync(page, "ps[1].firstChild", 0, "ps[1].querySelector('.katex-html').querySelector('.mord')", 0));
+        Assert.True(await QuoteAsync(page, "ps[1].lastChild", 0, "ps[2].firstChild", 3));
+        await CountTagsAsync(page, 5);
+        await ShotAsync(page, "quotes");
+        // 이름 줄만 고르면 항목이 없다
+        Assert.False(await QuoteAsync(page, "document.querySelector('.history .msg.conductor .who b').firstChild", 0, "document.querySelector('.history .msg.conductor .who .when').firstChild", 2));
+        Assert.True(await QuoteAsync(page, "ps[2].firstChild", 0, "ps[2].firstChild", 2));
+        await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '인용은 한 말에 5개까지예요.'", "상한");
+        await CountTagsAsync(page, 5);
+
+        await CatchSendAsync(page);
+        await TypeAsync(page, "#text", "이건 뭐야?");
+        await page.EvalAsync("window.fail = true; 0");
+        await ClickAsync(page, ".island-acts .primary");
+        await page.WaitForAsync("document.querySelector('.island .error-line')?.textContent === '막힘'", "거절");
+        await CountTagsAsync(page, 5); // 못 보냈으면 그대로 돌아온다
+        await page.EvalAsync("window.fail = false; document.querySelector('.island .tag .chip-x').click()");
+        await CountTagsAsync(page, 4);
+        await ClickAsync(page, ".island-acts .primary");
+        await CountTagsAsync(page, 0);
+        var text = await page.EvalAsync<string>("sent[1].replace(/\\(\\d\\d-\\d\\d \\d\\d:\\d\\d\\)/g, '(때)')");
+        Assert.Equal("> 지휘자 (때):\n> 첫 문단의\n\n> 나 (때):\n> 어본 말\n\n> 지휘자 (때):\n> 둘째 $x^2 + 1$\n\n> 지휘자 (때):\n> 끝.\n> \n> echo hi\n> \n> 마지막\n\n이건 뭐야?", text);
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Quote_LongAndOldDraft()
+    {
+        var room = app.Room("긴 인용", ChatApp.User("물음", 1), ChatApp.Conductor(new string('가', 2500), 2));
+        await using var page = await OpenAsync(room);
+        const string all = "document.querySelector('.history .msg.conductor .body > p').firstChild";
+        await page.WaitForAsync("document.querySelector('.history .msg.conductor .body > p')", "답");
+        Assert.True(await QuoteAsync(page, all, 0, all, 2500));
+        await page.WaitForAsync($"JSON.parse(sessionStorage.getItem('hbchat.draft.{room.Id}'))?.quotes?.[0]?.text === '가'.repeat(2000) + '…'", "2,000자까지");
+        // 인용이 하나이던 판에서 쓰던 초안
+        await page.EvalAsync($"sessionStorage.setItem('hbchat.draft.{room.Id}', JSON.stringify({{ text: '쓰던 글', quote: {{ who: '나', when: '', text: '옛 인용' }}, attached: [], request: null }})); location.reload()");
+        await page.WaitForAsync("document.querySelector('.island .tag')?.textContent.includes('나: 옛 인용') && document.querySelector('#text').value === '쓰던 글'", "옛 초안");
+        page.AssertNoErrors();
+    }
+
+    // ---- 답 아래 단추 ----
+
+    [ReactFact]
+    public async Task AskButtons_UnderLastAnswer_SendRightAway()
+    {
+        var room = app.Room("단추", ChatApp.User("물음", 1), ChatApp.Conductor("앞 답", 2), ChatApp.User("또 물음", 3), ChatApp.Conductor("마지막 답", 4));
+        await using var page = await OpenAsync(room);
+        const string buttons = "[...document.querySelectorAll('.answer-acts button')]";
+        await page.WaitForAsync($"{buttons}.map(b => b.textContent).join('|') === '더 쉽게|더 짧게|그림으로'", "단추 셋");
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.answer-acts').closest('.msg').textContent.includes('마지막 답')"));
+        await ShotAsync(page, "asks");
+        await TypeAsync(page, "#text", "쓰던 글");
+        await CatchSendAsync(page);
+        await page.EvalAsync($"window.fail = true; {buttons}[0].click()");
+        await page.WaitForAsync($"document.querySelector('.island .error-line')?.textContent === '막힘' && {buttons}.every(b => !b.disabled)", "거절되면 다시 누를 수 있다");
+        await page.EvalAsync($"window.fail = false; {buttons}[2].click()");
+        await page.WaitForAsync($"{buttons}.every(b => b.disabled)", "누른 뒤 잠김");
+        await page.EvalAsync($"{buttons}[1].click()");
+        Assert.Equal("방금 답을 더 쉽게 설명해 줘.|방금 답을 그림(도표)으로 보여 줘.", await page.EvalAsync<string>("sent.join('|')"));
+        Assert.Equal("쓰던 글", await page.EvalAsync<string>($"{Input}.value"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task AskButtons_HideWhileBusy_MoveToNewAnswer()
+    {
+        var room = app.Room("단추 자리", ChatApp.User("물음", 1), ChatApp.Conductor("앞 답", 2));
+        await using var page = await OpenAsync(room, query: "?view=mini");
+        await page.WaitForAsync("document.querySelectorAll('.answer-acts').length === 1", "미니 창에도");
+        await page.EvalAsync("window.wrong = 0; new MutationObserver(() => { if (document.querySelector('.island-acts .danger') && document.querySelector('.answer-acts')) wrong++; }).observe(document.body, { childList: true, subtree: true })");
+        Assert.Null(Hub.Send(room.Id, "say 2"));
+        await page.WaitForAsync("document.querySelector('.answer-acts')?.closest('.msg').textContent.includes('say-2') && document.querySelectorAll('.answer-acts').length === 1", "새 답으로", ChatPage.TurnWait);
+        Assert.Equal(0, await page.EvalAsync<int>("wrong"));
+
+        // 마지막이 내 말이거나 휴지통이면 없다
+        await using var mine = await OpenAsync(app.Room("내 말", ChatApp.User("물음", 1), ChatApp.Conductor("답", 2), ChatApp.User("답 없는 말", 3)));
+        await mine.WaitForAsync("document.querySelector('.history')?.textContent.includes('답 없는 말') && document.querySelector('.island .switch-chip')", "내 말");
+        Assert.False(await mine.EvalAsync<bool>("!!document.querySelector('.answer-acts')"));
         page.AssertNoErrors();
     }
 }

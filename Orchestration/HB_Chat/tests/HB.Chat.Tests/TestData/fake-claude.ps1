@@ -175,10 +175,22 @@ switch ($mode) {
         $history = Join-Path (Split-Path $TasksRoot) "file-history\$Sid"
         New-Item -ItemType Directory -Force $history, (Split-Path $Transcript) | Out-Null
         $kept = @()
+        # files edited by earlier messages: the CLI keeps a copy of each at the start of every message (file-history-snapshot);
+        # a file first edited in this message comes in a file-history-delta line instead (2.1.358)
+        $known = @(Get-ChildItem $history -Filter *.json | ForEach-Object { (Get-Content -Raw -Encoding UTF8 -LiteralPath $_.FullName | ConvertFrom-Json).files } | ForEach-Object { $_.path } | Select-Object -Unique)
+        $copy = { param($file)
+            if (-not (Test-Path -LiteralPath $file)) { return 'null' }
+            $prefix = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($utf8.GetBytes($file))) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+            $name = $prefix + '@v' + (1 + @(Get-ChildItem $history -Filter "$prefix@v*").Count)
+            Copy-Item -LiteralPath $file (Join-Path $history $name)
+            '"' + $name + '"'
+        }
         $lines = @(
             ('{"type":"queue-operation","operation":"enqueue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"content":"x"}'),
             ('{"type":"queue-operation","operation":"dequeue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"x":1}'),
             ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
+        $tracked = @($known | ForEach-Object { (ConvertTo-Json $_ -Compress) + ':{"backupFileName":' + (& $copy $_) + ',"version":1}' }) -join ','
+        $lines += '{"isSnapshotUpdate":false,"messageId":"' + $user.uuid + '","snapshot":{"messageId":"' + $user.uuid + '","trackedFileBackups":{' + $tracked + '}},"type":"file-history-snapshot"}'
         foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
             if ($pair -eq 'sleep') { Start-Sleep -Seconds 60; continue } # the turn is stopped after an edit
             if ($pair -eq 'agent') { continue } # a background subagent stays after the turn (below)
@@ -198,7 +210,10 @@ switch ($mode) {
             $file = Join-Path (Get-Location).ProviderPath $name
             $kept += @{ path = $file; was = $(if (Test-Path -LiteralPath $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { $null }) }
             # the real CLI keeps plain copies there - the app compares contents with them
-            if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file (Join-Path $history ([Guid]::NewGuid().ToString('N') + '@v1')) }
+            if ($known -notcontains $file) {
+                $known += $file
+                $lines += '{"backup":{"backupFileName":' + (& $copy $file) + ',"version":1},"messageId":"' + $user.uuid + '","snapshotMessageId":"' + $user.uuid + '","trackingPath":' + (ConvertTo-Json $name -Compress) + ',"type":"file-history-delta"}'
+            }
             [IO.File]::WriteAllText($file, $text, $utf8)
             $use = '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 1) + '","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_e' + $kept.Count + '","name":"Write","input":{"file_path":' + (ConvertTo-Json $file -Compress) + '}}]}}'
             $lines += $use

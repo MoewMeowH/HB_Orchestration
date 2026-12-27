@@ -1,5 +1,5 @@
 import { memo, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import type { ChatJson, MessageJson, UndoOutcome, UndoPreview } from "../api-types";
+import type { TurnChangesJson, ChatJson, MessageJson, UndoOutcome, UndoPreview } from "../api-types";
 import type { Card } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
@@ -17,12 +17,12 @@ import { useFileMenu } from "./fileMenu";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
-import { Message } from "./Messages";
+import { asks, Message } from "./Messages";
 import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
 import { askUndo, UndoDialog, UndoneLine } from "./Undo";
 
-const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
+const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300, PickedChars = 2000;
 const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
 
 const findSpot = (box: Element, to: Spot) => box.querySelector(to.key ? `[data-key="${to.key}"]` : `[data-line="${to.line}"]`);
@@ -34,11 +34,13 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 
 interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
+  /** 마지막으로 파일이나 명령을 남긴 답. */
+  changed: TurnChangesJson | undefined; onChanged: (line: number) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile, onRun }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onSay, onPick, onFile, onRun, changed, onChanged }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
@@ -49,6 +51,9 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const [shot, setShot] = useState<{ src: string; label: string } | null>(null);
   const [undoing, setUndoing] = useState<Promise<UndoPreview> | null>(null); // 되돌리기 확인 창
   const [undoWarning, setUndoWarning] = useState<string | null>(null);
+
+  const [asked, setAsked] = useState<string | null>(null); // 답 아래 단추를 누른 답 — 두 번 보내지 않게
+  useEffect(() => { if (!s.busy) setAsked(null); }, [s.busy]); // 답 없이 끝났으면 다시 누를 수 있다
 
   const toEnd = useCallback((box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
@@ -188,6 +193,13 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
     if (at.closest(".undo")) { setUndoing(askUndo(room)); return; }
+    const say = asks[Number(at.closest<HTMLElement>("[data-say]")?.dataset.say)];
+    if (say) {
+      setAsked(at.closest<HTMLElement>("[data-ask]")!.dataset.ask!);
+      void onSay(say[1]).then((ok) => { if (!ok) setAsked(null); });
+      return;
+    }
+    if (at.closest(".answer-acts .made")) { onChanged(changed!.line); return; }
     const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
     if (run) { onRun(run); return; }
     const file = fileAt(at);
@@ -210,7 +222,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const msg = at.closest(".msg, .relay");
     if (!msg) return;
     const picked = getSelection();
-    const copy: MenuItems = [picked && !picked.isCollapsed && picked.containsNode(msg, true) && { name: "고른 글 복사", run: () => { document.execCommand("copy"); } }]; // Ctrl+C와 같게 — 수식 · 표도 그대로
+    const quote = pickedQuote(msg);
+    const copy: MenuItems = [
+      picked && !picked.isCollapsed && picked.containsNode(msg, true) && { name: "고른 글 복사", run: () => { document.execCommand("copy"); } }, // Ctrl+C와 같게 — 수식 · 표도 그대로
+      quote && { name: "고른 글 인용", run: () => onQuote(quote) },
+    ];
     const file = fileAt(at);
     if (file) { fileMenu(e, { ...file, view: mini ? undefined : () => onFile(file), before: copy }); return; }
     if (at.closest("a[href], img, canvas, svg")) return; // 링크 · 그림은 브라우저 메뉴 (새 탭 · 그림 저장)
@@ -244,7 +260,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <MovedContext value={onMoved}>
-          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy ? null : s.undoLine} /></RunContext>
+          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy ? null : s.undoLine} ask={canRun && !s.busy} asked={asked} made={s.busy || !changed || changed.line !== s.undoLine ? "" : madeText(changed)} /></RunContext>
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         </MovedContext>
         {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}
@@ -261,22 +277,56 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
 }
 
 /** 세션 기록 + 기록에 없는 말(그때 자리에). 글이 흐르는 동안에는 다시 그리지 않는다. */
-const History = memo(function History({ items, trailing, kept, room, people, undoLine }: { items: MessageJson[]; trailing: MessageJson[]; kept: Kept[]; room: string; people: People; undoLine: number | null }) {
+const History = memo(function History({ items, trailing, kept, room, people, undoLine, ask, asked, made }: { items: MessageJson[]; trailing: MessageJson[]; kept: Kept[]; room: string; people: People; undoLine: number | null; ask: boolean; asked: string | null; made: string }) {
   const left = [...kept];
   // 되돌리기 단추는 마지막 답에, 답이 없으면(중지 · 실패) 그 내 말에
   const undo = undoLine === null ? undefined : (items.findLast((m) => m.kind === "conductor" && !m.narration && (m.line ?? -1) > undoLine) ?? items.find((m) => m.line === undoLine))?.key;
+  const last = ask || made ? [...items, ...trailing].findLast((m) => m.kind === "user" || (m.kind === "conductor" && !m.narration)) : undefined;
+  const actsOf = (m: MessageJson) => (m !== last || m.kind !== "conductor" ? {} : { ask: ask ? (m.key === asked ? "sent" as const : "on" as const) : undefined, made });
   const rows: ReactNode[] = [];
   const put = (k: Kept) => rows.push(<Item key={k.item.key} i={k.item} room={room} people={people} />);
   for (const m of items) {
     while (left[0] && (m.line ?? -1) > left[0].after) put(left.shift()!);
-    rows.push(<Message key={m.key} m={m} room={room} undo={m.key === undo} />);
+    rows.push(<Message key={m.key} m={m} room={room} undo={m.key === undo} {...actsOf(m)} />);
   }
-  trailing.forEach((m) => rows.push(<Message key={m.key} m={m} room={room} />));
+  trailing.forEach((m) => rows.push(<Message key={m.key} m={m} room={room} {...actsOf(m)} />));
   left.forEach(put);
   return <div className="history">{rows}</div>;
 });
 
-/** 답장할 말. 이름은 프로필이 아니라 고정 — 인용은 지휘자에게 가는 글이다. */
+const madeText = (a: TurnChangesJson) => {
+  const files = a.files.length + a.hidden;
+  return [files > 0 && `바꾼 파일 ${files}개`, a.commands > 0 && `명령 ${a.commands}개`].filter(Boolean).join(" · ");
+};
+
+/** 이름은 프로필이 아니라 고정 — 인용은 지휘자에게 가는 글이다. 외부 · 서브에이전트의 답은 그 이름으로. */
+const saidBy = (msg: Element) => ({
+  who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : msg.matches(".conductor") ? "지휘자" : msg.querySelector(".who b")!.textContent,
+  when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
+});
+const cutTo = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)}…` : text);
+
+/** 이 말풍선에서 고른 글. 걸쳐 고른 이웃 말 · 이름 줄 · 단추는 빼고, 수식은 원래 글로. */
+function pickedQuote(msg: Element): Quote | null {
+  const body = msg.querySelector(".body"), picked = getSelection();
+  if (!body || !picked || picked.isCollapsed || !picked.containsNode(body, true)) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = picked;
+  const range = picked.getRangeAt(0).cloneRange(), whole = document.createRange();
+  whole.selectNodeContents(body);
+  if (range.compareBoundaryPoints(Range.START_TO_START, whole) < 0) range.setStart(whole.startContainer, whole.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, whole) > 0) range.setEnd(whole.endContainer, whole.endOffset);
+  const mathAt = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest(".math"); // 그려진 수식의 가운데는 원래 글의 어디인지 알 수 없다
+  const from = mathAt(range.startContainer), to = mathAt(range.endContainer);
+  if (from) range.setStartBefore(from);
+  if (to) range.setEndAfter(to);
+  picked.removeAllRanges();
+  picked.addRange(range);
+  const text = withSource(body, () => picked.toString().trim());
+  picked.setBaseAndExtent(anchorNode!, anchorOffset, focusNode!, focusOffset);
+  return text ? { ...saidBy(msg), text: cutTo(text, PickedChars) } : null;
+}
+
+/** 답장할 말. */
 function quoteOf(msg: Element): Quote | null {
   const body = msg.querySelector<HTMLElement>(".body");
   if (!body) return null;
@@ -284,8 +334,5 @@ function quoteOf(msg: Element): Quote | null {
   folded.forEach((d) => { d.open = true; });
   const text = withSource(body, () => body.innerText.trim());
   folded.forEach((d) => { d.open = false; });
-  return {
-    who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : "지휘자", when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
-    text: text.length > QuoteChars ? `${text.slice(0, QuoteChars)}…` : text,
-  };
+  return { ...saidBy(msg), text: cutTo(text, QuoteChars) };
 }

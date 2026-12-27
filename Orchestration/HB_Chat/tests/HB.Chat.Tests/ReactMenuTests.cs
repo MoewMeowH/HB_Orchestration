@@ -286,7 +286,7 @@ public sealed class ReactMenuTests(ChatApp app, ChatBrowser browser) : IClassFix
 
         // 고른 글 — 그 말풍선 위에서만 항목이 생기고, 누르면 고른 것이 그대로 복사된다
         await page.EvalAsync($"(() => {{ const t = document.querySelector('{answer}').firstChild; getSelection().setBaseAndExtent(t, 0, t, 4); }})()");
-        Assert.Equal("고른 글 복사|원문 복사|답장|-|되돌리기", await MenuAsync(page, answer));
+        Assert.Equal("고른 글 복사|고른 글 인용|원문 복사|답장|-|되돌리기", await MenuAsync(page, answer));
         await ShotAsync(page, "menu-picked");
         await PickAsync(page, "고른 글 복사");
         await page.WaitForAsync("copied.at(-1) === '고를 글'", "고른 글");

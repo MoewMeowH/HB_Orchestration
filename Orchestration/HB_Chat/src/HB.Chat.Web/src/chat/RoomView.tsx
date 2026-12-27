@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useReducer, useRef, useState, type Ref } from "react";
-import type { ChatJson, LiveEvent, RoomRow } from "../api-types";
+import type { AnswerChangesJson, TurnChangesJson, ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
 import type { Command } from "../rooms/Palette";
@@ -23,6 +23,8 @@ import { ChatStore } from "./store";
 import { Talk, useChat } from "./Talk";
 
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
+
+const noAnswers: TurnChangesJson[] = [];
 
 interface RoomProps {
   room: string; row: RoomRow | undefined; commands: Ref<() => Command[]>; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
@@ -99,6 +101,11 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
   const openFile = (at: FileAt) => { setFile(at); if (!mini) setDockOpen(true); };
   const [run, setRun] = useState<{ id: string } | null>(null); // 곁칸에서 나란히 볼 외부 실행
   const openRun = (id: string) => { setRun({ id }); setDockOpen(true); };
+  const touch = useMedia("(pointer: coarse)"); // 폰에는 이 자료를 주지 않는다
+  const changes = useRoomJson<AnswerChangesJson>(room, "AnswerChangesJson", !mini && !touch && chat?.codex === false, refresh);
+  const answers = changes.data?.answers ?? noAnswers;
+  const [answer, setAnswer] = useState<{ line: number } | null>(null); // 변경 탭에서 볼 답
+  const openAnswer = (line: number) => { setAnswer({ line }); setDockOpen(true); };
   const goTo = (to: Spot) => {
     if (narrow) setDockOpen(false); // 좁으면 곁칸이 대화를 덮는다
     setSpot({ from: reveal, to });
@@ -189,7 +196,7 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile} onRun={openRun}>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onSay={(text) => composer.current!.say(text)} onPick={onPick} onFile={openFile} onRun={openRun} changed={answers.at(-1)} onChanged={openAnswer}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
@@ -204,7 +211,7 @@ export function RoomView({ room, row, commands, missing, others, subs, reveal, o
       </main>
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && !mini && (
-        <Dock room={room} commands={dockCommands} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
+        <Dock room={room} commands={dockCommands} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} answers={answers} answer={answer} onAnswer={setAnswer} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
       )}
     </InsertContext>
   );

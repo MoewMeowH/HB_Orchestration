@@ -8,7 +8,7 @@ import { useAction } from "../shared/useAction";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
-import { boxOf, changeDraft, countUpload, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
+import { boxOf, changeDraft, countUpload, MaxQuotes, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
 import { displayText } from "./live";
 import { ModePick } from "./ModePick";
 import { MaxTableRows, tableText } from "./pasteTable";
@@ -17,6 +17,8 @@ export interface ComposerHandle {
   quote: (q: Quote) => void;
   /** 글을 입력칸 끝에 넣는다 (보내지 않는다). */
   insert: (text: string) => void;
+  /** 쓰던 것은 두고 이 말만 바로 보낸다. 보냈으면 true. */
+  say: (text: string) => Promise<boolean>;
   focus: () => void;
   upload: (files: File[]) => void;
 }
@@ -75,8 +77,21 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   };
 
   useImperativeHandle(ref, () => ({
-    quote: (q) => { change(() => ({ quote: q })); box.current?.focus(); },
+    quote: (q) => {
+      const { quotes } = boxOf(room).draft;
+      const again = quotes.some((o) => o.who === q.who && o.when === q.when && o.text === q.text);
+      const full = !again && quotes.length >= MaxQuotes;
+      setError(full ? `인용은 한 말에 ${MaxQuotes}개까지예요.` : null);
+      if (!again && !full) change((d) => ({ quotes: [...d.quotes, q] }));
+      box.current?.focus();
+    },
     insert: (text) => { change((d) => ({ text: [d.text.trimEnd(), text].filter(Boolean).join("\n\n") })); focusEnd(); },
+    say: async (text) => {
+      setError(null);
+      try { await postInOrder(room, "Send", { text }); } catch (e) { setError(errorText(e)); return false; }
+      onSent();
+      return true;
+    },
     focus: () => focusEnd(),
     upload: (files) => void upload(files),
   }));
@@ -87,7 +102,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     if (!text && d.attached.length === 0) { box.current?.focus(); return; }
     if (left > 0) { setError("첨부를 올리는 중이에요. 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
     setError(null);
-    const bare = !d.quote && d.attached.length === 0;
+    const bare = d.quotes.length === 0 && d.attached.length === 0;
     const bang = bare && !d.request ? /^!\s*(\S[\s\S]*)$/.exec(text)?.[1] : undefined;
     if (bang && /[\r\n]/.test(bang)) { setError("'!' 명령은 한 줄만 돼요."); return; }
     // 앱이 처리하는 기본 명령 — CLI는 새 세션으로 넘어가거나 이 세션에서만 바꾼다
@@ -95,7 +110,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     if (slash && !bare) { setError(`/${slash[1]}에는 인용 · 첨부를 붙일 수 없어요. 빼고 다시 보내세요.`); return; }
 
     // 응답을 기다리는 사이 이어 쓴 글이 앞 글에 붙거나 같은 말이 두 번 가지 않게 먼저 비우고, 실패하면 되돌린다
-    change(() => ({ text: "", quote: null, attached: [], request: null }));
+    change(() => ({ text: "", quotes: [], attached: [], request: null }));
     try {
       if (bang) await postInOrder(room, "Shell", { command: bang.trim() });
       else if (slash && /^(clear|reset|new)$/.test(slash[1]!)) {
@@ -107,7 +122,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         onSettings();
         return;
       } else {
-        const said = d.quote ? `${quoteBlock(d.quote)}\n\n${d.text}` : d.text;
+        const said = [...d.quotes.map(quoteBlock), d.text].join("\n\n");
         const files = d.attached.map((a) => `[첨부] ${a.path}`).join("\n");
         const full = files ? (said.trim() ? `${said.trimEnd()}\n\n${files}` : files) : said;
         rememberSent(room, full, d);
@@ -117,7 +132,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
       onSent();
     } catch (e) {
       setError(errorText(e));
-      change((now) => ({ text: now.text || d.text, quote: now.quote ?? d.quote, attached: [...d.attached, ...now.attached], request: now.request ?? d.request }));
+      change((now) => ({ text: now.text || d.text, quotes: [...d.quotes, ...now.quotes], attached: [...d.attached, ...now.attached], request: now.request ?? d.request }));
     }
   };
 
@@ -150,7 +165,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
     void upload([...files]);
   };
   const stop = useAction(room);
-  const { quote, attached, request } = draft;
+  const { quotes, attached, request } = draft;
   return (
     <div className="composer">
       {!mini && peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
@@ -160,7 +175,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
       {list.view}
       <form className="island" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void send(false); }}>
         {!mini && <StepsTray steps={steps} />}
-        {quote && <Tag onRemove={() => change(() => ({ quote: null }))} label="인용 빼기">{quote.who}{quote.when && ` ${quote.when}`}: {quote.text.replace(/\s+/g, " ").slice(0, 120)}</Tag>}
+        {quotes.map((q, i) => <Tag key={i} onRemove={() => change((d) => ({ quotes: d.quotes.filter((o) => o !== q) }))} label="인용 빼기">{q.who}{q.when && ` ${q.when}`}: {q.text.replace(/\s+/g, " ").slice(0, 120)}</Tag>)}
         {request && <Tag onRemove={() => change(() => ({ request: null }))} label="외부 요청 빼기">외부 요청: {request.label} — 이 말과 함께 보내요</Tag>}
         {(attached.length > 0 || uploading > 0) && (
           <div className="attach-chips">

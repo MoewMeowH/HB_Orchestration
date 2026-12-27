@@ -144,16 +144,57 @@ public sealed class GitChanges
         var ignore = Path.Combine(root, IgnoreFile);
         if (entries.Any(e => e.Untracked) && File.Exists(ignore))
         {
-            var (lsExit, matched, _, _) = await RunAsync(root, ["ls-files", "--others", "--ignored", "--exclude-from=" + ignore, "-z"], ct);
-            if (lsExit == 0)
+            if (await IgnoredAsync(root, ignore, [], ct) is { } hide)
             {
-                var hide = matched.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
                 var shown = entries.Where(e => !e.Untracked || !hide.Contains(e.Path)).ToList();
                 hidden = entries.Count - shown.Count;
                 entries = shown;
             }
         }
         return new(root, entries, null, headAt) { Hidden = hidden, FiltersOff = filters.Off };
+    }
+
+    /// <summary>무시 파일에 맞는 미추적 파일들 (루트 기준 '/' 경로). paths가 있으면 그 가운데서만. git이 답하지 않으면 null.</summary>
+    private async Task<IReadOnlySet<string>?> IgnoredAsync(string root, string ignore, IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var (exit, matched, _, _) = await RunAsync(root, ["ls-files", "--others", "--ignored", "--exclude-from=" + ignore, "-z", "--", .. paths], ct);
+        return exit == 0 ? matched.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal) : null;
+    }
+
+    /// <summary>전체 경로들 가운데 <see cref="IgnoreFile"/>로 숨긴 것. 저장소가 아니거나 무시 파일이 없으면 없다.</summary>
+    public async Task<IReadOnlySet<string>> HiddenAsync(string folder, IReadOnlyList<string> files, CancellationToken ct = default)
+    {
+        var none = new HashSet<string>();
+        if (files.Count == 0 || await RootAsync(folder, ct) is not { } root || Path.Combine(root, IgnoreFile) is var ignore && !File.Exists(ignore)) return none;
+        var paths = files.Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).Where(p => !p.StartsWith("../", StringComparison.Ordinal) && !Path.IsPathRooted(p)).ToList();
+        if (paths.Count == 0) return none;
+        // 큰 저장소를 다 훑지 않게 그 파일만 묻는다 (명령줄에 다 들지 않을 만큼 많으면 전부). icase: 모델이 쓴 경로는 대소문자가 다를 수 있다
+        var ask = paths.Sum(p => p.Length + 20) < MaxAskChars ? paths.Select(p => ":(literal,icase)" + p).ToList() : [];
+        var hidden = (await IgnoredAsync(root, ignore, ask, ct) ?? none).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return files.Where(f => hidden.Contains(Path.GetRelativePath(root, f).Replace('\\', '/'))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private const int MaxAskChars = 20_000;
+
+    /// <summary>두 글의 차이 — 첫 @@부터 (다른 데가 없으면 빈 글). 저장소와 상관없이 임시 폴더에서 견준다. 실패하면 Text가 null이고 Note가 까닭.</summary>
+    public async Task<(string? Text, string? Note)> CompareAsync(string before, string after, CancellationToken ct = default)
+    {
+        var folder = Directory.CreateTempSubdirectory("hbchat-diff-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "a"), before, ct);
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "b"), after, ct);
+            var (exit, output, error, cut) = await RunAsync(folder.FullName,
+                ["-c", "core.autocrlf=false", "diff", "--no-index", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--", "a", "b"], ct, MaxDiffChars);
+            if (exit is not (0 or 1)) return (null, "git diff 실패: " + FirstLine(error)); // 1 = 다름
+            var start = output.IndexOf("\n@@ ", StringComparison.Ordinal);
+            return (start < 0 ? "" : output[(start + 1)..], cut ? "앞부분만 보여요 (차이가 커요)." : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "견주지 못했어요: " + ex.Message); }
+        finally
+        {
+            try { folder.Delete(recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>변경 탭에서 미추적 파일을 숨기는 앱 전용 무시 파일 (저장소 루트, gitignore 문법).</summary>

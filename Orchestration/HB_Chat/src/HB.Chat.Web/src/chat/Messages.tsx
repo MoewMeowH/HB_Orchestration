@@ -23,6 +23,14 @@ export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
 
 interface BubbleProps { cls: string; id?: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; undo?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
 
+/** 마지막 답 아래 단추: 이름 · 바로 보낼 말. */
+export const asks = [
+  ["더 쉽게", "방금 답을 더 쉽게 설명해 줘."],
+  ["더 짧게", "방금 답을 더 짧게 줄여 줘."],
+  ["그림으로", "방금 답을 그림(도표)으로 보여 줘."],
+] as const;
+export type Asks = "on" | "sent" | undefined;
+
 /** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). 줄이 없는 질문 답은 id(data-key)로 간다. */
 export function Bubble({ cls, id, who, name, note, at, line, reply, undo, raw, link, children }: BubbleProps) {
   return (
@@ -94,8 +102,8 @@ export function Files({ id, who, at, note, files }: { id: string; who: PersonJso
   );
 }
 
-/** 세션 기록의 한 줄. 누르기(답장 · 복사 · 되돌리기 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
-export const Message = memo(function Message({ m, room, undo }: { m: MessageJson; room: string; undo?: boolean }) {
+/** 세션 기록의 한 줄. 누르기(답장 · 복사 · 되돌리기 · 다시 부탁하기 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
+export const Message = memo(function Message({ m, room, undo, ask, made }: { m: MessageJson; room: string; undo?: boolean; ask?: Asks; made?: string }) {
   switch (m.kind) {
     case "tools": return <div className="tools"><Chips chips={m.chips ?? []} /></div>;
     case "stopped": return <div className="system" data-line={m.line}><span>중지된 턴</span>{m.at && <span className="when">{clock(m.at)}</span>}</div>;
@@ -152,6 +160,7 @@ export const Message = memo(function Message({ m, room, undo }: { m: MessageJson
         <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply undo={undo} raw={m.raw}>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
           {m.kind === "conductor" && !m.narration ? <ConductorBody html={m.html ?? ""} /> : <Html className="body" html={m.html ?? ""} />}
+          {(ask || made) && <div className="answer-acts" data-ask={m.key}>{made && <button type="button" className="made" title="이 답이 바꾼 것을 곁칸에서 보기">{made}</button>}{ask && asks.map(([name, text], i) => <button key={name} type="button" data-say={i} title={`바로 보내요: ${text}`} disabled={ask === "sent"}>{name}</button>)}</div>}
         </Bubble>
       );
     }
