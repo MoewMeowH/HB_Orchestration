@@ -49,15 +49,9 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
 
     public IActionResult OnGet(string id)
     {
-        var all = log.All;
-        var call = all.FirstOrDefault(c => c.Id == id);
-        if (call is null) return NotFound();
-
-        Call = call;
+        if (!LoadSummary(id)) return NotFound();
+        var call = Call;
         (PromptText, PromptMissing) = CallLog.FullPrompt(call, options.Value.ResolvedLogPath);
-        // 구조화 출력을 해석한 기록이면 지휘자가 받은 그린 텍스트를 보여 주고, 원문(JSON)은 따로 접어 둔다.
-        // 에이전트 응답을 그리므로 원시 HTML · 위험한 링크 · 외부 그림은 막는다 (SafeMarkdown).
-        ResponseHtml = SafeMarkdown.ToHtml(call.Structured is { Parsed: true } s ? FindingRenderer.Render(s) : call.Response ?? "");
         var projects = rider.All;
         Links = call.Files.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, projects: projects)).ToList();
         ContextLinks = call.Context.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, call.ContextRoots, projects)).ToList();
@@ -72,6 +66,25 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
                 Images.Add((i, path, detail, Attachments.ReadImage(target, mcp.Images.MaxBytes).Match));
             }
         }
+        OwnReviewHtml = SafeMarkdown.ToHtml(call.OwnReview ?? "");
+        if (call.Provenance is { } p) ProvenanceRows = ProvenanceView.Rows(p);
+        return Page();
+    }
+
+    /// <summary>목록 화면의 오른쪽 서랍에 넣을 요약 조각.</summary>
+    public IActionResult OnGetDrawer(string id) => LoadSummary(id) ? Partial("_CallDrawer", this) : NotFound();
+
+    /// <summary>서랍과 전체 화면이 함께 쓰는 것. 프롬프트 원문 · 이미지처럼 파일을 읽는 것은 전체 화면만 한다.</summary>
+    private bool LoadSummary(string id)
+    {
+        var all = log.All;
+        var call = all.FirstOrDefault(c => c.Id == id);
+        if (call is null) return false;
+
+        Call = call;
+        // 구조화 출력을 해석한 기록이면 지휘자가 받은 그린 텍스트를 보여 주고, 원문(JSON)은 따로 접어 둔다.
+        // 에이전트 응답을 그리므로 원시 HTML · 위험한 링크 · 외부 그림은 막는다 (SafeMarkdown).
+        ResponseHtml = SafeMarkdown.ToHtml(call.Structured is { Parsed: true } s ? FindingRenderer.Render(s) : call.Response ?? "");
         if (call.RunId is { } runId)
         {
             RunSteps = all.Where(c => c.RunId == runId).OrderBy(c => c.Step).ThenBy(c => c.Attempt ?? 1).ToList();
@@ -79,10 +92,7 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
             (Session, Room) = FindSessionAndRoom(runId, all);
             RunVerdicts = VerdictStats.ForRun(verdicts.Latest, RunSteps, runId);
         }
-
-        OwnReviewHtml = SafeMarkdown.ToHtml(call.OwnReview ?? "");
-        if (call.Provenance is { } p) ProvenanceRows = ProvenanceView.Rows(p);
-        return Page();
+        return true;
     }
 
     /// <summary>

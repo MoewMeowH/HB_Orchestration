@@ -1,0 +1,68 @@
+@model RoomContext
+@* 방 하나의 컨텍스트 구성 — 서랍과 전체 화면이 같이 쓴다. 항목 이름은 세션 기록에서 온 글이라 늘 글자로만 넣는다 *@
+@{
+    var room = Model.Room;
+    var biggest = Model.Usage?.Groups.SelectMany(g => g.Items).Where(i => i.Name != ContextLedger.Unexplained).MaxBy(i => i.Tokens);
+}
+<div class="ctx">
+    <div class="ctx-sum">
+        <p class="ctx-name"><strong>@RoomContextModel.TitleOf(room)</strong> <span class="muted">@FolderName.Of(room.Folder) · @RoomContextModel.Ago(room)</span></p>
+        @if (Model.Usage is not { } usage) { <div class="notice">@Model.Why</div> }
+        else
+        {
+            <p class="ctx-big"><b>@IndexModel.Short(usage.Total)</b> <span>/ @IndexModel.Short(Model.Limit) · @RoomContextModel.Percent(Model.Fill)</span>
+                @if (Model.IsHeavy) { <span class="badge warn">압축 권장</span> }</p>
+            <partial name="_ContextMeter" model="Model" />
+            <ul class="ctx-legend">
+                @foreach (var g in usage.Groups)
+                {
+                    var (name, css) = RoomContextModel.Look(g.Kind);
+                    <li><i class="@css" aria-hidden="true"></i>@name<b>@IndexModel.Short(g.Tokens)</b></li>
+                }
+                <li><i class="ctx-free" aria-hidden="true"></i>여유<b>@IndexModel.Short(Model.Free)</b></li>
+            </ul>
+            @if (!usage.Measured) { <div class="notice">방금 압축했어요. 다음 답부터 실제 크기로 보여요.</div> }
+            <h3>정리 팁</h3>
+            <ul class="ctx-tips">
+                @if (biggest is not null) { <li>가장 큰 항목은 <strong>@biggest.Name</strong>(약 @IndexModel.Short(biggest.Tokens))이에요.</li> }
+                @if (Model.CompactSaves >= RoomContext.SummaryTokens) { <li>지금 <code>/compact</code> 하면 약 @IndexModel.Short(Model.CompactSaves)를 비울 수 있어요.</li> }
+                @if (usage.UnusedServers.Count > 0)
+                {
+                    <li>압축 뒤로 안 쓴 MCP 서버: @string.Join(", ", usage.UnusedServers.Take(6))@(usage.UnusedServers.Count > 6 ? $" 밖 {usage.UnusedServers.Count - 6}개" : ""). 필요 없으면 꺼 두세요.</li>
+                }
+            </ul>
+        }
+        <p class="ctx-links">
+            @if (room.Link is { } link) { <a class="btn sm" href="@link" target="_blank" rel="noopener">방 열기</a> }
+            <a class="btn sm" href="/Room/@room.SessionId">세션 기록</a>
+        </p>
+        @if (Model.Usage is not null)
+        {
+            <p class="muted ctx-note">총량은 마지막 답의 실제 사용량, 항목별은 글자 수로 어림한 값이에요. 100%는 자동 압축되는 곳(약 @IndexModel.Short(Model.Limit))이에요.@(room.ContextWindow is { } max ? $" 모델 최대는 {IndexModel.Short(max)}예요." : "")</p>
+        }
+    </div>
+    @if (Model.Usage is { } detail)
+    {
+        <div class="ctx-groups">
+            <div class="ctx-groups-head"><h3>무엇이 채웠나</h3><button type="button" class="btn sm" data-fold-all=".ctx-group">모두 펼치기</button></div>
+            @foreach (var g in detail.Groups)
+            {
+                var (name, css) = RoomContextModel.Look(g.Kind);
+                var rest = g.Items.Skip(ContextLedger.ItemsShown).ToList();
+                <details class="ctx-group" data-key="ctx-@g.Kind">
+                    <summary><i class="@css" aria-hidden="true"></i><span>@name</span><small>@RoomContextModel.Percent((double)g.Tokens / Math.Max(1, detail.Total))</small><b>@IndexModel.Short(g.Tokens)</b></summary>
+                    <ul>
+                        @foreach (var i in g.Items.Take(ContextLedger.ItemsShown))
+                        {
+                            <li>
+                                <span class="n" title="@i.Name">@i.Name@if (i.Count > 1) { <small> ×@i.Count</small> }</span><b>@IndexModel.Short(i.Tokens)</b>
+                                <span class="bar" aria-hidden="true"><span class="@css" style="width:@((i.Tokens * 100.0 / Math.Max(1, g.Items[0].Tokens)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
+                            </li>
+                        }
+                        @if (rest.Count > 0) { <li class="muted"><span class="n">그 밖 @(rest.Count)개</span><b>@IndexModel.Short(rest.Sum(i => i.Tokens))</b></li> }
+                    </ul>
+                </details>
+            }
+        </div>
+    }
+</div>

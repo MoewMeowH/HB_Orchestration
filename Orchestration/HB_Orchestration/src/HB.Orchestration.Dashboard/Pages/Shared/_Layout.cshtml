@@ -1,20 +1,14 @@
+@inject NavInfo Nav
 @{
     // 지금 탭: 페이지 이름 → 탭 (상세 화면은 그 목록 탭에)
     var current = (ViewContext.RouteData.Values["page"] as string) switch
     {
-        "/Index" or "/Call" or "/Attachment" => "/Index",
+        "/Index" or "/RoomContext" or "/Call" or "/Attachment" => "/Index",
         "/Room" or "/RoomRun" or "/Subagents" => "/Sessions",
         var page => page,
     };
-}
-@functions {
-    private static readonly (string Href, string Label, string Tab)[] Tabs =
-    [
-        ("/", "실행 기록", "/Index"),
-        ("/Verdicts", "판정", "/Verdicts"),
-        ("/Sessions", "세션", "/Sessions"),
-        ("/Modes", "모드", "/Modes"),
-    ];
+    var counts = Nav.Current;
+    var live = ViewData["Live"] is true; // 10초 새로고침을 쓰는 화면
 }
 <!doctype html>
 <html lang="ko">
@@ -23,68 +17,48 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     @await RenderSectionAsync("Head", required: false)
     <title>@(ViewData["Title"] ?? "HB Orchestration")</title>
-    <style>
-        :root {
-            --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #e3e6ec;
-            --accent: #3b6ef5; --ok: #1f9d55; --err: #d64545; --warn: #b7791f; --code: #f1f3f6;
-            --mono: ui-monospace, "JetBrains Mono", Consolas, monospace;
-        }
-        @* 어두운 색은 디코 색 (HB_Chat 어두운 테마와 같은 값). HB_Chat 데스크톱 앱이 테마에 맞춰 WebView2 색 설정을 바꾸면 이 색이 된다 *@
-        @@media (prefers-color-scheme: dark) {
-            :root {
-                --bg: #313338; --panel: #2b2d31; --text: #dbdee1; --muted: #949ba4; --line: #3f4147;
-                --accent: #5865f2; --ok: #23a55a; --err: #f23f43; --warn: #f0b232; --code: #1e1f22;
-                color-scheme: dark;
-            }
-        }
-        * { box-sizing: border-box; }
-        body { margin: 0; background: var(--bg); color: var(--text);
-               font: 14px/1.55 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
-        header { border-bottom: 1px solid var(--line); background: var(--panel); }
-        header .wrap { display: flex; align-items: center; gap: 16px; height: 52px; }
-        header a.brand { font-weight: 650; color: var(--text); text-decoration: none; }
-        .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-        main.wrap { padding-top: 20px; padding-bottom: 40px; }
-        a { color: var(--accent); }
-        .muted { color: var(--muted); }
-        .mono { font-family: var(--mono); font-size: 12.5px; }
-        .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-        .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-        .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
-                 border: 1px solid var(--line); background: var(--code); }
-        .ok { color: var(--ok); } .err { color: var(--err); }
-        .badge.warn { color: var(--warn); border-color: var(--warn); }
-        pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto;
-              font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; margin: 0; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-        th { font-weight: 600; color: var(--muted); font-size: 12.5px; }
-        tr:last-child td { border-bottom: 0; }
-        tbody tr:hover { background: var(--code); }
-        .table-scroll { overflow-x: auto; }
-        .nav { display: flex; gap: 14px; align-self: stretch; }
-        @* 지금 탭: 글자 진하게 + 머리줄 아래 강조색 막대 (링크를 머리줄 높이로 늘려 막대가 머리줄 테두리에 붙게) *@
-        .nav a { color: var(--muted); text-decoration: none; display: flex; align-items: center;
-                 border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0 2px; }
-        .nav a:hover { color: var(--text); }
-        .nav a.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
-    </style>
+    <link rel="stylesheet" href="/lib/dashboard.css?v=@LibFiles.Version" />
 </head>
 <body>
-<header>
+<header class="top">
     <div class="wrap">
-        <a class="brand" href="/">HB Orchestration</a>
-        <nav class="nav">
-            @foreach (var (href, label, tab) in Tabs)
-            {
-                var on = tab == current;
-                <a href="@href" class="@(on ? "active" : null)" aria-current="@(on ? "page" : null)">@label</a>
-            }
+        <a class="brand" href="/" title="HB 오케스트레이션 대시보드"><i aria-hidden="true">HB</i><span>오케스트레이션 대시보드</span></a>
+        <nav class="nav" aria-label="화면">
+            <a href="/" class="@(current == "/Index" ? "active" : null)" aria-current="@(current == "/Index" ? "page" : null)">실행 기록
+                @if (counts.Runs is { } runs) { <span class="count" title="최근 7일 실행">@runs.ToString("N0")</span> }</a>
+            <a href="/Verdicts" class="@(current == "/Verdicts" ? "active" : null)" aria-current="@(current == "/Verdicts" ? "page" : null)">판정
+                @if (counts.Adoption is { } rate) { <span class="count" title="최근 30일 채택률">@Pages.VerdictsModel.Percent(rate)</span> }</a>
+            <a href="/Sessions" class="@(current == "/Sessions" ? "active" : null)" aria-current="@(current == "/Sessions" ? "page" : null)">세션
+                @if (counts.Unrecorded > 0) { <span class="count warn" title="최근 7일 기록 없는 서브에이전트 결과">@counts.Unrecorded 미기록</span> }</a>
+            <a href="/Modes" class="@(current == "/Modes" ? "active" : null)" aria-current="@(current == "/Modes" ? "page" : null)">모드
+                @if (counts.Modes is { } modeCount) { <span class="count" title="모드 수">@modeCount</span> }</a>
         </nav>
+        <div class="top-right">
+            @if (live) { <button type="button" class="btn sm live" id="live-chip" aria-pressed="false" title="10초마다 새로 읽기를 켜고 꺼요" hidden>실시간 꺼짐</button> }
+            <details class="paths">
+                <summary class="btn sm">경로 정보</summary>
+                <dl>
+                    @foreach (var (label, path) in Nav.Paths)
+                    {
+                        <dt>@label</dt>
+                        <dd>@path</dd>
+                    }
+                </dl>
+            </details>
+        </div>
     </div>
 </header>
-<main class="wrap">
+<main class="wrap" id="@(live ? "live" : null)">
     @RenderBody()
 </main>
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+        <h2 id="drawer-title" tabindex="-1">상세</h2>
+        <a class="btn sm" id="drawer-full" href="/">전체 화면</a>
+        <button type="button" class="btn sm" id="drawer-close" title="닫기 (Esc)">닫기</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+</aside>
+<script src="/lib/dashboard.js?v=@LibFiles.Version"></script>
 </body>
 </html>

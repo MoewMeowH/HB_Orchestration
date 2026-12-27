@@ -18,8 +18,12 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     [BindProperty(SupportsGet = true)] public string? Run { get; set; }
     /// <summary>검색어. Id·RunId는 앞부분 일치, 나머지(이유·역할·에이전트·모델·파일·응답·오류)는 부분 일치.</summary>
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
-    /// <summary>true면 10초마다 자동 새로고침.</summary>
-    [BindProperty(SupportsGet = true)] public bool Live { get; set; }
+    /// <summary>실패한 기록만.</summary>
+    [BindProperty(SupportsGet = true)] public bool Fail { get; set; }
+    /// <summary>table이면 모든 열이 있는 표, 비우면 두 줄 목록.</summary>
+    [BindProperty(SupportsGet = true)] public string? View { get; set; }
+
+    public bool IsTable => string.Equals(View, "table", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>표의 쪽 (1부터). 합계 · 일별 그래프는 걸러진 전체 기준이고 표만 나눈다.</summary>
     [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
@@ -36,20 +40,45 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     public int PageCount => Math.Max(1, (Calls.Count + PageSize - 1) / PageSize);
 
     /// <summary>필터를 유지한 채 쪽만 바꾼 주소.</summary>
-    public string PageUrl(int page)
+    public string PageUrl(int page) => Url(page: page);
+
+    /// <summary>필터를 유지한 채 준 것만 바꾼 주소 (쪽은 처음으로).</summary>
+    public string Url(int? days = null, int page = 1, bool? fail = null, bool? table = null, string? run = null)
     {
-        var query = new List<string> { $"Days={Days}", $"P={page}" };
+        var query = new List<string> { $"Days={days ?? Days}", $"P={page}" };
         void Add(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) query.Add($"{key}={Uri.EscapeDataString(value)}"); }
         Add(nameof(Tool), Tool);
         Add(nameof(Provider), Provider);
-        Add(nameof(Run), Run);
+        Add(nameof(Run), run ?? Run);
         Add(nameof(Q), Q);
-        if (Live) query.Add("Live=true");
+        if (fail ?? Fail) query.Add("Fail=true");
+        if (table ?? IsTable) query.Add("View=table");
         return "?" + string.Join('&', query);
     }
+
+    /// <summary>한 실행만 보는 주소 (다른 조건은 지우고 보기만 남긴다).</summary>
+    public string RunUrl(string run) => $"?Run={Uri.EscapeDataString(run)}&Days=0{(IsTable ? "&View=table" : "")}";
+
+    /// <summary>기간과 보기만 남긴 주소.</summary>
+    public string ClearUrl => $"?Days={Days}{(IsTable ? "&View=table" : "")}";
     public List<string> ToolNames { get; private set; } = [];
     public List<string> ProviderNames { get; private set; } = [];
     public List<(DateOnly Day, long Tokens, int Count)> Daily { get; private set; } = [];
+
+    /// <summary>캐시 값을 준 기록의 입력 중 캐시에서 읽은 비율. 값을 주지 않은 기록은 분모에서 뺀다. 센 기록이 없으면 null.</summary>
+    public double? CacheRate
+    {
+        get
+        {
+            var known = Calls.Where(c => c.InputTokens is not null && c.CachedInputTokens is not null && c.Estimate is null).ToList();
+            var input = known.Sum(c => c.InputTokens ?? 0);
+            return input > 0 ? (double)known.Sum(c => c.CachedInputTokens ?? 0) / input : null;
+        }
+    }
+
+    /// <summary>제공사별 호출 수 (많은 순).</summary>
+    public List<(string Provider, int Count)> ProviderShare =>
+        Calls.GroupBy(ProviderOf).Select(g => (g.Key, g.Count())).OrderByDescending(g => g.Item2).ToList();
 
     public long TotalIn => Calls.Sum(c => c.InputTokens ?? 0);
     public long TotalCached => Calls.Sum(c => c.CachedInputTokens ?? 0);
@@ -68,6 +97,15 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     /// 위 기간 필터의 "최근 24시간"은 지금부터 24시간 전까지라 이 값과 다르다.
     /// </summary>
     public long TodayCounted { get; private set; }
+
+    /// <summary>오늘 토큰의 입력 · 출력 (<see cref="TodayCounted"/>와 같은 기록).</summary>
+    public (long In, long Out) TodaySplit { get; private set; }
+
+    /// <summary>오늘 쓴 FreeProviders(구독 등) 토큰 — <see cref="TodayCounted"/>에 들어가지 않는다.</summary>
+    public long TodayFree { get; private set; }
+
+    /// <summary>어제까지 7일의 하루 평균 토큰 (오늘 · FreeProviders 제외).</summary>
+    public long WeekDailyAverage { get; private set; }
 
     /// <summary>오늘 토큰에 추정이 섞였으면 그 설명.</summary>
     public string? TodayEstimate { get; private set; }
@@ -104,11 +142,16 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
         var budget = modes.McpOptionsOrDefault().Budget;
         var todayCalls = all.Where(c => c.Timestamp >= today).ToList();
         TodayCounted = budget.CountedTokens(todayCalls);
-        TodayEstimate = EstimateLabel.OfSum(todayCalls.Where(c => !budget.IsFree(c.Provider)));
+        var todayPaid = todayCalls.Where(c => !budget.IsFree(c.Provider)).ToList();
+        TodayEstimate = EstimateLabel.OfSum(todayPaid);
+        TodaySplit = (todayPaid.Sum(c => c.InputTokens ?? 0), todayPaid.Sum(c => c.OutputTokens ?? 0));
+        TodayFree = todayCalls.Where(c => budget.IsFree(c.Provider)).Sum(c => (c.InputTokens ?? 0) + (c.OutputTokens ?? 0));
+        WeekDailyAverage = budget.CountedTokens(all.Where(c => c.Timestamp < today && c.Timestamp >= today.AddDays(-7))) / 7;
 
         var since = DateTimeOffset.Now.AddDays(-Days);
         Calls = all
             .Where(c => Days <= 0 || c.Timestamp >= since)
+            .Where(c => !Fail || !c.Success)
             .Where(c => string.IsNullOrEmpty(Tool) || c.Tool == Tool)
             .Where(c => string.IsNullOrEmpty(Provider) || ProviderOf(c) == Provider)
             .Where(c => string.IsNullOrWhiteSpace(Run) || (c.RunId?.StartsWith(Run.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
@@ -152,6 +195,21 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
 
     /// <summary>예전(GptAgents 시절) 기록은 Provider가 없으므로 openai로 본다.</summary>
     public static string ProviderOf(CallRecord c) => c.Provider ?? "openai";
+
+    /// <summary>글자 아바타: 이름 마지막 마디의 앞 두 글자 (codex_cli_sol → SO). 앞마디는 여러 에이전트가 같다.</summary>
+    public static string Initials(string name)
+    {
+        var last = name.Split('_', '-', ' ').LastOrDefault(p => p.Length > 0) ?? "?";
+        return last[..Math.Min(2, last.Length)].ToUpperInvariant();
+    }
+
+    /// <summary>짧은 토큰 수: 950 · 203K · 1.2M (채팅 앱과 같은 표기).</summary>
+    public static string Short(long tokens) => tokens switch
+    {
+        < 1000 => tokens.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        < 999_500 => $"{Math.Round(tokens / 1000.0, MidpointRounding.AwayFromZero):0}K",
+        _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{tokens / 1_000_000.0:0.0}M"),
+    };
 
     public static string Preview(string? text, int max = 90)
     {

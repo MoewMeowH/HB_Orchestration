@@ -1,167 +1,259 @@
 @page
 @model IndexModel
+@inject RoomContextService Contexts
 @{
     ViewData["Title"] = "HB Orchestration · 실행 기록";
+    ViewData["Live"] = true;
     var estimated = EstimateLabel.OfSum(Model.Calls);
     var maxDaily = Model.Daily.Count == 0 ? 1 : Math.Max(1, Model.Daily.Max(d => d.Tokens));
-}
-@section Head {
-    @if (Model.Live) { <meta http-equiv="refresh" content="10" /> }
+    var total = Model.Calls.Count;
+    var share = Model.ProviderShare;
+    string[] shareColors = ["f-accent", "f-sky", "f-ok", "f-warn"];
+    var filtered = !string.IsNullOrEmpty(Model.Tool) || !string.IsNullOrEmpty(Model.Provider) || !string.IsNullOrWhiteSpace(Model.Q)
+        || !string.IsNullOrWhiteSpace(Model.Run) || Model.Fail;
 }
 
 <style>
-    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
-    .toolbar select, .toolbar button, .toolbar input[type=search] { font: inherit; padding: 5px 10px; border-radius: 6px;
-        border: 1px solid var(--line); background: var(--panel); color: var(--text); }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .stat { padding: 14px 16px; }
-    .stat .label { color: var(--muted); font-size: 12.5px; }
-    .stat .value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
-    .daily { padding: 14px 16px; margin-bottom: 16px; }
-    .bars { display: flex; align-items: flex-end; gap: 6px; height: 80px; margin-top: 10px; }
-    .bar { flex: 1; min-width: 8px; background: var(--accent); opacity: .8; border-radius: 3px 3px 0 0; }
+    .bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; }
+    .bar { flex: 1; min-width: 4px; background: var(--accent); border-radius: 4px 4px 0 0; }
+    .bar:hover { background: var(--accent-hover); }
     .bar-labels { display: flex; gap: 6px; margin-top: 4px; }
-    .bar-labels span { flex: 1; min-width: 8px; text-align: center; font-size: 11px; color: var(--muted); overflow: hidden; }
-    td a.row-link { color: var(--text); text-decoration: none; }
-    a.badge.run { text-decoration: none; color: var(--muted); }
-    .toolbar input[type=search] { min-width: 220px; }
-    .empty { padding: 40px; text-align: center; }
+    .bar-labels span { flex: 1; min-width: 4px; text-align: center; font-size: 11px; color: var(--text-muted); overflow: hidden; }
+    td a.row-link { color: var(--text-primary); text-decoration: none; }
+    .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+    .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 4px; }
 </style>
 
-<form method="get" class="toolbar">
-    <select name="Days" onchange="this.form.submit()">
-        @foreach (var (v, label) in new[] { (1, "최근 24시간"), (7, "최근 7일"), (30, "최근 30일"), (0, "전체") })
+<form method="get" class="toolbar" role="search">
+    <input type="hidden" name="Days" value="@Model.Days" />
+    @if (Model.Fail) { <input type="hidden" name="Fail" value="true" /> }
+    @if (Model.IsTable) { <input type="hidden" name="View" value="table" /> }
+    <div class="seg" role="group" aria-label="기간">
+        @foreach (var (v, label) in new[] { (1, "24시간"), (7, "7일"), (30, "30일"), (0, "전체") })
         {
-            <option value="@v" selected="@(Model.Days == v)">@label</option>
+            <a href="@Model.Url(days: v)" class="@(Model.Days == v ? "on" : null)" aria-current="@(Model.Days == v ? "true" : null)">@label</a>
         }
-    </select>
-    <select name="Tool" onchange="this.form.submit()">
+    </div>
+    <input type="search" name="Q" value="@Model.Q" placeholder="이유 · 모델 · 파일 · 응답 찾기" aria-label="검색 (실행 번호 · 이유 · 모델 · 파일 · 응답)" />
+    <select name="Tool" aria-label="모드" onchange="this.form.submit()">
         <option value="">모든 모드</option>
         @foreach (var t in Model.ToolNames)
         {
             <option value="@t" selected="@(Model.Tool == t)">@t</option>
         }
     </select>
-    <select name="Provider" onchange="this.form.submit()">
+    <select name="Provider" aria-label="제공사" onchange="this.form.submit()">
         <option value="">모든 제공사</option>
         @foreach (var p in Model.ProviderNames)
         {
             <option value="@p" selected="@(Model.Provider == p)">@p</option>
         }
     </select>
-    <input type="search" name="Q" value="@Model.Q" placeholder="검색 (run id · 이유 · 모델 · 파일 · 응답…)" />
     @if (!string.IsNullOrWhiteSpace(Model.Run))
     {
         <input type="hidden" name="Run" value="@Model.Run" />
-        <span class="badge">실행 <span class="mono">@Model.Run</span> <a href="?Days=@Model.Days" title="실행 필터 해제">×</a></span>
+        <span class="badge accent">실행 <span class="mono">@Model.Run</span> <a href="@Model.Url(run: "")" title="실행 필터 해제" aria-label="실행 필터 해제">×</a></span>
     }
-    <label class="muted"><input type="checkbox" name="Live" value="true" checked="@Model.Live" onchange="this.form.submit()" /> 자동 새로고침</label>
-    <span class="muted mono" style="margin-left:auto">@Model.Opt.ResolvedLogPath</span>
+    <a class="btn @(Model.Fail ? "on" : null)" href="@Model.Url(fail: !Model.Fail)" aria-current="@(Model.Fail ? "true" : null)">실패만@(Model.Fail ? " ×" : "")</a>
+    <div class="seg push" role="group" aria-label="보기">
+        <a href="@Model.Url(table: false)" class="@(Model.IsTable ? null : "on")" aria-current="@(Model.IsTable ? null : "true")">요약</a>
+        <a href="@Model.Url(table: true)" class="@(Model.IsTable ? "on" : null)" aria-current="@(Model.IsTable ? "true" : null)">자세한 표</a>
+    </div>
 </form>
 
 @if (Model.UnrecordedSubagents > 0)
 {
-    <p style="margin:-6px 0 12px"><a class="badge warn" href="/Subagents?Days=7&Unrecorded=true" title="selfReview · ownReview 어디에도 들어가지 않은 검토형 서브에이전트 결과">기록 없는 서브에이전트 결과 @(Model.UnrecordedSubagents)건 (최근 7일)</a></p>
+    <p style="margin:-4px 0 14px"><a class="badge warn" href="/Subagents?Days=7&Unrecorded=true" title="selfReview · ownReview 어디에도 들어가지 않은 검토형 서브에이전트 결과">기록 없는 서브에이전트 결과 @(Model.UnrecordedSubagents)건 (최근 7일)</a></p>
 }
 
-<section class="stats">
-    <div class="panel stat" title="오늘 0시부터 · 입력+출력 · 무료 제공사 제외 (위 필터와 무관)@(Model.TodayEstimate is { } te ? $" · {te}" : "")">
+<section class="kpis" aria-label="요약">
+    <div class="panel kpi" title="오늘 0시부터 · 입력+출력 · 무료 제공사 제외 (위 필터와 무관)@(Model.TodayEstimate is { } te ? $" · {te}" : "")">
         <div class="label">오늘 토큰</div>
         <div class="value">@(Model.TodayEstimate is null ? "" : "≈")@Model.TodayCounted.ToString("N0")</div>
+        <div class="foot">입력 @Model.TodaySplit.In.ToString("N0") · 출력 @Model.TodaySplit.Out.ToString("N0")</div>
+        <div class="foot muted">지난 7일 하루 평균 @Model.WeekDailyAverage.ToString("N0")</div>
+        @if (Model.TodayFree > 0) { <div class="foot muted">구독 제공사 @IndexModel.Short(Model.TodayFree)은 빼고 셈</div> }
     </div>
-    <div class="panel stat"><div class="label">호출</div><div class="value">@Model.Calls.Count.ToString("N0")</div></div>
-    <div class="panel stat"><div class="label" title="캐시 정보 없음 = 제공사가 캐시 값을 주지 않은 기록 (미적중 0과 다름)">입력 토큰 (캐시 @Model.TotalCached.ToString("N0")@(Model.TotalCacheWrite > 0 ? $" · 쓰기 {Model.TotalCacheWrite:N0}" : "")@(Model.CacheUnknown > 0 ? $" · 정보 없음 {Model.CacheUnknown}건" : ""))</div><div class="value" title="@estimated">@(estimated is null ? "" : "≈")@Model.TotalIn.ToString("N0")</div></div>
-    <div class="panel stat"><div class="label">출력 토큰@(Model.TotalReasoning > 0 ? $" (추론 {Model.TotalReasoning:N0})" : "")</div><div class="value" title="@estimated">@(estimated is null ? "" : "≈")@Model.TotalOut.ToString("N0")</div></div>
-    <div class="panel stat"><div class="label">평균 응답</div><div class="value">@Model.AvgSeconds.ToString("0.0")s</div></div>
-    <div class="panel stat"><div class="label">실패</div><div class="value @(Model.Failures > 0 ? "err" : "")">@Model.Failures</div></div>
-</section>
-
-@if (Model.Daily.Count > 1)
-{
-    <section class="panel daily">
-        <div class="muted" style="font-size:12.5px">일별 토큰</div>
-        <div class="bars">
-            @foreach (var d in Model.Daily)
+    <div class="panel kpi">
+        <div class="label">성공률</div>
+        <div class="value">@(total == 0 ? "-" : ((total - Model.Failures) * 100.0 / total).ToString("0.0") + "%")</div>
+        <div class="meter" aria-hidden="true">
+            @if (total > 0)
             {
-                <div class="bar" style="height:@((int)(d.Tokens * 100 / maxDaily))%"
-                     title="@d.Day.ToString("MM-dd") · @d.Tokens.ToString("N0") 토큰 · @d.Count 회"></div>
+                <span class="f-ok" style="width:@(((total - Model.Failures) * 100.0 / total).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span>
+                <span class="f-err" style="flex:1"></span>
             }
         </div>
-        <div class="bar-labels">
-            @foreach (var d in Model.Daily) { <span>@d.Day.ToString("MM/dd")</span> }
+        <div class="foot">호출 @total.ToString("N0") · <span class="@(Model.Failures > 0 ? "err" : null)">실패 @Model.Failures.ToString("N0")</span></div>
+    </div>
+    <div class="panel kpi">
+        <div class="label" title="캐시 값을 준 기록만 셉니다">캐시 적중률</div>
+        <div class="value">@(Model.CacheRate is { } cr ? (cr * 100).ToString("0.0") + "%" : "-")</div>
+        <div class="meter" aria-hidden="true"><span class="f-accent" style="width:@(((Model.CacheRate ?? 0) * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span></div>
+        <div class="foot">캐시에서 읽음 @Model.TotalCached.ToString("N0")</div>
+    </div>
+    <div class="panel kpi">
+        <div class="label">평균 응답</div>
+        <div class="value">@(total == 0 ? "-" : Model.AvgSeconds.ToString("0.0") + "초")</div>
+        <div class="meter" aria-hidden="true">
+            @foreach (var (i, p) in share.Take(4).Index())
+            {
+                <span class="@shareColors[i]" style="width:@((p.Count * 100.0 / total).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span>
+            }
+            @if (share.Count > 4) { <span class="f-rest" style="flex:1"></span> }
         </div>
-    </section>
-}
+        <div class="foot legend">
+            @foreach (var (i, p) in share.Take(4).Index()) { <span><i class="@shareColors[i]"></i>@p.Provider @p.Count.ToString("N0")</span> }
+            @if (share.Count > 4) { <span title="@string.Join(" · ", share.Skip(4).Select(p => $"{p.Provider} {p.Count:N0}"))"><i class="f-rest"></i>그 밖 @share.Skip(4).Sum(p => p.Count).ToString("N0")</span> }
+        </div>
+    </div>
+</section>
+
+<partial name="_ContextCards" model="Contexts.Active()" />
+
+<details class="panel card-box fold" data-keep="index-more">
+    <summary class="card-head"><h2>숫자 더 보기</h2><span class="sub">고른 기간의 토큰 합계@(Model.Daily.Count > 1 ? "와 일별 토큰" : "")</span></summary>
+    <div class="card-body">
+        <dl class="kv" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))" title="@estimated">
+            <div><dt>입력</dt><dd>@(estimated is null ? "" : "≈")@Model.TotalIn.ToString("N0")</dd></div>
+            <div><dt>출력</dt><dd>@(estimated is null ? "" : "≈")@Model.TotalOut.ToString("N0")</dd></div>
+            <div><dt>출력 중 추론</dt><dd>@Model.TotalReasoning.ToString("N0")</dd></div>
+            <div><dt>캐시 쓰기</dt><dd>@Model.TotalCacheWrite.ToString("N0")</dd></div>
+            <div title="제공사가 캐시 값을 주지 않은 기록 (미적중 0과 다름)"><dt>캐시 정보 없음</dt><dd>@Model.CacheUnknown.ToString("N0")건</dd></div>
+        </dl>
+        @if (Model.Daily.Count > 1)
+        {
+            <h3 class="muted" style="font-size:12.5px;margin:16px 0 8px">일별 토큰</h3>
+            <div class="bars" role="img" aria-label="일별 토큰 막대그래프. 가장 많은 날 @maxDaily.ToString("N0") 토큰">
+                @foreach (var d in Model.Daily)
+                {
+                    <div class="bar" style="height:@((int)Math.Max(1, d.Tokens * 100 / maxDaily))%"
+                         title="@d.Day.ToString("MM-dd") · @d.Tokens.ToString("N0") 토큰 · @d.Count 회"></div>
+                }
+            </div>
+            <div class="bar-labels" aria-hidden="true">
+                @foreach (var d in Model.Daily) { <span>@d.Day.ToString("MM/dd")</span> }
+            </div>
+        }
+    </div>
+</details>
 
 <section class="panel">
-    @if (Model.Calls.Count == 0)
+    <div class="card-head">
+        <h2>실행</h2>
+        <span class="sub">@total.ToString("N0")건 · 줄을 누르면 오른쪽에 자세히 보여요</span>
+    </div>
+    @if (total == 0)
     {
-        <div class="empty muted">기록이 없습니다. Claude Code에서 에이전트 도구가 호출되면 여기에 쌓입니다.</div>
+        <div class="empty">
+            @if (filtered) { <text>조건에 맞는 기록이 없어요. <a href="@Model.ClearUrl">조건 지우기</a></text> }
+            else { <text>아직 기록이 없어요. Claude Code에서 에이전트 도구를 부르면 여기에 쌓여요.</text> }
+        </div>
     }
     else
     {
-        <div class="table-scroll">
-        <table>
-            <thead>
-            <tr>
-                <th>시간</th><th>모드</th><th>역할 · 에이전트</th><th>제공사 / 모델</th><th>프로젝트</th><th>이유</th>
-                <th class="num">입력</th><th class="num">출력</th><th class="num">시간</th>
-            </tr>
-            </thead>
-            <tbody>
-            @foreach (var c in Model.PageCalls)
-            {
-                var estimate = EstimateLabel.Of(c);
+        if (Model.IsTable)
+        {
+            <div class="table-scroll">
+            <table>
+                <thead>
                 <tr>
-                    <td class="num"><a class="row-link" href="/Call/@c.Id">@c.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss")</a></td>
-                    <td>
-                        <span class="badge">@c.Tool</span>
-                        @if (c.RunId is { } run)
-                        {
-                            <a class="badge run mono" href="?Run=@run&Days=0" title="실행 @run · 눌러서 이 실행만 보기">@run[..Math.Min(6, run.Length)]</a>
-                            @if (Model.IsRunHead(c) && Model.VerdictCount(run) is var vc and > 0)
-                            {
-                                <span class="badge" title="지휘자 판정 @(vc)건 (record_verdicts)">판정 @vc</span>
-                            }
-                        }
-                    </td>
-                    <td>
-                        @(c.Step is { } st ? $"{st}. " : "")@(c.Role ?? "-") · @(c.Agent ?? c.Tool)
-                        @if (Model.AttemptOf(c) is { } at)
-                        {
-                            <span class="badge warn" title="이 단계는 재시도가 있었습니다@(c.ErrorKind is { } k ? $" · 이 시도 {k}" : "")">시도 @at.Attempt/@at.Total</span>
-                        }
-                    </td>
-                    <td><span class="badge">@IndexModel.ProviderOf(c)</span> <span class="mono">@c.Model</span>@if (c.ReasoningEffort is { } effort) {<span class="muted" title="보낸 추론 강도"> · @effort</span>}</td>
-                    <td>@FolderName.Of(c.ProjectDir)</td>
-                    <td>
-                        @if (c.Warnings.Count > 0)
-                        {
-                            <span class="badge warn" title="@string.Join("\n", c.Warnings)">경고 @c.Warnings.Count</span>
-                        }
-                        <a class="row-link" href="/Call/@c.Id" title="@IndexModel.Preview(c.Success ? c.Response : c.Error, 300)">
-                            @if (!c.Success) { <span class="err">@IndexModel.Preview(c.Error)</span> }
-                            else if (string.IsNullOrWhiteSpace(c.Reason)) { @IndexModel.Preview(c.Response) }
-                            else if (Model.IsRunHead(c)) { @IndexModel.Preview(c.Reason) }
-                            else { <span class="muted">↳ 같은 실행</span> }
-                        </a>
-                        @if (c.Files.Count > 0) { <span class="muted"> · 파일 @c.Files.Count</span> }
-                        @if (c.Context.Count > 0) { <span class="muted"> · 첨부 @c.Context.Count</span> }
-                        @if (c.Images is { Count: > 0 } imgs) { <span class="muted"> · 이미지 @imgs.Count</span> }
-                        @if (c.WebSearch is { } search) { <span class="@(search.Unverified.Count > 0 ? "err" : "muted")"> · 검색 @search.Calls@(search.SearchActions is { } billed && billed != search.Calls ? $" (청구 추정 {billed})" : "")@(search.Unverified.Count > 0 ? $" (출처 의심 {search.Unverified.Count})" : "")</span> }
-                    </td>
-                    <td class="num" title="@estimate">@(estimate is null ? "" : "≈")@(c.InputTokens?.ToString("N0") ?? "-")</td>
-                    <td class="num" title="@estimate">@(estimate is null ? "" : "≈")@(c.Estimate is { OutputUnknown: true } ? "?" : c.OutputTokens?.ToString("N0") ?? "-")</td>
-                    <td class="num">@((c.ElapsedMs / 1000.0).ToString("0.0"))s</td>
+                    <th>시간</th><th>모드</th><th>역할 · 에이전트</th><th>제공사 / 모델</th><th>프로젝트</th><th>이유</th>
+                    <th class="num">입력</th><th class="num">출력</th><th class="num">시간</th>
                 </tr>
-            }
-            </tbody>
-        </table>
-        </div>
+                </thead>
+                <tbody>
+                @foreach (var c in Model.PageCalls)
+                {
+                    var estimate = EstimateLabel.Of(c);
+                    <tr data-row>
+                        <td class="num"><a class="row-link" href="/Call/@c.Id" data-drawer="/Call/@c.Id?handler=Drawer" data-drawer-title="실행 상세">@c.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss")</a></td>
+                        <td>
+                            <span class="badge">@c.Tool</span>
+                            @if (c.RunId is { } run)
+                            {
+                                <a class="badge run mono" href="@Model.RunUrl(run)" title="실행 @run · 눌러서 이 실행만 보기">@run[..Math.Min(6, run.Length)]</a>
+                                @if (Model.IsRunHead(c) && Model.VerdictCount(run) is var vc and > 0)
+                                {
+                                    <span class="badge" title="지휘자 판정 @(vc)건 (record_verdicts)">판정 @vc</span>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @(c.Step is { } st ? $"{st}. " : "")@(c.Role ?? "-") · @(c.Agent ?? c.Tool)
+                            @if (Model.AttemptOf(c) is { } at)
+                            {
+                                <span class="badge warn" title="이 단계는 재시도가 있었습니다@(c.ErrorKind is { } k ? $" · 이 시도 {k}" : "")">시도 @at.Attempt/@at.Total</span>
+                            }
+                        </td>
+                        <td><span class="badge">@IndexModel.ProviderOf(c)</span> <span class="mono">@c.Model</span>@if (c.ReasoningEffort is { } effort) {<span class="muted" title="보낸 추론 강도"> · @effort</span>}</td>
+                        <td>@FolderName.Of(c.ProjectDir)</td>
+                        <td>
+                            @if (c.Warnings.Count > 0)
+                            {
+                                <span class="badge warn" title="@string.Join("\n", c.Warnings)">경고 @c.Warnings.Count</span>
+                            }
+                            <a class="row-link" href="/Call/@c.Id" data-drawer="/Call/@c.Id?handler=Drawer" data-drawer-title="실행 상세" title="@IndexModel.Preview(c.Success ? c.Response : c.Error, 300)">
+                                @if (!c.Success) { <span class="err">@IndexModel.Preview(c.Error)</span> }
+                                else if (string.IsNullOrWhiteSpace(c.Reason)) { @IndexModel.Preview(c.Response) }
+                                else if (Model.IsRunHead(c)) { @IndexModel.Preview(c.Reason) }
+                                else { <span class="muted">↳ 같은 실행</span> }
+                            </a>
+                            @if (c.Files.Count > 0) { <span class="muted"> · 파일 @c.Files.Count</span> }
+                            @if (c.Context.Count > 0) { <span class="muted"> · 첨부 @c.Context.Count</span> }
+                            @if (c.Images is { Count: > 0 } imgs) { <span class="muted"> · 이미지 @imgs.Count</span> }
+                            @if (c.WebSearch is { } search) { <span class="@(search.Unverified.Count > 0 ? "err" : "muted")"> · 검색 @search.Calls@(search.SearchActions is { } billed && billed != search.Calls ? $" (청구 추정 {billed})" : "")@(search.Unverified.Count > 0 ? $" (출처 의심 {search.Unverified.Count})" : "")</span> }
+                        </td>
+                        <td class="num" title="@estimate">@(estimate is null ? "" : "≈")@(c.InputTokens?.ToString("N0") ?? "-")</td>
+                        <td class="num" title="@estimate">@(estimate is null ? "" : "≈")@(c.Estimate is { OutputUnknown: true } ? "?" : c.OutputTokens?.ToString("N0") ?? "-")</td>
+                        <td class="num">@((c.ElapsedMs / 1000.0).ToString("0.0"))s</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+        }
+        else
+        {
+            <ul class="feed">
+                @foreach (var c in Model.PageCalls)
+                {
+                    var estimate = EstimateLabel.Of(c);
+                    var who = c.Agent ?? c.Tool;
+                    <li data-row>
+                        <span class="ava" aria-hidden="true">@IndexModel.Initials(who)</span>
+                        <div style="min-width:0">
+                            <div class="line1">
+                                @if (!c.Success) { <span class="badge bad">실패@(c.ErrorKind is { } kind ? $" · {kind}" : "")</span> }
+                                @if (c.Warnings.Count > 0) { <span class="badge warn" title="@string.Join("\n", c.Warnings)">경고 @c.Warnings.Count</span> }
+                                @if (Model.AttemptOf(c) is { } at) { <span class="badge warn" title="이 단계는 재시도가 있었습니다">시도 @at.Attempt/@at.Total</span> }
+                                <a class="t" href="/Call/@c.Id" data-drawer="/Call/@c.Id?handler=Drawer" data-drawer-title="실행 상세">
+                                    @(!c.Success ? IndexModel.Preview(c.Error, 160)
+                                        : IndexModel.Preview(string.IsNullOrWhiteSpace(c.Reason) ? c.Response : c.Reason, 160) is { Length: > 0 } text ? text : c.Tool)
+                                </a>
+                                @if (c.RunId is { } run && Model.IsRunHead(c) && Model.VerdictCount(run) is var vc and > 0)
+                                {
+                                    <span class="badge good" title="지휘자 판정 @(vc)건 (record_verdicts)">판정 @vc</span>
+                                }
+                            </div>
+                            <div class="line2">
+                                @c.Tool · @(c.Step is { } st ? $"{st}. " : "")@(c.Role ?? "-") · @who · <span class="mono">@c.Model</span>@(FolderName.Of(c.ProjectDir) is { Length: > 0 } folder ? $" · {folder}" : "")
+                                @if (c.RunId is { } r) { <text> · </text><a class="mono" href="@Model.RunUrl(r)" title="이 실행만 보기">@r[..Math.Min(6, r.Length)]</a> }
+                                @if (c.WebSearch is { Unverified.Count: > 0 } search) { <span class="err"> · 출처 의심 @search.Unverified.Count</span> }
+                            </div>
+                        </div>
+                        <div class="stat" title="입력 @(c.InputTokens?.ToString("N0") ?? "-") · 출력 @(c.Estimate is { OutputUnknown: true } ? "?" : c.OutputTokens?.ToString("N0") ?? "-")@(estimate is null ? "" : $" · {estimate}")">
+                            @(estimate is null ? "" : "≈")@(c.InputTokens is null && c.OutputTokens is null ? "-" : IndexModel.Short((c.InputTokens ?? 0) + (c.OutputTokens ?? 0)))
+                            <small>@c.Timestamp.LocalDateTime.ToString("MM-dd HH:mm") · @((c.ElapsedMs / 1000.0).ToString("0.0"))초</small>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
         @if (Model.PageCount > 1)
         {
             var first = (Model.P - 1) * IndexModel.PageSize + 1;
-            <nav class="toolbar muted" style="justify-content:center">
+            <nav class="toolbar muted" style="justify-content:center;margin:14px 0">
                 @if (Model.P > 1) { <a href="@Model.PageUrl(Model.P - 1)">← 이전</a> }
                 @for (var p = 1; p <= Model.PageCount; p++)
                 {

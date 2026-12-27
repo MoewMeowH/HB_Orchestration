@@ -27,6 +27,8 @@ builder.Services.AddSingleton<SubagentResultsService>();
 builder.Services.AddSingleton(sp => new StickerCatalog(() => sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DashboardOptions>>().CurrentValue.Stickers));
 builder.Services.AddSingleton<ChatRoomService>();
 builder.Services.AddSingleton<ChatAppRooms>();
+builder.Services.AddSingleton<RoomContextService>();
+builder.Services.AddSingleton<NavInfo>();
 
 var app = builder.Build();
 app.MapRazorPages();

@@ -3,7 +3,7 @@ using System.Reflection;
 namespace HB.Orchestration.Dashboard;
 
 /// <summary>
-/// 화면이 쓰는 스크립트 파일 /lib/{name}. 대시보드에는 정적 파일 서빙이 없어, 어셈블리에 넣어 둔 파일을 이 경로 하나가 내보낸다
+/// 화면이 쓰는 스크립트 · 모양 파일 /lib/{name}. 대시보드에는 정적 파일 서빙이 없어, 어셈블리에 넣어 둔 파일을 이 경로 하나가 내보낸다
 /// (실행 폴더가 어디든 찾는다). 목록에 있는 이름만 내보낸다.
 /// </summary>
 public static class LibFiles
@@ -15,6 +15,8 @@ public static class LibFiles
     {
         ["x6.min.js"] = Script,      // AntV X6 (Lib/x6/README.md)
         ["mode-graph.js"] = Script,  // 모드 화면의 그래프 편집기
+        ["dashboard.js"] = Script,   // 실시간 새로고침 · 오른쪽 서랍 · 접은 상태
+        ["dashboard.css"] = "text/css; charset=utf-8",
     };
 
     /// <summary>주소에 붙이는 판 표시 — 빌드마다 달라져 브라우저가 옛 파일을 쓰지 않는다.</summary>

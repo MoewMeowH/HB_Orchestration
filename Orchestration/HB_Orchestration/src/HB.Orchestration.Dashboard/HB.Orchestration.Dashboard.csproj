@@ -17,6 +17,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Lib\x6\x6.min.js" LogicalName="lib/x6.min.js" />
     <EmbeddedResource Include="Lib\mode-graph.js" LogicalName="lib/mode-graph.js" />
+    <EmbeddedResource Include="Lib\dashboard.js" LogicalName="lib/dashboard.js" />
+    <EmbeddedResource Include="Lib\dashboard.css" LogicalName="lib/dashboard.css" />
   </ItemGroup>
 
   <ItemGroup>

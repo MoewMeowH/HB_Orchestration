@@ -7,18 +7,24 @@
 }
 
 <style>
-    .notice { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--panel); }
-    .notice.ok { border-color: var(--ok); }
-    .notice.err { border-color: var(--err); }
-    .notice.warn { border-color: #d9a400; }
-    .notice ul { margin: 4px 0 0; padding-left: 18px; }
     .filebar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }
     .filebar .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    .btn { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line);
-           background: var(--panel); color: var(--text); text-decoration: none; cursor: pointer; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     h2.section { font-size: 14px; color: var(--muted); font-weight: 600; margin: 24px 0 8px; }
-    .agents td { white-space: nowrap; }
+    .flows { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; padding: 14px 16px; border-top: 1px solid var(--border); }
+    .flow-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+                 background: var(--bg-canvas); min-width: 0; }
+    .flow-card.sel { border-color: var(--accent); }
+    .flow-card header { display: flex; align-items: center; gap: 8px; }
+    .flow-card h3 { margin: 0; font: 650 13.5px/1.4 var(--mono); overflow-wrap: anywhere; }
+    .flow-card p { margin: 0; color: var(--text-secondary); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+    .flow > .stage { display: flex; flex-direction: column; gap: 4px; }
+    .flow .node { padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-surface); font-size: 12px; line-height: 1.4; }
+    .flow .node small { display: block; color: var(--text-muted); font-size: 11px; }
+    .flow .node.optional { border-style: dashed; }
+    .flow .node.end { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    @@media (max-width: 420px) { .flows { grid-template-columns: minmax(0, 1fr); } }
+    .agents td, .agents th { white-space: nowrap; }
     .arrow { color: var(--muted); font-size: 18px; }
     .agents.edit input, .agents.edit select { font: inherit; font-size: 12.5px; padding: 3px 6px; border-radius: 5px;
         border: 1px solid var(--line); background: var(--panel); color: var(--text); width: 140px; }
@@ -53,7 +59,9 @@
 }
 @if (Model.Errors.Count > 0)
 {
-    <div class="notice err">저장하지 않았습니다.<ul>@foreach (var e in Model.Errors) { <li>@e</li> }</ul></div>
+    <div class="notice err">저장하지 않았습니다.<ul>@foreach (var e in Model.Errors) { <li>@e</li> }</ul>
+        @if (Model.Errors.Any(e => e.Contains("다시 불러오기"))) { <a class="btn sm" style="margin-top:8px" href="/Modes">다시 불러오기</a> }
+    </div>
 }
 @if (Model.Warnings.Count > 0)
 {
@@ -62,21 +70,9 @@
 
 @if (snap is not null)
 {
-    <div class="filebar">
-        <span class="grow muted">편집 중: <span class="mono" title="편집 중인 파일">@snap.ModesPath</span> (@snap.ModesPathSource)</span>
-        <span class="muted">수정 @snap.LastWriteLocal.ToString("MM-dd HH:mm:ss")</span>
-        <a class="btn" href="/Modes">다시 불러오기</a>
-    </div>
-    @* 모델별 덧붙임: 있을 때만 한 줄. 편집은 파일에서 직접. *@
     if (snap.AppendFolder.Error is { } appendError)
     {
         <div class="notice err">모델별 덧붙임 폴더 오류 — 고칠 때까지 서버가 모든 실행을 거절합니다. @appendError</div>
-    }
-    else if (HB.Orchestration.Agents.PromptAppendLoader.List(snap.AppendFolder.Root!) is { Count: > 0 } appends)
-    {
-        <div class="filebar">
-            <span class="grow muted">모델별 덧붙임 (<span class="mono">@snap.AppendFolder.Root</span>): <span class="mono">@string.Join(", ", appends)</span></span>
-        </div>
     }
 
     if (Model.OtherModes.Count > 0)
@@ -91,40 +87,86 @@
             </ul>
         </div>
     }
-    var (currentUses, earlierUses) = ModesUsage.SameFile(Model.RecentModes, snap.ModesPath, snap.ModesSha256);
-    if (currentUses.Count > 0 || earlierUses.Count > 0)
-    {
-        <div class="notice muted">
-            최근 7일 이 파일을 쓴 실행 —
-            지금 내용: @(currentUses.Count == 0 ? "없음" : $"실행 {currentUses.Sum(u => u.Runs)}개 · 마지막 {currentUses.Max(u => u.LastUsed).ToLocalTime():MM-dd HH:mm}")
-            @if (earlierUses.Count > 0)
-            {
-                <details style="margin-top:4px">
-                    <summary>이전 내용 @(earlierUses.Count)개 (그 뒤 수정됨) · 실행 @earlierUses.Sum(u => u.Runs)개</summary>
-                    <ul>
-                        @foreach (var u in earlierUses)
-                        {
-                            <li><span class="mono">@(u.Sha256 is { Length: >= 12 } sha ? sha[..12] + "…" : "해시 없음")</span> — 실행 @u.Runs · 호출 @u.Calls · 마지막 @u.LastUsed.ToLocalTime().ToString("MM-dd HH:mm")</li>
-                        }
-                    </ul>
-                </details>
-            }
-        </div>
-    }
-
     <partial name="_GuidelinesUsage" model="Model" />
 
     if (snap.HasComments || snap.SettingsHasComments)
     {
         <div class="notice warn">설정 파일에 주석(<span class="mono">//</span>)이 있습니다. 여기서 저장하면 그 파일의 주석은 사라집니다. 설명은 설명서(manual/agents.md · manual/modes.md)에 정리돼 있습니다.</div>
     }
-    <div class="notice muted">
-        저장하면 MCP 서버가 다음 호출 때 스스로 다시 읽습니다 — 재시작 불필요.
-        서버는 설정 <span class="mono">Orchestration:ModesPath</span> → <span class="mono">HB_MODES_PATH</span> → 세션(Unity 프로젝트) 폴더의 <span class="mono">hb-modes.json</span> → 서버 폴더 <span class="mono">modes.json</span> 순으로 찾습니다. 이 화면은 위 경로의 파일만 고칩니다.
-    </div>
+    @* 모드를 고르거나 저장하고 돌아오면 흐름 카드를 접어 편집기가 바로 보이게 한다 — 저장하면 화면이 위로 돌아온다 *@
+    <details class="panel card-box fold" open="@(!Model.EditorFirst)">
+        <summary class="card-head"><h2>모드 @snap.Typed.Modes.Count</h2><span class="sub">무엇을 어느 순서로 부르는지</span></summary>
+        <div class="flows">
+            @foreach (var card in Model.FlowCards)
+            {
+                <article class="flow-card @(string.Equals(card.Name, Model.Mode, StringComparison.OrdinalIgnoreCase) ? "sel" : null)">
+                    <header>
+                        <h3>@card.Name</h3>
+                        @if (card.Error is { } flowError) { <span class="badge bad" title="@flowError">연결 오류</span> }
+                        <span class="badge push" title="최근 7일 실행 수">7일 @card.Runs</span>
+                    </header>
+                    <p title="@card.Description">@card.Description</p>
+                    <div class="flow">
+                        @foreach (var (i, stage) in card.Stages.Index())
+                        {
+                            if (i > 0) { <span class="muted" aria-label="다음">→</span> }
+                            <div class="stage">
+                                @foreach (var step in stage)
+                                {
+                                    <span class="node @(step.Second ? "optional" : null)" title="@(step.Second ? "second=true일 때만 도는 둘째 검토자" : null)">@step.Agent<small>@step.Role@(step.Second ? " · 선택" : "")</small></span>
+                                }
+                            </div>
+                        }
+                        <span class="muted" aria-label="다음">→</span><span class="node end">Claude 종합</span>
+                    </div>
+                    <div><a class="btn sm" href="/Modes?Mode=@Uri.EscapeDataString(card.Name)" aria-label="@card.Name 흐름 편집">흐름 편집</a>@if (card.IsDebate) { <span class="muted" style="font-size:12px"> 앞의 둘이 번갈아 토론해요</span> }</div>
+                </article>
+            }
+        </div>
+    </details>
 
-    @* 모드 편집기를 맨 위에 둔다 — 저장하면 화면이 위로 돌아오므로 아래에 두면 매번 내려가야 한다 *@
     <partial name="_ModeEditor" model="Model" />
+
+    <details class="panel card-box fold" data-keep="modes-file" style="margin-top:16px">
+        <summary class="card-head"><h2>편집 중인 파일</h2><span class="sub mono">@System.IO.Path.GetFileName(snap.ModesPath) · 수정 @snap.LastWriteLocal.ToString("MM-dd HH:mm")</span></summary>
+        <div class="card-body">
+            <div class="filebar">
+                <span class="grow muted">편집 중: <span class="mono" title="편집 중인 파일">@snap.ModesPath</span> (@snap.ModesPathSource)</span>
+                <span class="muted">수정 @snap.LastWriteLocal.ToString("MM-dd HH:mm:ss")</span>
+                <a class="btn" href="/Modes">다시 불러오기</a>
+            </div>
+            @if (snap.AppendFolder.Error is null && HB.Orchestration.Agents.PromptAppendLoader.List(snap.AppendFolder.Root!) is { Count: > 0 } appends)
+            {
+                <div class="filebar">
+                    <span class="grow muted">모델별 덧붙임 (<span class="mono">@snap.AppendFolder.Root</span>): <span class="mono">@string.Join(", ", appends)</span></span>
+                </div>
+            }
+            @{ var (currentUses, earlierUses) = ModesUsage.SameFile(Model.RecentModes, snap.ModesPath, snap.ModesSha256); }
+            @if (currentUses.Count > 0 || earlierUses.Count > 0)
+            {
+                <div class="notice muted">
+                    최근 7일 이 파일을 쓴 실행 —
+                    지금 내용: @(currentUses.Count == 0 ? "없음" : $"실행 {currentUses.Sum(u => u.Runs)}개 · 마지막 {currentUses.Max(u => u.LastUsed).ToLocalTime():MM-dd HH:mm}")
+                    @if (earlierUses.Count > 0)
+                    {
+                        <details style="margin-top:4px">
+                            <summary>이전 내용 @(earlierUses.Count)개 (그 뒤 수정됨) · 실행 @earlierUses.Sum(u => u.Runs)개</summary>
+                            <ul>
+                                @foreach (var u in earlierUses)
+                                {
+                                    <li><span class="mono">@(u.Sha256 is { Length: >= 12 } sha ? sha[..12] + "…" : "해시 없음")</span> — 실행 @u.Runs · 호출 @u.Calls · 마지막 @u.LastUsed.ToLocalTime().ToString("MM-dd HH:mm")</li>
+                                }
+                            </ul>
+                        </details>
+                    }
+                </div>
+            }
+            <div class="notice muted">
+                저장하면 MCP 서버가 다음 호출 때 스스로 다시 읽습니다 — 재시작 불필요.
+                서버는 설정 <span class="mono">Orchestration:ModesPath</span> → <span class="mono">HB_MODES_PATH</span> → 세션(Unity 프로젝트) 폴더의 <span class="mono">hb-modes.json</span> → 서버 폴더 <span class="mono">modes.json</span> 순으로 찾습니다. 이 화면은 위 경로의 파일만 고칩니다.
+            </div>
+        </div>
+    </details>
 
     var missing = snap.Agents.Count > 0 ? snap.MissingAgents.ToList() : new List<string>();
     if (missing.Count > 0)
@@ -151,18 +193,20 @@
         </div>
     }
 
-    <h2 class="section">에이전트 (appsettings.json)</h2>
     if (snap.McpSettingsPath is null)
     {
         <div class="notice err">MCP appsettings.json을 찾지 못했습니다. 대시보드의 Dashboard:McpConfigDir 또는 배치 설정의 PUBLISH_DIR를 확인하세요.</div>
     }
     else
     {
+        <details class="panel card-box fold" data-keep="@(Model.AgentsRejected ? null : "agents")" open="@(Model.AgentsRejected || Model.Saved == "agents")">
+        <summary class="card-head"><h2>에이전트 @snap.Agents.Count</h2><span class="sub">appsettings.json · 모델 · 시간 상한 · 추론 강도</span></summary>
+        <div class="card-body">
         <form method="post" asp-page-handler="Agents">
             <input type="hidden" name="stamp" value="@Model.AgentsStamp" />
             <input type="hidden" name="settingsStamp" value="@Model.AgentsSettingsStamp" />
             <input type="hidden" name="rowCount" value="@Model.AgentRows.Count" />
-            <section class="panel">
+            <section>
                 <div class="table-scroll">
                     <table class="agents edit">
                         <thead>
@@ -223,12 +267,13 @@
                 <span class="muted">마지막 빈 줄 = 새 에이전트 · 이름을 바꾸면 그 이름을 쓰는 모드도 같이 바뀝니다 · 백업: <span class="mono">settings-backup/</span></span>
             </div>
         </form>
-    }
+        </div>
+        </details>
 
-    <h2 class="section">이미지 첨부 (appsettings.json · 표시 전용)</h2>
-    if (snap.McpSettingsPath is not null)
-    {
-        <section class="panel">
+        <details class="panel card-box fold" data-keep="images">
+        <summary class="card-head"><h2>이미지 첨부 한도</h2><span class="sub">appsettings.json · 표시 전용</span></summary>
+        <div class="card-body">
+        <section>
             <div class="table-scroll">
                 <table class="agents">
                     <thead><tr><th>설정</th><th>값</th><th>설명</th></tr></thead>
@@ -241,5 +286,7 @@
             </div>
         </section>
         <div class="actions"><span class="muted">에이전트별 이미지 입력 여부는 위 에이전트 표의 "이미지" 열 · 바꾸려면 appsettings.json을 직접 고친다</span></div>
+        </div>
+        </details>
     }
 }
