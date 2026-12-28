@@ -29,6 +29,7 @@ export function Connect({ active }: TabProps) {
       <Mcp data={data} setData={setData} reload={reload} />
       <Remote active={active} data={phone.data} error={phone.error} reload={phone.reload} />
       <Codex data={data} setData={setData} reload={reload} />
+      <Outside data={data} setData={setData} reload={reload} />
       <Paths data={data} reload={reload} />
       <Agy agy={data.agy} reload={reload} />
     </>
@@ -109,6 +110,26 @@ function CliTest({ data: { cli }, reload }: { data: ConnectJson; reload: () => v
         </>
       )}
       <More>임시 폴더에서 haiku로 짧은 턴 하나를 돌려 앱이 카드에 자동으로 답해요 (토큰 조금).</More>
+    </Section>
+  );
+}
+
+function Outside({ data, setData, reload }: { data: ConnectJson; setData: SetData<ConnectJson>; reload: () => void }) {
+  const save = useSave(reload);
+  const on = data.outsideFolders.filter((f) => f.on).length;
+  const toggle = (name: string, on: boolean) => {
+    // 켜는 쪽만 확인 — 한 번 누르면 바로 저장된다
+    if (on && !confirm(`"${name}" 폴더의 방에서 밖에 물어볼 수 있게 할까요?\n물을 때마다 고른 말과 내 말, 이어 묻는 대화의 답이 OpenAI(Codex)와 Google(Gemini)로 나가요.`)) return;
+    const outsideFolders = data.outsideFolders.map((f) => (f.name === name ? { ...f, on } : f));
+    void saveShown(save, setData, { outsideFolders: data.outsideFolders }, { outsideFolders }, "OutsideWorkspaces", { names: outsideFolders.filter((f) => f.on).map((f) => f.name) });
+  };
+  return (
+    <Section title="밖에 물어보기" badge={<Badge>{on ? `켠 폴더 ${on}개` : "꺼짐"}</Badge>} desc="방에서 고른 말과 내 말을 Codex · Gemini에 바로 물을 작업 폴더를 골라요." warn={!!data.outsideError} save={save} also="OpenAI GPT Google Antigravity agy">
+      <p className="callout"><b>고른 말과 내 말, 이어 묻는 대화의 답이 OpenAI와 Google로 나가요.</b> 사내 자료를 다루는 폴더에서는 켜지 마세요.</p>
+      <More>켠 폴더의 방에서는 폰에서도 물을 수 있어요. 고르지 않은 대화는 보내지 않고, 답은 같이 보기로 보내기 전에는 지휘자가 읽지 않아요. 처음에는 고른 폴더가 없어요.</More>
+      {data.outsideError && <Warn>{data.outsideError}</Warn>}
+      {data.outsideGeminiOff && <p className="muted note wrap">Gemini에는 지금 물을 수 없어요: {data.outsideGeminiOff}</p>}
+      <ul className="set-rows">{data.outsideFolders.map((f) => <li key={f.name}><Toggle name="names" value={f.name} checked={f.on} onChange={(on) => toggle(f.name, on)}><b className="grow wrap">{f.name}</b></Toggle></li>)}</ul>
     </Section>
   );
 }

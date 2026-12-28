@@ -80,6 +80,46 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         page.AssertNoErrors();
     }
 
+    /// <summary>설정에서 켜면 그 폴더의 방에 묻는 길이 생기고 끄면 사라진다. 켤 때만 밖으로 나가는 것을 확인받는다.</summary>
+    [ReactFact]
+    public async Task Settings_TurnOnAndOff()
+    {
+        const string Row = "[...document.querySelectorAll('.set-rows input')].filter(e => e.closest('section, .card')?.textContent.includes('이어 묻는 대화의 답이 OpenAI와 Google로'))";
+        using var off = new ChatApp();
+        var room = off.Room("설정으로 켜는 방", ChatApp.User("안녕", 1), ChatApp.Conductor("반가워요", 2));
+        var allowed = () => new OutsideAskSettings(() => Path.Combine(off.Dir, "data")).Workspaces();
+        async Task<bool> WayAsync()
+        {
+            await using var chat = await browser.OpenAsync(off.NewUrl($"/Room/{room.Id}"), 1110, 800, ".hdr-title");
+            await chat.WaitForAsync($"document.querySelector('{Plus}') && document.querySelector('.answer-acts')", "대화");
+            return await chat.EvalAsync<bool>("!!document.querySelector('.ask-out')");
+        }
+        await using var page = await browser.OpenAsync(off.NewUrl("/Settings#tab-connect"), 1110, 900, ".hdr-title");
+        await page.WaitForAsync($"{Row}.length === 2", "작업 폴더 둘");
+        Assert.False(await page.EvalAsync<bool>($"{Row}.some(e => e.checked)"));
+        await page.EvalAsync("(() => { window.asked = []; window.yes = false; window.confirm = t => { asked.push(t); return yes; }; })()");
+        await page.EvalAsync($"{Row}.find(e => e.value === 'ws').click()"); // 확인에서 그만두면 켜지 않는다
+        Assert.Contains("OpenAI(Codex)와 Google(Gemini)로 나가요", await page.EvalAsync<string>("asked[0]"));
+        Assert.False(await page.EvalAsync<bool>($"{Row}.some(e => e.checked)"));
+        Assert.Empty(allowed());
+
+        await page.EvalAsync($"window.yes = true, {Row}.find(e => e.value === 'ws').click()");
+        await page.WaitForAsync($"{Row}.find(e => e.value === 'ws').checked", "켬");
+        for (var until = DateTime.UtcNow.AddSeconds(10); allowed().Count == 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        Assert.Equal(["ws"], allowed());
+        Assert.True(await WayAsync());
+        await page.EvalAsync($"{Row}[0].closest('section, .card').scrollIntoView()");
+        await ShotAsync(page, "outside-settings.png");
+
+        await page.WaitForAsync($"!{Row}.find(e => e.value === 'ws').disabled", "저장 끝");
+        await page.EvalAsync($"{Row}.find(e => e.value === 'ws').click()");
+        for (var until = DateTime.UtcNow.AddSeconds(10); allowed().Count > 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        Assert.Empty(allowed());
+        Assert.Equal(2, await page.EvalAsync<int>("asked.length")); // 끌 때는 묻지 않는다
+        Assert.False(await WayAsync());
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Bubble_SendsWholeSource()
     {

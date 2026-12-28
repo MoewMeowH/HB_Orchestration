@@ -127,6 +127,9 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
             await Click(phone, ".outside-card button", "이어 묻기");
             await phone.WaitForAsync($"document.querySelector('{Box}')", "이어 묻는 칸");
             phone.AssertNoErrors();
+            // 켜고 끄는 것은 PC에서만
+            Assert.Equal(403, await phone.EvalAsync<int>("fetch('/Settings?handler=OutsideWorkspaces', { method: 'POST', headers: { RequestVerificationToken: 'x' }, body: new FormData() }).then(r => r.status)"));
+            Assert.True(App.Services.GetRequiredService<RoomHub>().CanAskOutside(room));
         }
         finally { OutsideApp.Allow(App); }
     }

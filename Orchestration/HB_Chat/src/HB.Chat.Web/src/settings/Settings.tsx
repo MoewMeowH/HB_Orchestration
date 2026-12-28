@@ -18,7 +18,7 @@ const tabs = [
   { id: "general", name: "일반", icon: "sun", hint: "테마 · 알림 · 프로필", about: "화면 분위기, 알림, 말풍선 프로필, 자주 쓰는 지시를 정해요." },
   { id: "decor", name: "꾸미기", icon: "smile", hint: "스티커 팩 · 표정", about: "스티커 팩과 지휘자 표정을 정해요." },
   { id: "work", name: "작업", icon: "folder", hint: "폴더 · 쓰기 규칙 · Unity", about: "작업 폴더, 폴더 밖 쓰기, Chrome · Unity, 방 이름을 정해요." },
-  { id: "connect", name: "연결", icon: "link", hint: "CLI · MCP · 폰", about: "CLI 도구, 카드 자가 시험, MCP 서버, 폰, Codex, 경로, agy를 점검해요." },
+  { id: "connect", name: "연결", icon: "link", hint: "CLI · MCP · 폰", about: "CLI 도구, 카드 자가 시험, MCP 서버, 폰, Codex, 밖에 물어보기, 경로, agy를 점검해요." },
   { id: "keys", name: "단축키", icon: "keyboard", hint: "앱 · 전역 키", about: "이 앱에서 쓰는 키와, 다른 앱을 쓰는 중에도 듣는 키예요." },
   { id: "data", name: "데이터", icon: "database", hint: "zip으로 백업", about: "방 목록 · 대화 · 첨부 · 설정을 한 번에 백업해요." },
 ] as const satisfies { id: string; name: string; icon: IconName; hint: string; about: string }[];
