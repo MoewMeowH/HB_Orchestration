@@ -44,6 +44,15 @@ public sealed class QuickAskTests : IDisposable
         Assert.NotEqual(second.Id, (await NewAsync()).Id);
     }
 
+    [Fact]
+    public async Task Create_AfterAskingOutside_IsNew()
+    {
+        OutsideApp.Allow(app, "ws");
+        var room = await NewAsync();
+        Assert.Null(Hub.AskOutside(room.Id, "q", [], "", null, null, false));
+        Assert.NotEqual(room.Id, (await NewAsync()).Id);
+    }
+
     /// <summary>버린 캡처 · 바꾼 연결 · 곧 정리될 방이 새 빠른 질문에 섞이지 않는다.</summary>
     [Fact]
     public async Task Create_ReusesOnlyUntouched()
@@ -220,6 +229,34 @@ public sealed class QuickAskTests : IDisposable
         Assert.Equal([old.Id, unsent.Id], Remover.Purge(now));
         Assert.False(File.Exists(app.TranscriptPath(old.SessionId)));
         Assert.All([kept, normal], r => Assert.NotNull(app.Store.Get(r.Id)));
+    }
+
+    /// <summary>밖에만 물은 빠른 질문도 마지막으로 물은 때부터 30일. 밖의 답을 기다리거나 물은 것을 읽지 못하면 다음에.</summary>
+    [Fact]
+    public async Task Purge_CountsFromLastOutsideAsk()
+    {
+        var now = DateTimeOffset.Now;
+        Room Quick() => app.Store.Create("ws", PermissionLevel.Read, "opus", null, shape: r => r with { Quick = true, CreatedAt = now.AddDays(-80) });
+        OutsideApp.Allow(app, "ws");
+        var end = new TaskCompletionSource();
+        app.CodexTurn = async s => { await end.Task; await s.AgentMessageAsync("m1", "답"); await s.CompleteTurnAsync(); };
+        var (room, broken, blank) = (Quick(), Quick(), Quick());
+        Assert.Null(Hub.AskOutside(room.Id, "q", [], "", null, null, false));
+        var file = Path.Combine(Data, OutsideAsks.Folder, broken.Id + ".json");
+        using (File.Open(Touch(file), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal([blank.Id], Remover.Purge(now.AddDays(31))); // 하나는 답을 기다리고 하나는 읽지 못한다
+        File.Delete(file);
+        end.SetResult();
+        for (var until = DateTime.UtcNow.AddSeconds(30); Hub.OutsideAsks.Answering > 0; await Task.Delay(20)) Assert.True(DateTime.UtcNow < until, "답이 끝나지 않음");
+        Assert.Equal([broken.Id], Remover.Purge(now.AddDays(29)));
+        Assert.Equal([room.Id], Remover.Purge(DateTimeOffset.Now.AddDays(30)));
+
+        static string Touch(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{}");
+            return path;
+        }
     }
 
     /// <summary>되살린 목록에는 방금 말한 때 · 갈래가 빠져 있을 수 있다.</summary>

@@ -14,10 +14,11 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
 
     /// <summary>
     /// 고른 글만 나가게 — 사용자의 AGENTS.md를 읽지 않고, Codex가 스스로 붙이는 스킬 목록(경로가 든다)과 환경(작업 폴더 경로 · 셸 · 날짜 · 시간대)을 뺀다 (0.180.0).
+    /// 다른 AI를 띄우는 도구(spawn_agent)는 <see cref="Disable"/>의 multi_agent로는 빠지지 않아 agents.enabled로 끈다 (0.180.0).
     /// 같이 빠지는 날짜는 <see cref="OutsideAsks.Guide"/>가 알린다.
     /// </summary>
     private static readonly IReadOnlyList<string> Overrides =
-        [.. CodexPolicy.Overrides, "project_doc_max_bytes=0", "skills.include_instructions=false", "include_environment_context=false"];
+        [.. CodexPolicy.Overrides, "project_doc_max_bytes=0", "skills.include_instructions=false", "include_environment_context=false", "agents.enabled=false"];
 
     /// <summary>글을 주고받는 항목. 그 밖의 것은 도구다 (0.180.0의 ThreadItem).</summary>
     private static readonly HashSet<string> Allowed = ["agentMessage", "reasoning", "userMessage", "webSearch", "contextCompaction", "plan"];
@@ -39,8 +40,8 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
         var spec = new CodexTurnSpec(folder, call.Model, call.Effort, "never", "read-only", call.Thread, OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now)), call.Text, Overrides, NoServers.Env) { Disable = Disable };
         var outcome = await CodexConductor.RunAsync(spec, host, start, halt.Token);
         ct.ThrowIfCancellationRequested();
-        if (host._blocked is { } tool) return new($"Codex가 막아 둔 도구({tool})를 쓰려고 해 멈췄어요.");
-        if (outcome.Result.Ok) return new(null, string.Join("\n\n", host._said));
+        if (host._blocked is { } tool) return new($"Codex가 막아 둔 도구({tool})를 쓰려고 해 멈췄어요. 다시 물으면 새 대화로 시작해요.", Lost: true);
+        if (outcome.Result.Ok) return new(null, host._said.Count > 0 ? string.Join("\n\n", host._said) : null); // 중간에 하는 말만 했으면 흘러온 그 글을 둔다
         // 인증 · 설정 오류로 못 연 것이면 대화는 그대로 두고, 세션 기록이 정말 없을 때만 잊는다
         return outcome.ResumeError is not null && CodexThreads.RolloutExists(codexHome, call.Thread!) == false
             ? new("이어 가던 Codex 대화를 찾지 못했어요. 다시 물으면 새 대화로 시작해요.", Lost: true)
@@ -69,13 +70,12 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
                 _item = id;
                 answer.Say(delta);
                 break;
-            case "item/started" when type is not null:
-                if (!Allowed.Contains(type))
-                {
-                    _blocked ??= type;
-                    halt.Cancel();
-                }
-                else if (type == "webSearch") answer.Doing(OutsideAsks.Searching);
+            case "item/started" or "item/completed" when type is not null && !Allowed.Contains(type):
+                _blocked ??= type;
+                halt.Cancel();
+                break;
+            case "item/started" when type == "webSearch":
+                answer.Doing(OutsideAsks.Searching);
                 break;
             // commentary는 일하는 중간에 하는 말이라 끝난 답에서 뺀다
             case "item/completed" when type == "agentMessage" && (string?)item!["phase"] != "commentary":

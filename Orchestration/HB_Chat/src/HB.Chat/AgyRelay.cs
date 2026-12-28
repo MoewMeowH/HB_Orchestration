@@ -348,12 +348,13 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     }
 
     /// <summary>agy를 띄울 수 없는 까닭 (켜기 · 폴더 · agy · 중계 설정 파일 — 카나리도 이 조건으로 돌므로 판 확인은 보지 않는다).</summary>
-    public string? WhyNotUsable()
+    /// <param name="create">false면 보기만 한다 — 중계 폴더를 만들거나 권한을 좁히지 않는다.</param>
+    public string? WhyNotUsable(bool create = true)
     {
         Read(out var error);
         if (error is not null) return error;
         if (!Enabled) return "agy가 꺼져 있어요 — 설정 → 연결 → agy에서 켜세요.";
-        if (WhyBadRelay() is { } why) return why;
+        if (WhyBadRelay(create) is { } why) return why;
         if (O.ResolveAgy() is null) return "agy를 찾지 못했어요 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
         return WriteRelaySettings().Error;
     }
@@ -721,7 +722,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public static Task<AgyProcessResult> RunProcessAsync(AgyCall call, TimeSpan timeout, CancellationToken ct) => RunProcessAsync(call, null, null, timeout, ct);
 
     /// <param name="input">stdin에 쓸 글. 쓴 뒤 닫는다.</param>
-    /// <param name="onLine">출력을 줄마다 오는 대로 받는다 — 주면 결과의 Stdout은 빈다.</param>
+    /// <param name="onLine">출력을 줄마다 오는 대로 받는다 — 주면 결과의 Stdout은 빈다. 예외를 던지면 프로세스를 끝내고 InvalidDataException으로 끝난다.</param>
     public static async Task<AgyProcessResult> RunProcessAsync(AgyCall call, string? input, Action<string>? onLine, TimeSpan timeout, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(call.Executable)
@@ -751,7 +752,13 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         }
         async Task<string> ReadLinesAsync(Action<string> take)
         {
-            while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line) take(line);
+            while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
+                try { take(line); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    KillAll(); // 더 읽지 않으니 스스로 끝나기를 기다리지 않는다
+                    throw new InvalidDataException(ex.Message, ex);
+                }
             return "";
         }
         using var timeoutCts = new CancellationTokenSource(timeout);
@@ -765,14 +772,15 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             await process.WaitForExitAsync(linked.Token);
             job?.Terminate(); // 남은 자손이 파이프를 닫게
             await stdin;
-            return new AgyProcessResult(process.ExitCode, await stdout, await stderr);
+            var errors = await stderr;
+            return new AgyProcessResult(process.ExitCode, await stdout, errors);
         }
         catch (OperationCanceledException)
         {
             KillAll();
             // 끝낸 프로세스의 파이프가 닫힐 때까지 읽기를 기다린다 — process를 Dispose한 뒤 읽기가 끝나며 관찰 안 된 예외가 남지 않게
             try { await Task.WhenAll(stdin, stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or TimeoutException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or TimeoutException or InvalidOperationException or InvalidDataException) { }
             if (ct.IsCancellationRequested) throw;
             throw new TimeoutException();
         }

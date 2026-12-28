@@ -57,12 +57,12 @@ public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, 
     /// <summary>잡혀 있는 세션 기록을 다시 지워 보는 시간.</summary>
     private static readonly TimeSpan SessionPatience = TimeSpan.FromSeconds(5);
 
-    /// <summary>휴지통에서 30일 지난 방과, 마지막 말에서 30일 지난 빠른 질문. 답하거나 백그라운드 작업이 도는 빠른 질문은 다음에.</summary>
+    /// <summary>휴지통에서 30일 지난 방과, 마지막 말이나 밖에 물은 것에서 30일 지난 빠른 질문. 답하거나 밖의 답을 기다리거나 백그라운드 작업이 도는 빠른 질문은 다음에.</summary>
     public IReadOnlyList<string> Purge(DateTimeOffset now)
     {
         var removed = Announce(Trash.Purge(store, options.Value.DataFolder, now, worktrees, room => Release(room)));
         if (store.Untrusted is not null) return removed;
-        bool Old(Room r) => now - (r.LastRunAt ?? r.CreatedAt) >= Trash.KeepFor;
+        bool Old(Room r) => now - (r.LastRunAt ?? r.CreatedAt) >= Trash.KeepFor && !hub.OutsideAsks.AskedSince(r.Id, now - Trash.KeepFor);
         var old = store.All().Where(r => r is { Quick: true, DeletedAt: null } && Old(r) && !hub.HasRestingTasks(r.Id));
         return [.. removed, .. old.Where(r => DeleteQuick(r.Id, out _, Old) is null).Select(r => r.Id)];
     }

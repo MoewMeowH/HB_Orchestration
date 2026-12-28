@@ -23,7 +23,8 @@ public sealed partial class AgyRelay
     public string AskSettingsPath => Path.Combine(O.DataFolder, "agy-ask-settings.json");
 
     /// <summary>지금 agy에 물을 수 없는 까닭. agy를 띄우지 않으므로 판은 마지막으로 읽은 것으로 본다 — 물을 때 <see cref="WhyNotReadyAsync"/>가 다시 본다.</summary>
-    public string? WhyNotAsk() => WhyNotUsable()
+    /// <param name="create">false면 보기만 한다 (<see cref="WhyNotUsable"/>).</param>
+    public string? WhyNotAsk(bool create = false) => WhyNotUsable(create)
         ?? (Read(out _).VerifiedVersion is { } verified ? WhyNotChecked(LastVersion ?? verified) : "agy가 아직 카나리를 통과하지 않았어요 — 설정 → 연결 → agy에서 카나리 실행.");
 
     /// <summary>고를 수 있는 Gemini 모델. 목록을 읽는 데 몇 초 걸려 같은 agy면 다시 읽지 않는다.</summary>
@@ -32,7 +33,7 @@ public sealed partial class AgyRelay
         if (StartAsk() is { } busy) return ([], busy);
         try
         {
-            if (WhyNotAsk() is { } why) return ([], why);
+            if (WhyNotAsk(create: true) is { } why) return ([], why);
             var exe = Exe!;
             var written = File.GetLastWriteTimeUtc(exe);
             if (_models is { } known && known.Exe == exe && known.Written == written) return (known.Models, null);
@@ -67,6 +68,7 @@ public sealed partial class AgyRelay
             return stream.Result ?? new($"agy가 답을 마치기 전에 끝났어요 (종료 코드 {result.ExitCode}): {RoomList.Cut(result.Stderr.Trim(), 300)}");
         }
         catch (TimeoutException) { return new("agy가 끝나지 않았어요."); }
+        catch (InvalidDataException ex) { return new($"agy의 답을 읽지 못했어요: {ex.Message}"); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return new($"agy를 띄우지 못했어요: {ex.Message}");
