@@ -4,12 +4,12 @@ namespace HB.Chat.Desktop;
 
 /// <summary>
 /// `/api/rooms`의 방 한 줄 (데스크톱이 쓰는 칸만). Preview는 늘 온다 (옛 서버는 설정을 켰을 때만) — 토스트 본문은 notifyBody로 가리고 펫 말풍선은 늘 보인다.
-/// FaceUrl은 그 방 스티커 팩의 지금 표정 그림 주소 (서버 기준 상대 경로 — 바탕화면 펫).
+/// StickerUrl은 그 방 스티커 팩의 지금 표정 스티커 주소 (서버 기준 상대 경로, 바탕이 투명하다 — 바탕화면 펫).
 /// Background는 답이 끝난 뒤에도 도는 백그라운드 작업 수 (칸이 없는 옛 서버는 0).
 /// Quick은 빠른 질문 — 알림만 하고 트레이 · 펫 · 미니 창의 방 고르기에는 넣지 않는다.
 /// </summary>
 public sealed record RoomState(string Id, string Title, string Activity, bool Failed, int Unread, string? Face = null, string? Preview = null,
-    string? FaceUrl = null, int Background = 0, bool Quick = false)
+    string? StickerUrl = null, int Background = 0, bool Quick = false)
 {
     public bool IsIdle => Activity.Equals("Idle", StringComparison.OrdinalIgnoreCase);
     /// <summary>승인 · 질문 카드가 답을 기다린다 (서버는 둘 다 Approval). 알림 · 트레이 우선순위는 같게 둔다.</summary>

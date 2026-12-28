@@ -10,7 +10,7 @@ public sealed record StickerPack(string Id, string Name, int Files);
 /// <summary>
 /// 스티커 팩 (4차 D2 — 노션 "이모티콘 사용 종류 변경": "이미지 경로 폴더 내 json 등이나 폴더 단위로 종류 나열 · 내부 이미지 이름형식은 동일").
 /// 스티커 폴더(대시보드 설정 Dashboard:Stickers:Dir) 바로 아래 폴더 하나가 팩 하나 — 안의 파일 이름은 기본(폴더 바로 아래 파일)과 같다.
-/// 팩에 빠진 그림은 기본 것으로 (FallbackDir). 링크(정션) 폴더 · 이름 모양이 아닌 폴더는 팩으로 보지 않는다.
+/// 팩에 빠진 그림은 기본 것으로 (FallbackDir). 팩 안의 faces 폴더는 작은 얼굴로 쓸 그림(상태 이름.png) — 없어도 된다. 링크(정션) 폴더 · 이름 모양이 아닌 폴더는 팩으로 보지 않는다.
 /// 고르는 범위: 전체(설정 화면, ProfileStore) + 방별(곁칸 방 정보, Room.StickerPack) — 결정 "전체 + 방별". HB_Chat만 (대시보드는 기본 그대로).
 /// </summary>
 public sealed partial class StickerPacks(StickerCatalog stickers, ProfileStore profiles)
@@ -54,6 +54,23 @@ public sealed partial class StickerPacks(StickerCatalog stickers, ProfileStore p
         pack is not null && PackDir(pack) is { } dir ? Catalog(pack, dir) : stickers;
 
     public StickerCatalog ForRoom(Room? room) => For(Effective(room));
+
+    /// <summary>팩의 얼굴 그림 (팩 폴더 faces/{상태 이름}.png — idle · thinking …). 모르는 상태거나 그림이 없으면 null.</summary>
+    public (string Path, string ContentType)? FaceFile(string? pack, string state)
+    {
+        if (!Enum.GetNames<Face>().Contains(state, StringComparer.OrdinalIgnoreCase) || PackDir(pack) is not { } dir) return null;
+        var faces = new DirectoryInfo(Path.Combine(dir, "faces"));
+        if (!faces.Exists || faces.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        return new StickerCatalog(() => new StickerOptions { Dir = faces.FullName, Files = { [state] = state + ".png" } }).FileFor(state);
+    }
+
+    /// <summary>팩(null이면 기본 팩)의 얼굴 그림 주소. 그림이 없으면 null.</summary>
+    public string? FaceUrl(string? pack, Face face)
+    {
+        var id = pack ?? stickers.Options.DefaultPack?.Trim();
+        var state = face.ToString().ToLowerInvariant();
+        return FaceFile(id, state) is null ? null : $"/sticker-pack/{Uri.EscapeDataString(id!)}/faces/{state}";
+    }
 
     /// <summary>
     /// 기본 그림 수 (설정 목록 중 기본 폴더에서 찾히는 태그 — 팩 줄의 "그림 n/전체"의 전체, ef2c83416c C7).

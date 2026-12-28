@@ -261,14 +261,14 @@ public sealed class PetController : IDisposable
         _form.SetPetSize(_settings.WindowSize(_sprite is not null));
     }
 
-    /// <summary>표정 그림 모드: 따라가는 방 줄의 faceUrl을 받아 그린다 (주소마다 한 번 받아 둔다). 없으면 표정 이름 판.</summary>
+    /// <summary>표정 그림 모드: 따라가는 방 줄의 stickerUrl을 받아 그린다 (주소마다 한 번 받아 둔다). 없으면 표정 이름 판.</summary>
     /// <remarks>
     /// 같은 주소는 한 번만 받고(받는 중이면 기다리지 않고 판 글자), 실패한 주소는 1분 뒤에 다시 받는다. 캐시가 차면 지금 그림만 남기고 Dispose한다.
     /// 컨트롤러가 정리된 뒤 끝난 받기는 버린다.
     /// </remarks>
     private async void ShowFace(RoomState? room)
     {
-        var url = room?.FaceUrl;
+        var url = room?.StickerUrl;
         var label = room is null ? "HB" : room.IsApproval ? "승인?" : room.IsBusy ? "생각 중" : "쉼";
         var same = url == _faceUrl;
         _faceUrl = url;

@@ -386,14 +386,17 @@ app.MapPost("/api/hotkeys", IResult (HotkeyState[] states, HotkeyStatus hotkeys,
     return Results.NoContent();
 });
 // 스티커 팩 그림 (4차 D2): 있는 팩 · 목록에 있는 태그만, 팩 폴더 → 없으면 기본 폴더 (StickerCatalog.FileFor가 폴더 밖을 막는다)
-app.MapGet("/sticker-pack/{pack}/{tag}", IResult (string pack, string tag, StickerPacks packs, HttpResponse response) =>
+app.MapGet("/sticker-pack/{pack}/{tag}", (string pack, string tag, StickerPacks packs, HttpResponse response) =>
+    PackPicture(packs.Exists(pack) ? packs.For(pack).FileFor(tag) : null, response));
+app.MapGet("/sticker-pack/{pack}/faces/{state}", (string pack, string state, StickerPacks packs, HttpResponse response) => PackPicture(packs.FaceFile(pack, state), response));
+static IResult PackPicture((string Path, string ContentType)? found, HttpResponse response)
 {
-    if (!packs.Exists(pack) || packs.For(pack).FileFor(tag) is not { } file) return Results.NotFound();
+    if (found is not { } file) return Results.NotFound();
     // 같은 주소가 기본 그림 → 팩에 채운 그림으로 바뀐다 — 매번 바뀌었는지 묻는다 (Last-Modified, 안 바뀌면 304 — ef2c83416c C4)
     response.Headers.CacheControl = "private, no-cache";
     response.Headers.XContentTypeOptions = "nosniff";
     return TypedResults.PhysicalFile(file.Path, file.ContentType, lastModified: File.GetLastWriteTimeUtc(file.Path));
-});
+}
 // 프로필 그림 (3차 e): 앱이 정한 이름 모양만 · 프로필 폴더 안만, nosniff · 같은 출처만 쓰게
 app.MapGet("/profile-image/{file}", IResult (string file, ProfileStore profiles, HttpResponse response) =>
 {
@@ -418,12 +421,13 @@ app.MapGet("/house/pet/{pet}", IResult (string pet, HousePetCatalog pets, HttpRe
 var sseJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
 // 데스크톱 앱: 방 상태 요약 — 서버 확인 · 알림 · 트레이 상태용. 읽기만.
-// faceUrl: 그 방 팩의 표정 그림 주소 — 데스크톱 펫, 방 목록 아바타와 같은 식
+// faceUrl: 그 방 팩의 얼굴 그림 주소 (방 목록 · 미니 창), stickerUrl: 같은 표정의 투명한 스티커 (바탕화면 펫)
 app.MapGet("/api/rooms", (RoomList list, ProfileStore profiles, FaceCatalog faces, StickerPacks packs, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     // 미리보기는 늘 싣는다 — 펫 말풍선(4초, 알림 센터에 남지 않음)은 늘 보이고(결정 "말풍선은 늘"), 토스트 본문은 데스크톱이 notifyBody로 가린다
-    return Results.Json(RoomApi.Rows(list.All().Where(r => !r.Quick || remote?.IsRemote(ctx) != true), withPreview: true, faceUrl: s => faces.Url(s.Face, packs.For(packs.Effective(s.StickerPack)))),
+    return Results.Json(RoomApi.Rows(list.All().Where(r => !r.Quick || remote?.IsRemote(ctx) != true), withPreview: true,
+        faceUrl: s => faces.Url(s.Face, packs.Effective(s.StickerPack)), stickerUrl: s => faces.StickerUrl(s.Face, packs.Effective(s.StickerPack))),
         RoomApi.Json);
 });
 // 데스크톱 앱: 최근 한도 문턱 알림 (오래된 것부터) — 앞에 못 본 것만 Windows 알림. 읽기만.

@@ -28,7 +28,7 @@ public sealed partial class RoomModel(
     /// <summary>고를 수 있는 모델 (설정 Chat:Models — 곁칸 방 설정 select).</summary>
     public IReadOnlyList<string> Models => options.Value.ModelList;
 
-    /// <summary>이 방 스티커 (4차 D2): 방에 고른 팩 → 전체 설정 → 기본. 말풍선 · 실행 스티커 · 표정 그림이 같이 쓴다.</summary>
+    /// <summary>이 방 스티커 (4차 D2): 방에 고른 팩 → 전체 설정 → 기본. 말풍선 · 실행 스티커가 같이 쓴다.</summary>
     public StickerCatalog Stickers => _stickers ??= packs.ForRoom(Room);
     private StickerCatalog? _stickers;
 

@@ -134,13 +134,14 @@ public sealed partial class RoomModel
         var room = Room;
         var live = room.DeletedAt is null;
         var app = room.Level == PermissionLevel.App && live && room.Engine is null;
+        var pack = packs.Effective(room);
         SwitchJson? Switch(bool shown, bool on) => shown ? new(on) : null;
         return Json(new ChatJson(Title, room.SessionId, room.Level.ToString(), RoomRules.LevelName(room.Level), RoomRules.Describe(room.Level, options.Value.AskAppWrites),
             room.IsCodexConductor, ModelLabel, room.Effort, room.ContextTokens, room.ContextWindow, ContextUse.CompactAt(room, options.Value.AutoCompactWindow), (double?)room.TotalCostUsd, DashboardLink,
             room.DeletedAt is null ? null : Trash.DaysLeft(room, DateTimeOffset.Now), room.ForkOf, ForkSourceGrew,
             room.Cut is { Reason: CutReason.Limit } cut && RoomHub.CutText(cut) == room.LastError ? null : room.LastError, // 같은 말을 끊긴 답 줄이 한다
             room.IsCodexConductor ? [] : [.. InheritedRules.Select(r => new RuleJson(r.Rule, r.Source))],
-            Enum.GetValues<Face>().ToDictionary(f => f.ToString(), f => new FaceJson(Faces.Url(f, Stickers), FaceCatalog.Label(f))), EndFaceLeftMs, EndFaceMs,
+            Enum.GetValues<Face>().ToDictionary(f => f.ToString(), f => new FaceJson(Faces.Url(f, pack), FaceCatalog.Label(f))), EndFaceLeftMs, EndFaceMs,
             Person(profiles, ProfileStore.User, profiles.UserName), Person(profiles, ProfileStore.Conductor, profiles.ConductorName),
             profiles.Store.Subagents().ToDictionary(t => t, t => Person(profiles, ProfileStore.SubPrefix + t, profiles.SubName(t), t), StringComparer.Ordinal),
             CanModeRequest, Switch(ClaudeArgs.PlanMode(room.Level) is not null && live && !room.IsCodexConductor, room.PlanNext),

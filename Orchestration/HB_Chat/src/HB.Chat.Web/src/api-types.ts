@@ -378,7 +378,7 @@ export interface FaceRowJson {
   name: string;
   label: string;
   tag?: string | null;
-  defaultTag: string;
+  defaultName: string;
   url?: string | null;
 }
 
@@ -979,6 +979,7 @@ export interface RoomRow {
   codex: boolean;
   waitUntil?: string | null;
   quick: boolean;
+  stickerUrl?: string | null;
 }
 
 export interface RoomStatus {

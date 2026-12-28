@@ -30,9 +30,9 @@ export function Decor({ active }: TabProps) {
             ))}
           </div>
         )}
-        <More>스티커 폴더 아래 폴더 하나가 팩 하나예요. 안의 그림 이름은 기본과 같게 하고, 팩에 없는 그림은 기본 것으로 보여요. 폴더에 pack.json(<span className="mono">{'{"name": "보이는 이름"}'}</span>)을 두면 그 이름으로 보여요.</More>
+        <More>스티커 폴더 아래 폴더 하나가 팩 하나예요. 안의 그림 이름은 기본과 같게 하고, 팩에 없는 그림은 기본 것으로 보여요. 팩 안의 faces 폴더에 얼굴 그림(idle.png 등)을 두면 방 머리 · 방 목록의 작은 얼굴로 써요. 폴더에 pack.json(<span className="mono">{'{"name": "보이는 이름"}'}</span>)을 두면 그 이름으로 보여요.</More>
       </Section>
-      <Section title="지휘자 표정" badge={mine > 0 && <Badge>{mine}개 바꿈</Badge>} desc="상태마다 방 머리 · 미니 창에 보일 스티커예요." save={face}
+      <Section title="지휘자 표정" badge={mine > 0 && <Badge>{mine}개 바꿈</Badge>} desc="상태마다 방 머리 · 방 목록 · 미니 창에 보일 그림이에요." save={face}
         action={mine > 0 && <button type="button" className="btn" disabled={face.busy} onClick={() => { if (confirm("표정을 모두 기본으로 되돌릴까요?")) saveFaces(data.faces.map((f) => ({ ...f, tag: null }))); }}>모두 기본으로</button>}>
         <ul className="face-grid">
           {data.faces.map((f) => (
@@ -40,7 +40,7 @@ export function Decor({ active }: TabProps) {
               <span className="face-img">{f.url && <img src={f.url} alt="" />}</span>
               <b>{f.label}</b>
               <select className="field" aria-label={`${f.label} 스티커`} value={f.tag ?? ""} onChange={(e) => setFace(f.name, e.target.value)}>
-                <option value="">기본 ({f.defaultTag})</option>
+                <option value="">기본 ({f.defaultName})</option>
                 {f.tag && !data.tags.includes(f.tag) && <option value={f.tag}>{f.tag} (지금 스티커 목록에 없음)</option>}
                 {data.tags.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>

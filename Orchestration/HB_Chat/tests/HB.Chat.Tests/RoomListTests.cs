@@ -179,7 +179,8 @@ public sealed class RoomListTests : IDisposable
             Files = new() { ["대기"] = "idle.png", ["골똘"] = "think.png" },
         });
         var options = new ChatOptions { Expressions = new(StringComparer.OrdinalIgnoreCase) { ["thinking"] = "골똘" } };
-        var faces = new FaceCatalog(stickers, Microsoft.Extensions.Options.Options.Create(options));
+        var profiles = new ProfileStore(Path.Combine(_dir, "profiles"));
+        var faces = new FaceCatalog(new StickerPacks(stickers, profiles), Microsoft.Extensions.Options.Options.Create(options), profiles);
 
         Assert.Equal("대기", faces.Tag(Face.Idle));          // 기본값 (사용자 결정)
         Assert.Equal("골똘", faces.Tag(Face.Thinking));      // 설정이 먼저 (대소문자 무시)

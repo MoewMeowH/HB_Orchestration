@@ -106,9 +106,6 @@ public sealed partial class SettingsModel(
         return Redirect("/Settings?done=codex");
     }
 
-    /// <summary>전체 스티커 팩의 그림 찾기 (표정 미리보기 — 4차 D2).</summary>
-    public HB.Orchestration.ChatUi.StickerCatalog GlobalStickers => packs.For(packs.Effective((string?)null));
-
     /// <summary>화면 테마 저장 (5차 a). 저장하면 열린 화면이 방을 다시 연다 — 데스크톱 앱은 같은 신호로 /api/appearance를 다시 읽는다.</summary>
     public IActionResult OnPostTheme(string? theme)
     {

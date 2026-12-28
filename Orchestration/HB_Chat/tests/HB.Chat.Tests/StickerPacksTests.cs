@@ -109,6 +109,52 @@ public sealed class StickerPacksTests : IDisposable
         Assert.Equal("기본 (스티커 폴더 바로 아래)", new StickerPacks(_stickers, _profiles).DefaultName()); // 기본 팩 설정 없음
     }
 
+    /// <summary>작은 얼굴은 고른 태그 → 팩의 얼굴 그림 → 기본 태그의 스티커. 펫이 쓰는 스티커 주소는 얼굴 그림이 있어도 그대로.</summary>
+    [Fact]
+    public void Faces_ChosenTag_ThenPackFace_ThenSticker()
+    {
+        var drawn = Path.Combine(_root, "cat", "faces");
+        Directory.CreateDirectory(drawn);
+        File.WriteAllBytes(Path.Combine(drawn, "idle.png"), [3]);
+        File.WriteAllBytes(Path.Combine(drawn, "tail.png"), [3]);
+        var options = new ChatOptions();
+        FaceCatalog Faces(string? defaultPack) => new(new StickerPacks(new StickerCatalog(() => new StickerOptions { Dir = _root, Files = _stickers.Options.Files, DefaultPack = defaultPack }), _profiles),
+            Microsoft.Extensions.Options.Options.Create(options), _profiles);
+        var faces = Faces(null);
+        static string Sticker(string at, string tag) => at + Uri.EscapeDataString(tag);
+        string sticker = Sticker("/sticker/", "대기"), catSticker = Sticker("/sticker-pack/cat/", "대기");
+
+        Assert.Equal(("/sticker-pack/cat/faces/idle", "얼굴", catSticker), (faces.Url(Face.Idle, "cat"), faces.DefaultName(Face.Idle, "cat"), faces.StickerUrl(Face.Idle, "cat")));
+        Assert.Equal((Sticker("/sticker-pack/cat/", "긍정"), "긍정"), (faces.Url(Face.Done, "cat"), faces.DefaultName(Face.Done, "cat"))); // 그 표정만 그림이 없다
+        Assert.Equal((Sticker("/sticker-pack/dog/", "대기"), sticker), (faces.Url(Face.Idle, "dog"), faces.Url(Face.Idle)));
+        Assert.Equal(("/sticker-pack/cat/faces/idle", sticker), (Faces("cat").Url(Face.Idle), Faces("cat").StickerUrl(Face.Idle))); // 고르지 않았으면 기본 팩의 얼굴
+        Assert.Equal(Sticker("/sticker-pack/dog/", "대기"), Faces("cat").Url(Face.Idle, "dog")); // 다른 팩의 얼굴을 빌리지 않는다
+
+        options.Expressions["Idle"] = "긍정";
+        Assert.Equal((Sticker("/sticker-pack/cat/", "긍정"), "긍정"), (faces.Url(Face.Idle, "cat"), faces.DefaultName(Face.Idle, "cat")));
+        options.Expressions.Clear();
+        Assert.Null(_profiles.SetFaces(new Dictionary<string, string?> { ["Idle"] = "대기" }, faces.KnownTags));
+        Assert.Equal((catSticker, "얼굴"), (faces.Url(Face.Idle, "cat"), faces.DefaultName(Face.Idle, "cat")));
+    }
+
+    [Theory]
+    [InlineData("cat", "idle", true)]
+    [InlineData("cat", "tail", false)]  // 있는 파일이어도 상태 이름이 아니다
+    [InlineData("cat", "done", false)]  // 그림이 없다
+    [InlineData("cat", "../06-done", false)]
+    [InlineData("cat", "0", false)]
+    [InlineData("dog", "idle", false)]
+    [InlineData("..", "idle", false)]
+    [InlineData(null, "idle", false)]
+    public void FaceFile_OnlyStateNamesInsidePack(string? pack, string state, bool found)
+    {
+        var drawn = Path.Combine(_root, "cat", "faces");
+        Directory.CreateDirectory(drawn);
+        foreach (var name in new[] { "idle", "tail" }) File.WriteAllBytes(Path.Combine(drawn, name + ".png"), [3]);
+        var file = new StickerPacks(_stickers, _profiles).FaceFile(pack, state);
+        Assert.Equal(found ? (Path.Combine(drawn, "idle.png"), "image/png") : null, file);
+    }
+
     [Theory]
     [InlineData("cat", true)]
     [InlineData("고양이 팩", true)]

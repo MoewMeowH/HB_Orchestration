@@ -19,9 +19,9 @@ public sealed class RoomApiTests
         Assert.Equal(("Idle", true, "Idle"), (rows[1].Activity, rows[1].Failed, rows[1].Face));
         Assert.All(rows, r => Assert.Null(r.Preview)); // 기본(알림 본문 끔)은 본문을 싣지 않는다
         Assert.All(rows, r => Assert.Null(r.FaceUrl));
-        // 바탕화면 펫: 방마다 표정 그림 주소를 함수로 받아 싣는다
-        var withFace = RoomApi.Rows(rooms, faceUrl: s => s.Face == Face.Approval ? "/sticker-pack/p/" + s.Id : null);
-        Assert.Equal(["/sticker-pack/p/0123456789ab", null], withFace.Select(r => r.FaceUrl));
+        // 방마다 얼굴 그림(방 목록)과 투명한 스티커(바탕화면 펫) 주소를 함수로 받아 싣는다
+        var withFace = RoomApi.Rows(rooms, faceUrl: s => s.Face == Face.Approval ? "/faces/" + s.Id : null, stickerUrl: s => "/sticker/" + s.Face);
+        Assert.Equal([("/faces/0123456789ab", "/sticker/Approval"), (null, "/sticker/Idle")], withFace.Select(r => (r.FaceUrl, r.StickerUrl)));
 
         var withPreview = RoomApi.Rows(rooms, withPreview: true);
         Assert.Equal("본문 미리보기", withPreview[0].Preview);

@@ -214,7 +214,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     {
         var room = App.Room("잠긴 방", ChatApp.User("비밀", 1));
         List<(string Method, string Url)> closed = [("GET", "/api/rooms"), ("GET", "/api/appearance"), ("GET", "/events"), ("GET", "/events/" + room.Id), ("GET", "/sticker/x"),
-            ("GET", "/sticker-pack/x/y"), ("GET", "/profile-image/x.png"), ("POST", "/"), ("POST", "/Room/" + room.Id), ("GET", "/?handler="), ("GET", "/?HANDLER=SideJson")];
+            ("GET", "/sticker-pack/x/y"), ("GET", "/sticker-pack/x/faces/idle"), ("GET", "/profile-image/x.png"), ("POST", "/"), ("POST", "/Room/" + room.Id), ("GET", "/?handler="), ("GET", "/?HANDLER=SideJson")];
         foreach (var (page, method, name) in RemoteGate.OpenHandlers) closed.Add((method, $"{(page == "/Index" ? "/" : "/Room/" + room.Id)}?handler={name}"));
         foreach (var (method, url) in closed)
         {

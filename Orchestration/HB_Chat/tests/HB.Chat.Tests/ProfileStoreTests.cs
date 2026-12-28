@@ -247,7 +247,7 @@ public sealed class ProfileStoreTests : IDisposable
     {
         var store = New();
         var stickers = new StickerCatalog(() => new StickerOptions());
-        var faces = new FaceCatalog(stickers, Options.Create(new ChatOptions { Expressions = new() { ["Idle"] = "설정" } }), store);
+        var faces = new FaceCatalog(new StickerPacks(stickers, store), Options.Create(new ChatOptions { Expressions = new() { ["Idle"] = "설정" } }), store);
         Assert.Equal("설정", faces.Tag(Face.Idle));
         Assert.Null(store.SetFaces(new Dictionary<string, string?> { ["Idle"] = "프로필" }, ["프로필"]));
         Assert.Equal("프로필", faces.Tag(Face.Idle));

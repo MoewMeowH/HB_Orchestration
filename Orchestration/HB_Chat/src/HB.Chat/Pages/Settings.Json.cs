@@ -60,7 +60,7 @@ public sealed record ConnectJson(IReadOnlyList<CliToolJson> Tools, bool ToolsBus
     string? McpError, IReadOnlyList<string> McpWarnings, IReadOnlyList<AppMcpJson> Mcp, IReadOnlyList<McpImportJson> Imports);
 
 /// <summary>상태 하나의 표정 — Tag는 저장한 스티커(없으면 null).</summary>
-public sealed record FaceRowJson(string Name, string Label, string? Tag, string DefaultTag, string? Url);
+public sealed record FaceRowJson(string Name, string Label, string? Tag, string DefaultName, string? Url);
 
 /// <summary>스티커 팩 카드 하나 — Value가 비면 기본. Note는 그림 수나 못 쓰는 까닭, Url은 '쉼' 표정 그림(없으면 null).</summary>
 public sealed record PackJson(string Value, string Label, string? Note, string? Url);
@@ -187,12 +187,13 @@ public sealed partial class SettingsModel
         var pack = saved.StickerPack();
         var list = packs.List();
         var total = packs.Total();
-        string? Picture(string? id) => faces.Url(Face.Idle, packs.For(id));
+        var shown = packs.Effective((string?)null);
+        string? Picture(string? id) => faces.Url(Face.Idle, id);
         List<PackJson> options = list.Count == 0 && pack is null ? []
             : [new("", packs.DefaultName(), null, Picture(null)), .. list.Select(p => new PackJson(p.Id, p.Name, $"그림 {p.Files}/{total}", Picture(p.Id)))];
         if (pack is not null && list.All(p => p.Id != pack)) options.Add(new(pack, pack, "폴더 없음 — 기본으로 보임", null));
         return Json(new DecorJson(pack ?? "", options,
-            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), faces.DefaultTag(f), faces.Url(f, GlobalStickers)))],
+            [.. Enum.GetValues<Face>().Select(f => new FaceRowJson(f.ToString(), FaceCatalog.Label(f), saved.FaceTag(f), faces.DefaultName(f, shown), faces.Url(f, shown)))],
             faces.KnownTags));
     }
 

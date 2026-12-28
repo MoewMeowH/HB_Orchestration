@@ -124,7 +124,7 @@
 .color { width: 90px; }
 .file-btn:focus-within { outline: 2px solid var(--accent); }
 .set-rows textarea { resize: vertical; }
-.face-img { width: 40px; height: 40px; flex: none; } .face-img img { width: 100%; height: 100%; object-fit: contain; } .company .face-img img { visibility: hidden; }
+.face-img { width: 40px; height: 40px; flex: none; } .face-img img { width: 100%; height: 100%; object-fit: contain; border-radius: 8px; } .company .face-img img { visibility: hidden; }
 .cli-steps { font-size: 12.5px; }
 .out { max-height: 320px; margin: 6px 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 560px) {

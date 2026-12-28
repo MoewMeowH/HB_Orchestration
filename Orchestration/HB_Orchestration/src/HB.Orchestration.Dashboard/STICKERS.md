@@ -16,6 +16,11 @@
 
 그림 형식: png · gif(움직이는 그림, 반복 재생) · webp · jpg. `Files`의 이름과 **확장자만 다른** 같은 이름도 찾는다 — 폴더마다 설정 이름 그대로 먼저, 없으면 gif → webp → png → jpg 차례. 찾는 폴더 차례는 고른 팩 → `Dir` → 기본 팩.
 
+팩 폴더에 더 둘 수 있는 것 (HB_Chat만 쓴다, 없어도 된다):
+
+* `pack.json` — `{"name": "보이는 이름"}`. 없으면 폴더 이름이 보인다.
+* `faces/` — 방 머리 · 방 목록에 작게 보일 정사각 얼굴 그림. 이름은 상태: `idle` · `thinking` · `writing` · `tool` · `approval` · `question` · `done` · `failed` · `stopped` · `sleep` (`.png`). 없는 상태는 그 상태의 스티커로 보이고, 사용자가 설정에서 고른 스티커가 있으면 그것이 먼저다.
+
 `Auto` 상황: `CallNoFindings` · `CallFindings` · `CallWarning` · `CallRequests` · `CallQuota` · `CallRateLimit` · `CallTimeout` · `CallFailed` · `SubagentResult` · `VerdictMostlyAdopted` · `VerdictMostlyRejected` · `VerdictMixed`.
 
 ## 지휘자가 쓸 때
