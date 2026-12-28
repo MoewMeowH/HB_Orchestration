@@ -387,7 +387,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostRestore(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        var result = Change(id, r => r with { DeletedAt = null }, "되살리지 못했어요");
+        var result = Change(id, r => r.Restored(), "되살리지 못했어요");
         if (result is JsonResult) hub.DeliverFor(id);
         return result;
     }

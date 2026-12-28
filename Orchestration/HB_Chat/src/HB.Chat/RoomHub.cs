@@ -304,6 +304,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public bool RunAlive(int generation) => RoomHub.RunAlive(live, generation);
         public bool InTurn => live.Cts is not null;
         public PermissionLevel? Level => hub.store.Get(live.Id)?.Level;
+        public bool Unattended => hub.store.Get(live.Id)?.Unattended == true;
         public int RestMinutes => (int)hub.TaskCap.TotalMinutes;
         public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value) ?? RoomOpen.WhyNot(pick, hub.store.Get(live.Id));
         public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Max(1, hub.options.Value.ApprovalTimeoutSeconds));
@@ -335,6 +336,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     private readonly Lock _startGate = new();
     private bool _startsHeld;
+
+    /// <summary>새 말을 받지 않는 중인지 — 받지 않는 동안 예약 작업은 방을 열지 않고 기다린다.</summary>
+    internal bool StartsHeld { get { lock (_startGate) return _startsHeld; } }
 
     /// <summary>
     /// 도는 방(화면 턴 · 답 뒤에도 프로세스가 남은 쉬는 실행)과 답하는 옆 질문이 없으면 새 말 받기를 막고 손잡이를 준다 — Dispose하면 풀린다. 쉬는 옆 질문은 끝낸다.
@@ -646,6 +650,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// </summary>
     public string? Interrupt(string roomId, string text) => Enqueue(roomId, text, interrupt: true);
 
+    /// <summary>예약 작업의 첫 말 — 앱이 보낸 것이라 답할 사람이 없는 방으로 둔다.</summary>
+    internal string? StartScheduled(string roomId, string text) => Enqueue(roomId, text, interrupt: false, scheduled: true);
+
     /// <summary>
     /// 기다리는 말 하나를 지금 보내기 (3차 b, 노션 "지금보내기"): 큐 맨 앞으로 옮기고 지금 실행만 끝낸다 — 멈추고 보내기와 같은 길이라
     /// 다른 기다리는 말은 남고, 기다리던 승인 · 질문은 "멈추고 보내기"로 끝난다. 실행 중이 아니면 맨 앞으로만 옮긴다(곧 차례가 온다).
@@ -686,8 +693,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
     /// <param name="resume">끊긴 답을 잇는 말 (<see cref="Continue"/>).</param>
     /// <param name="steer">답하는 중이면 멈추지 않고 넣는다 (<see cref="Steer"/>).</param>
+    /// <param name="scheduled">예약 작업이 보낸 말 — 그 밖의 말이 들어오면 예약 방은 사용자가 이어받은 방이 된다.</param>
     private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false, bool resume = false,
-        bool steer = false)
+        bool steer = false, bool scheduled = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않아요.";
         if (text.Length > MaxPromptChars) return $"글이 너무 길어요 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
@@ -704,6 +712,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             if (_startsHeld) return StartsHeldError;
             if (reports is not null && live.Busy) return "총괄 방이 답하는 중이에요 — 끝난 뒤에 전해요.";
+            if (!scheduled && room.Unattended && TakeOver(roomId) is { } notTaken) return notTaken;
             var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume };
             if (live.Busy)
             {
@@ -724,6 +733,20 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             _ = Task.Run(() => LoopAsync(roomId, live, generation));
         }
         return null;
+    }
+
+    /// <summary>예약 방에서 사용자가 말했다 — 이제 답할 사람이 있어 카드를 띄우고, 방 목록에도 보인다. 저장하지 못한 까닭, 되면 null.</summary>
+    private string? TakeOver(string roomId)
+    {
+        try
+        {
+            store.Update(roomId, r => r with { Schedule = r.Schedule is { } mark ? mark with { Shown = true, Taken = true } : null });
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return "방 상태를 저장하지 못했어요: " + ex.Message;
+        }
     }
 
     /// <summary>큐 상태를 실은 알림 (queued · start · snapshot): 글 목록(Pending)과 ID 붙은 목록(PendingItems — 하나씩 취소).</summary>
@@ -1349,6 +1372,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             RoomMemory = terminalConfig is not null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
             Role = room.Role,
+            Schedule = settings.Schedule,
             Chrome = settings.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
             Peers = settings.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
         };

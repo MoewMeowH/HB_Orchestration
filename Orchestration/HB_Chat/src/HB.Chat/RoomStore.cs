@@ -151,6 +151,21 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Quick { get; init; }
 
+    /// <summary>예약 작업이 연 방 (<see cref="ScheduleRunner"/>). 갈래 · /clear로 만든 방에는 따라가지 않는다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScheduleMark? Schedule { get; init; }
+
+    /// <summary>방 목록에 아직 나오지 않은 예약 방 — 도는 중이거나 조용히 끝났다.</summary>
+    [JsonIgnore]
+    public bool OffList => Schedule is { Shown: false };
+
+    /// <summary>답할 사람이 없는 예약 방 — 승인 · 질문을 바로 거절한다. 사용자가 이 방에서 말하면 보통 방이 된다.</summary>
+    [JsonIgnore]
+    public bool Unattended => Schedule is { Taken: false };
+
+    /// <summary>휴지통에서 꺼낸 방. 꺼낸 예약 방은 목록에 보인다.</summary>
+    public Room Restored() => this with { DeletedAt = null, Schedule = Schedule is { } mark ? mark with { Shown = true } : null };
+
     /// <summary>이 하위 방의 마지막 보고.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RoomReport? Report { get; init; }
@@ -185,6 +200,13 @@ public sealed record Room
 
     [JsonIgnore]
     public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
+}
+
+/// <summary>예약 방의 표시: 예약 Id · 기록 Id. Shown은 방 목록에 나왔는지, Taken은 사용자가 이 방에서 말했는지.</summary>
+public sealed record ScheduleMark(string Id, string RunId)
+{
+    public bool Shown { get; init; }
+    public bool Taken { get; init; }
 }
 
 /// <summary>

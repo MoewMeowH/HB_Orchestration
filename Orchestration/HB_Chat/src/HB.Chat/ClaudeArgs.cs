@@ -82,6 +82,9 @@ public sealed record RunSpec(
 
     /// <summary>총괄 · 하위 관계의 자리 — 하위 방에서는 방 열기 도구를 뺀다 (<see cref="AppTools.Hidden"/>).</summary>
     public RoomRole Role { get; init; }
+
+    /// <summary>예약 방 — 알리기 도구를 붙인다.</summary>
+    public bool Schedule { get; init; }
 }
 
 /// <summary>
@@ -440,7 +443,7 @@ public static partial class ClaudeArgs
     /// <summary>이 방에 보이지 않을 앱 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
     private static void AddHidden(List<string> args, RunSpec spec)
     {
-        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath)) args.AddRange(AppTools.Hidden(spec.Level, spec.AgyRelay, role: spec.Role).Select(t => t.Full));
+        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath)) args.AddRange(AppTools.Hidden(spec.Level, spec.AgyRelay, role: spec.Role, schedule: spec.Schedule).Select(t => t.Full));
     }
 
     private static void AddMcp(List<string> args, RunSpec spec)
@@ -459,7 +462,7 @@ public static partial class ClaudeArgs
             if (!IsServerName(extra) || extra == TerminalMcp.Server) throw new ArgumentException($"MCP 서버 이름 형식이 올바르지 않다: {extra}");
         if (terminal && RunsCommands(spec.Level)) args.AddRange(TerminalMcp.QuietTools);
         // 방 기억 · 하위 방 보고 도구는 읽기 단계에도 — 자기 방 기록 · 메모 · 보고만 다룬다
-        if (terminal && spec.RoomMemory) args.AddRange(AppTools.Quiet(commands: false, spec.Role));
+        if (terminal && spec.RoomMemory) args.AddRange(AppTools.Quiet(commands: false, spec.Role, spec.Schedule));
     }
 
     /// <summary>모델 · 서버 이름: 영숫자로 시작, 영숫자 . _ : / - 만 64자까지.</summary>

@@ -38,7 +38,7 @@ function Ask([string]$id, [string]$request) {
 }
 
 function TaskList([string]$items) { Emit ('{"type":"system","subtype":"background_tasks_changed","tasks":[' + $items + ']}') }
-function Init([string]$id) { Emit ('{"type":"system","subtype":"init","session_id":"' + $id + '","claude_code_version":"0.0.0-fake","mcp_servers":[]}') }
+function Init([string]$id) { Emit ('{"type":"system","subtype":"init","session_id":"' + $id + '","claude_code_version":"0.0.0-fake","mcp_servers":[' + $script:mcp + ']}') }
 
 function Finish($d, [string]$tool, [string]$okText) {
     if ($d -and $d.behavior -eq 'allow') {
@@ -58,6 +58,13 @@ $body = [regex]::Replace($prompt, '(?s)^(?:<system-reminder>.*?</system-reminder
 $mode = ($body.Trim() -split '\s+')[0]
 # text the app relays from another room starts with a [head] line, so its first word is no mode: a last line 'sleep' keeps that turn running
 if ($body -match '(?s)^\[.*\nsleep\s*$') { $mode = 'sleep' }
+# a scheduled task ends with a line 'run: <mode ...>': that is the mode, and the run says the app's own server is attached ('run: nomcp' - it is not)
+$mcp = ''
+if ($body -match '(?s)^\[.*\nrun: ([^\n]+)$') {
+    $body = $Matches[1]
+    $mode = ($body.Trim() -split '\s+')[0]
+    if ($mode -ne 'nomcp') { $mcp = '{"name":"hb-chat","status":"connected"}' }
+}
 
 # resumed session whose background task died with the previous CLI (real check 2026-10-29, same in 2.1.316): before the user turn the CLI emits
 # task_notification stopped, init and an EMPTY result (no user line back). 'ghostfail': that early result is an error without text.
@@ -317,6 +324,13 @@ switch ($mode) {
         # 허용이면 updatedInput은 받은 입력 그대로여야 한다 (앱이 명령을 바꾸지 않음)
         if ($d -and $d.behavior -eq 'allow' -and $d.updatedInput.command -ne 'git status') { $d = [pscustomobject]@{ behavior = 'deny'; message = 'updatedInput changed' } }
         Finish $d 'Bash' 'allowed'
+    }
+    'away' {
+        # nobody is there to answer: a command and a question, both refused right away; the answers go to the transcript and the turn ends well
+        $a = Ask 'req_a1' '{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"npm install"},"tool_use_id":"toolu_a1"}'
+        $b = Ask 'req_a2' '{"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]},"tool_use_id":"toolu_a2","requires_user_interaction":true}'
+        [IO.File]::AppendAllText($Transcript, ('{"bash":' + (ConvertTo-Json $a -Compress) + ',"ask":' + (ConvertTo-Json $b -Compress) + '}'), (New-Object Text.UTF8Encoding $false))
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":0.001,"permission_denials":[]}'
     }
     'approve3' {
         # turn trust: three commands - first asks, second skips the card once trusted, third (git push) always asks.

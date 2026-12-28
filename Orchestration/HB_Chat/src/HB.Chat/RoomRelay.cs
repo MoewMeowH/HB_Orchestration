@@ -44,16 +44,20 @@ public static partial class RoomRelay
     /// <summary>Unity 컴파일 오류를 고쳐 달라는 말의 첫머리 (<see cref="RoomHub.FixUnity"/>).</summary>
     public const string UnityHead = "[Unity 컴파일 오류]";
 
+    /// <summary>예약 작업이 연 방의 첫 말의 첫머리 (<see cref="ScheduleRunner"/>).</summary>
+    public const string ScheduleHead = "[예약 작업]";
+
     /// <summary>한 번에 전할 글 길이 — 넘으면 남은 보고는 그 턴이 끝난 뒤에 전한다.</summary>
     private const int MaxDeliveryChars = RoomHub.MaxPromptChars / 2;
 
-    /// <summary>앱이 쓴 글이면 화면에 보일 말한 이 ("하위 방 보고" · "총괄 방 전달" · "이어서 하기" · "Unity 컴파일 오류"). 사용자가 쓴 말이면 null.</summary>
+    /// <summary>앱이 쓴 글이면 화면에 보일 말한 이 ("하위 방 보고" · "총괄 방 전달" · "이어서 하기" · "Unity 컴파일 오류" · "예약 작업"). 사용자가 쓴 말이면 null.</summary>
     public static string? Speaker(string? text) =>
         text is null ? null
         : text.StartsWith(ReportHead, StringComparison.Ordinal) ? "하위 방 보고"
         : text.StartsWith(SendHead, StringComparison.Ordinal) ? "총괄 방 전달"
         : text.StartsWith(ResumeHead, StringComparison.Ordinal) ? "이어서 하기"
         : text.StartsWith(UnityHead, StringComparison.Ordinal) ? "Unity 컴파일 오류"
+        : text.StartsWith(ScheduleHead, StringComparison.Ordinal) ? "예약 작업"
         : null;
 
     /// <summary>앱이 전한 글에서 머리글 줄을 뺀 것 (목록 미리보기).</summary>

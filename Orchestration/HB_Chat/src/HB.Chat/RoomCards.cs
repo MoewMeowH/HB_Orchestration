@@ -15,6 +15,9 @@ internal interface ICardHost
     /// <summary>지금 방 단계. 방이 없어졌으면 null.</summary>
     PermissionLevel? Level { get; }
 
+    /// <summary>답할 사람이 없는 방인지 (<see cref="Room.Unattended"/>).</summary>
+    bool Unattended { get; }
+
     /// <summary>쉬는 실행이 사는 최대 분.</summary>
     int RestMinutes { get; }
 
@@ -39,6 +42,13 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
 
     /// <summary>"이 폴더 늘 허용"으로 허용한 쓰기의 기록 문구.</summary>
     public const string AlwaysFolderLabel = "허용 + 폴더 늘 허용";
+
+    /// <summary>답할 사람이 없는 방에서 거절한 까닭 — 기록 문구 · 지휘자에게 돌려주는 글. 돌아가는 길을 찾지 않게 막는 말이 들어 있다.</summary>
+    public const string AwayLabel = "거절 (예약 작업 — 답할 사람 없음)";
+    public const string AwayText = "예약 작업이라 지금 승인할 사람이 없어 자동으로 거절했습니다. 다른 도구나 명령으로 같은 일을 하지 말고, 이 일 없이 할 수 있는 데까지만 하고 끝내세요. 무엇이 막혔는지는 답에 적으세요.";
+
+    /// <summary>답할 사람이 없어 거절한 카드 수 (잠금 안에서 읽는다).</summary>
+    public int Refused { get; private set; }
 
     private readonly Dictionary<string, PendingApproval> _approvals = [];
     private readonly Dictionary<string, PendingQuestion> _questions = [];
@@ -120,12 +130,14 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     {
         var timeout = host.Timeout;
         PendingApproval? waiting = null;
+        bool away;
         lock (gate)
         {
             if (!host.RunAlive(generation)) return null;
+            away = host.Unattended;
             // "이 턴 동안 묻지 않기": 켜기와 같은 잠금에서 보아 일괄 허용을 비껴간 요청이 카드로 남지 않게.
             // 단계도 Decide처럼 잠금 안에서 다시 본다 — 그사이 내렸으면 카드로 간다
-            if (!(Trusted && request.TurnAllowable && host.Level is PermissionLevel.Command or PermissionLevel.App))
+            if (!away && !(Trusted && request.TurnAllowable && host.Level is PermissionLevel.Command or PermissionLevel.App))
             {
                 waiting = new PendingApproval(request, DateTimeOffset.Now + timeout)
                 {
@@ -136,6 +148,11 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
                 host.Show(new LiveEvent("approval") { Approval = waiting.View });
                 host.SetFace(Face.Approval);
             }
+        }
+        if (away)
+        {
+            Refuse(request);
+            return new ApprovalAnswer(false, AwayText);
         }
         if (waiting is not { } pending)
         {
@@ -189,14 +206,22 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
         int generation, QuestionRequest request, CancellationToken aborted)
     {
         var timeout = host.Timeout;
-        PendingQuestion pending;
+        PendingQuestion? waiting = null;
         lock (gate)
         {
             if (!host.RunAlive(generation)) return (null, "실행 끝남");
-            pending = new PendingQuestion(request, DateTimeOffset.Now + timeout);
-            _questions[pending.Id] = pending;
-            host.Show(new LiveEvent("question") { Question = pending.View });
-            if (_approvals.Count == 0) host.SetFace(Face.Question);
+            if (!host.Unattended)
+            {
+                waiting = new PendingQuestion(request, DateTimeOffset.Now + timeout);
+                _questions[waiting.Id] = waiting;
+                host.Show(new LiveEvent("question") { Question = waiting.View });
+                if (_approvals.Count == 0) host.SetFace(Face.Question);
+            }
+        }
+        if (waiting is not { } pending)
+        {
+            Refuse(new ApprovalRequest(ClaudeArgs.AskTool, QuestionRequest.Summary(request.Items, null), null));
+            return (null, AwayLabel);
         }
 
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(aborted);
@@ -231,6 +256,17 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
         host.Log?.Write(roomId, new ApprovalRequest(ClaudeArgs.AskTool, QuestionRequest.Summary(request.Items, null), null),
             answers is null ? label : "답: " + QuestionRequest.Summary(request.Items, answers));
         return (answers, label);
+    }
+
+    /// <summary>카드 없이 거절한 줄을 남긴다. 기록이 먼저 — 화면이 턴 끝에 기록을 다시 받을 때 이미 있게.</summary>
+    private void Refuse(ApprovalRequest request)
+    {
+        host.Log?.Write(roomId, request, AwayLabel);
+        lock (gate)
+        {
+            Refused++;
+            host.Show(new LiveEvent("denied") { Text = $"{request.Tool} {request.Summary}: 답할 사람이 없어 거절", Logged = true });
+        }
     }
 
     /// <summary>이미 끝난 카드에 답했을 때의 문구 — 처리기가 이 값이면 409로 답해 화면이 오류 창 없이 카드를 닫는다.</summary>

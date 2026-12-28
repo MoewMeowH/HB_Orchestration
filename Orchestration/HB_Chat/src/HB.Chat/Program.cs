@@ -109,6 +109,9 @@ builder.Services.AddSingleton<WorktreeService>();
 builder.Services.AddSingleton<RoomRemover>();
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
 builder.Services.AddHostedService<ReservationWorker>();
+builder.Services.AddSingleton(sp => new ScheduleStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "schedules.json")));
+builder.Services.AddSingleton<ScheduleRunner>();
+builder.Services.AddHostedService<ScheduleWorker>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // claude CLI 판 기록 (카드 자가 시험 · 확인하지 않은 판 띠)
@@ -253,6 +256,9 @@ _ = Task.Run(async () =>
 app.Services.GetRequiredService<RoomHub>().RecoverUndo();
 // 답하는 도중 앱이 꺼진 방에 "이어서 하기" 줄 — 밀린 보고가 방을 다시 돌리기 전에
 app.Services.GetRequiredService<RoomHub>().MarkCuts();
+if (app.Services.GetRequiredService<ScheduleStore>().LoadError is { } schedulesError)
+    app.Logger.LogWarning("예약 작업(schedules.json)을 읽지 못했습니다 — 덮어쓰지 않고 아무것도 돌리지 않습니다: {Error}", schedulesError);
+app.Services.GetRequiredService<ScheduleRunner>().Recover(DateTimeOffset.Now);
 
 // 휴지통 · 빠른 질문 30일: 켤 때 한 번, 그 뒤 하루마다. 세션 기록은 빠른 질문의 것만 지운다 (Trash).
 void PurgeTrash()

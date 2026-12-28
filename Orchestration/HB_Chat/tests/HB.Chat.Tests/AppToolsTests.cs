@@ -39,6 +39,7 @@ public sealed class AppToolsTests
     {
         var args = ClaudeArgs.Build(Spec(level, agy), ["opus"]);
         string[] hidden = level == PermissionLevel.Read ? ["terminal_start", "browser_open", .. Terminal, "agy_run", "room_report"] : agy ? ["room_report"] : ["agy_run", "room_report"];
+        hidden = [.. hidden, "schedule_notify"];
         string[] quiet = level == PermissionLevel.Read ? ["room_subs", .. Memory] : [.. Terminal, "room_subs", .. Memory];
         Assert.Equal(hidden, Section(args, "--disallowedTools"));
         Assert.Equal(quiet, Section(args, "--allowedTools")); // 둘 다 아니면 카드: room_open · room_send · room_link, 명령 · 앱 방은 terminal_start · browser_open · (켰으면) agy_run
@@ -63,7 +64,7 @@ public sealed class AppToolsTests
     {
         var set = CodexMcp.Build(level, ("http://127.0.0.1:5290", "t"), agy, null, []);
         string[] hidden = level == PermissionLevel.Read ? ["room_open", "terminal_start", "browser_open", .. Terminal, "agy_run"] : agy ? ["room_open"] : ["room_open", "agy_run"];
-        hidden = [.. hidden, "room_send", "room_link", "room_subs", "room_report"];
+        hidden = [.. hidden, "room_send", "room_link", "room_subs", "room_report", "schedule_notify"];
         Assert.Equal(hidden.Order(), ((JsonArray)set.Servers["hb-chat"]!["disabled_tools"]!).Select(t => (string)t!).Order());
     }
 
@@ -95,6 +96,17 @@ public sealed class AppToolsTests
         // 하위 방 목록 보기 안내는 하위 방이 딸린 방에만
         Assert.DoesNotContain("room_subs", RoomRules.For(level, terminal: true, memory: true));
         Assert.Contains("room_subs", RoomRules.For(level, terminal: true, memory: true, subs: true));
+    }
+
+    /// <summary>알리기 도구는 예약 작업이 돌리는 턴에만 보이고, 묻지 않고 돈다.</summary>
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.App)]
+    public void ScheduleNotify_OnlyInScheduledTurns(PermissionLevel level)
+    {
+        var args = ClaudeArgs.Build(Spec(level, false) with { Schedule = true }, ["opus"]);
+        Assert.Contains("schedule_notify", Section(args, "--allowedTools"));
+        Assert.DoesNotContain("schedule_notify", Section(args, "--disallowedTools"));
     }
 
     [Fact]

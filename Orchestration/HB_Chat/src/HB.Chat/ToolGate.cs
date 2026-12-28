@@ -338,7 +338,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var answers = await host.Cards.RequestQuestionAsync(run.Generation, question, aborted);
         return answers.Answers is { } given
             ? PermissionDecision.Allow(question.WithAnswers(given))
-            : PermissionDecision.Deny($"사용자가 질문 카드에 답하지 않았습니다 ({answers.Label}). 필요하면 채팅 글로 다시 물어 주세요.");
+            : PermissionDecision.Deny(answers.Label == RoomCards.AwayLabel ? RoomCards.AwayText : $"사용자가 질문 카드에 답하지 않았습니다 ({answers.Label}). 필요하면 채팅 글로 다시 물어 주세요.");
     }
 
     /// <summary>CLI가 스스로 허용하지 않은 쓰기 — 단계에 따라 앱 단계 길 · 명령 방 카드 · 거절.</summary>

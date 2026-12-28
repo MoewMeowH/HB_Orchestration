@@ -60,6 +60,13 @@ public sealed partial class RoomHub
         lock (live.Gate) return [.. live.Cards.OpenCards];
     }
 
+    /// <summary>답할 사람이 없어 거절한 카드 수 (예약 작업 기록의 "막힌 일").</summary>
+    public int RefusedIn(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return 0;
+        lock (live.Gate) return live.Cards.Refused;
+    }
+
     /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>
     public RoomActivity ActivityOf(string roomId) => StateOf(roomId).Now switch
     {
