@@ -1,6 +1,6 @@
-import type { BgTaskView, CutJson, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson, UnityJson } from "../api-types";
+import type { BgTaskView, CutJson, LiveEvent, MessageJson, MessagesJson, OutsideAskJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson, UnityJson } from "../api-types";
 import { errorText, roomJson, roomUrl, getJson } from "../shared/api";
-import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem, type WaitingMessage } from "./live";
+import { afterTurn, askKey, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem, type WaitingMessage } from "./live";
 
 /** 세션 기록에 없어 화면이 들고 있는 말 (보내지 못한 말 · 중지된 글). after는 그때까지의 기록 줄 — 그 뒤에 끼워 그린다. */
 export interface Kept { after: number; item: LiveItem }
@@ -38,10 +38,12 @@ export interface ChatState {
   undone: UndoneJson | null;
   cut: CutJson | null;
   unity: UnityJson | null;
+  /** 알림으로 받은 밖에 물은 것들. 기록에 실려 온 것보다 새것이라 이쪽을 보인다 — 기록으로 덮으면 받는 사이 온 글이 두 번 붙는다. */
+  asks: Record<string, OutsideAskJson>;
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, compacting: false, movedAt: 0, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null, unity: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, compacting: false, movedAt: 0, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null, cut: null, unity: null, asks: {},
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -163,9 +165,24 @@ export class ChatStore {
       case "runs": void this.loadRuns(4); return;
       case "files": { // 방금 받은 기록에 이미 있거나 턴 밖이면 기록의 말풍선으로 보인다
         const key = filesKey(ev);
-        if ([...s.items, ...s.trailing].some((m) => m.key === key)) return;
+        if (this.recordShows(key)) return;
         if (!s.busy) { await this.sync(); return; }
         return this.set({ live: reduceLive(s.live, ev), movedAt: Date.now() });
+      }
+      case "outside-ask": {
+        const ask = ev.outsideAsk!;
+        const known = ask.id in s.asks;
+        this.set({ asks: { ...s.asks, [ask.id]: ask } });
+        if (this.recordShows(askKey(ask.id)) || s.live.some((i) => i.key === askKey(ask.id))) return;
+        if (!s.busy || this.ended) { await this.sync(); return; }
+        if (!known) this.set({ live: reduceLive(s.live, ev) }); // 아는 것이면 아직 받지 않은 앞 쪽에 있다
+        return;
+      }
+      case "outside-ask-delta": {
+        const ask = s.asks[ev.outsideId!];
+        if (!ask) return; // 다 받기 전이다 — 이어 붙일 앞 글이 없다
+        const answers = ask.answers.map((a) => (a.ai !== ev.outsideAi ? a : { ...a, text: a.text + (ev.text ?? ""), doing: ev.detail ?? null }));
+        return this.set({ asks: { ...s.asks, [ask.id]: { ...ask, answers } } });
       }
       case "compacting": return this.set({ compacting: ev.compacting === true, movedAt: Date.now() });
       case "background-closed": // 답하는 중이 아니면 기록의 줄로 바로 보인다 (답이 끝나고 idle이 오기 전에도)
@@ -176,6 +193,22 @@ export class ChatStore {
         if (live !== s.live || ev.kind === "approval-done" || ev.kind === "question-done") this.set({ live, movedAt: Date.now() });
       }
     }
+  }
+
+  private recordShows = (key: string) => [...this.state.items, ...this.state.trailing].some((m) => m.key === key);
+
+  /** 끊긴 사이 끝났거나 다시 물은 답을 다시 받는다. running은 방금 받은, 답하는 중인 것들. */
+  private async refreshAsks(running: OutsideAskJson[]) {
+    const { items, trailing, asks } = this.state;
+    const waiting = (ask: OutsideAskJson) => ask.answers.some((a) => a.state === "busy");
+    const ids = new Set([
+      ...Object.values(asks).filter((ask) => ask.answers.some((a) => a.state !== "done")).map((ask) => ask.id), // 못 한 답은 다른 창에서 다시 물었을 수 있다
+      ...[...items, ...trailing].flatMap((m) => (m.ask && !(m.ask.id in asks) && waiting(m.ask) ? [m.ask.id] : [])),
+    ]);
+    running.forEach((ask) => ids.delete(ask.id));
+    if (ids.size === 0) return;
+    const got = await Promise.all([...ids].map((id) => roomJson<OutsideAskJson>(this.room, `OutsideAsk&ask=${id}`, AbortSignal.timeout(Timeout)).catch(() => null)));
+    this.set({ asks: { ...this.state.asks, ...byId(got.filter((ask) => ask !== null)) } });
   }
 
   // ---- 턴 ----
@@ -192,7 +225,7 @@ export class ChatStore {
     this.said = [];
     this.set({
       busy: true, compacting: false, movedAt: Date.now(), ran: true, notice: null, queue: waiting(ev), unsent: ev.unsent ?? [],
-      live: [...live.filter((i) => i.kind === "shell"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
+      live: [...live.filter((i) => i.kind === "shell" || i.kind === "ask"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
     });
   }
 
@@ -203,7 +236,7 @@ export class ChatStore {
     const synced = await this.sync();
     if (synced && !ok) await this.pullBack(this.turnLine);
     if (this.closed) return;
-    const { live, items, trailing, queue } = this.state;
+    const { live, items, queue } = this.state;
     const kept: Kept[] = [];
     const keep = (i: LiveItem) => kept.push({ after: this.state.lastLine, item: i });
     let rest = live;
@@ -212,7 +245,7 @@ export class ChatStore {
         const lost = [...(ev.prompt ? [] : unsavedSaid(live, after(items, this.turnLine))), ...unsavedTalk(live, after(items, this.talkLine))];
         live.flatMap((i) => lost.find((l) => l.key === i.key) ?? []).forEach(keep);
       }
-      rest = afterTurn(live, ok, (key) => items.some((m) => m.key === key) || trailing.some((m) => m.key === key));
+      rest = afterTurn(live, ok, this.recordShows);
     } else {
       rest = [item({ kind: "line", text: "말풍선을 다시 받지 못했어요 — 새로고침하면 보여요.", warn: true }), ...live];
     }
@@ -236,8 +269,11 @@ export class ChatStore {
     const busy = ev.busy === true;
     let prompt = ev.prompt ?? null;
     const ended = lost !== null && !(busy && prompt === lost);
+    const running = ev.outsideAsks ?? [];
+    this.set({ asks: { ...this.state.asks, ...byId(running) } });
     const synced = await this.sync();
     if (synced && ended) await this.pullBack(started);
+    await this.refreshAsks(running);
     if (this.closed) return;
     const { live, kept, items } = this.state;
     let left = kept;
@@ -261,7 +297,7 @@ export class ChatStore {
         this.talkLine = Math.min(Math.max(before, this.turnLine), this.state.lastLine);
       }
     }
-    const next: LiveItem[] = live.filter((i) => i.kind === "shell" && i.state);
+    const next: LiveItem[] = live.filter((i) => (i.kind === "shell" && i.state) || (i.kind === "ask" && !this.recordShows(i.key)));
     if (busy && prompt !== null) next.push(item({ kind: "user", text: prompt }));
     // 읽힌 말이 벌써 기록에 있기도 하다 — 서버는 다음 답 줄이 와야 안다
     next.push(...unsavedSaid(this.said.map((text) => item({ kind: "user", text })), items.filter((m) => m !== first && m.at && ev.startedAt && Date.parse(m.at) >= Date.parse(ev.startedAt))));
@@ -309,8 +345,8 @@ export class ChatStore {
 
   private cut(line: number) {
     const items = this.state.items.filter((m) => (m.line ?? -1) < line);
-    // 보인 파일은 알림이 다시 오지 않으니 남긴다 — 다음 맞추기가 제자리에 놓는다
-    const trailing = [...this.state.items, ...this.state.trailing].filter((m) => m.kind === "files" && (m.line ?? line) >= line);
+    // 보인 파일 · 밖에 물은 것은 알림이 다시 오지 않으니 남긴다 — 다음 맞추기가 제자리에 놓는다
+    const trailing = [...this.state.items, ...this.state.trailing].filter((m) => (m.kind === "files" || m.kind === "outside-ask") && (m.line ?? line) >= line);
     // 멈춘 턴의 글이 가린 말(다음 턴) 아래로 가지 않게
     const kept = this.state.kept.map((k) => (k.after < line ? k : { ...k, after: line - 1 }));
     this.set({ items, trailing, lastLine: line - 1, kept });
@@ -428,6 +464,8 @@ export class ChatStore {
 }
 
 const undoOf = (page: MessagesJson) => ({ undoLine: page.undoLine ?? null, undone: page.undone ?? null, cut: page.cut ?? null, unity: page.unity ?? null });
+
+const byId = (asks: OutsideAskJson[]) => Object.fromEntries(asks.map((ask) => [ask.id, ask]));
 
 const after = (items: MessageJson[], line: number) => items.filter((m) => (m.line ?? -1) > line);
 

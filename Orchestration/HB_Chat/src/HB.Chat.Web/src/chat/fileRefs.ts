@@ -15,13 +15,13 @@ function linkPath(a: Element): string | null {
   try { return decodeURIComponent(href); } catch { return href; }
 }
 
-/** 저장된 말풍선 본문의 인라인 코드 · 링크 가운데 작업 폴더에 있는 파일에 표시를 단다 (data-file · data-file-line). when이 바뀌면 새 말풍선만 본다. */
+/** 저장된 말풍선 본문의 인라인 코드 · 링크 가운데 작업 폴더에 있는 파일에 표시를 단다 (data-file · data-file-line). 밖에 물은 답은 이 폴더를 모르니 뺀다. when이 바뀌면 새 말풍선만 본다. */
 export function useFileRefs(room: string, box: RefObject<HTMLElement | null>, when: readonly unknown[]) {
   const seen = useRef(new WeakSet<Element>());
   const known = useRef(new Map<string, FileRefJson>()); // 있는 것만 — 없던 파일은 나중에 생길 수 있다
   useEffect(() => {
     const wait = new Map<string, Element[]>();
-    for (const el of box.current!.querySelectorAll(".msg .body:not(.stream, .live-text, .docs-body *) :not(pre, a) > code, .msg .body:not(.stream, .live-text, .docs-body *) a[href]:not([data-open], .attach)")) {
+    for (const el of box.current!.querySelectorAll(".msg .body:not(.stream, .live-text, .docs-body *, .outside-card *) :not(pre, a) > code, .msg .body:not(.stream, .live-text, .docs-body *, .outside-card *) a[href]:not([data-open], .attach)")) {
       if (seen.current.has(el)) continue;
       seen.current.add(el);
       const ref = (el.matches("a") ? linkPath(el) : el.textContent)?.trim();

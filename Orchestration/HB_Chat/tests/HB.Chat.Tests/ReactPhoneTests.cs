@@ -119,6 +119,13 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
             await phone.WaitForAsync($"!document.querySelector('{Box}')", "보냄");
             var ask = Assert.Single(App.Services.GetRequiredService<RoomHub>().OutsideAsks.All(room.Id));
             Assert.Equal(("왜 그래?", "답은 $x^2$ 이에요", "codex"), (ask.Question, ask.Quotes[0].Text, Assert.Single(ask.Answers).Ai));
+            await phone.WaitForAsync("document.querySelector('.outside-card [data-state=done]')", "답 카드");
+            await ReactOutsideAskTests.AssertFitsAsync(phone, ".outside-card");
+            await Click(phone, ".outside-card .btn", "지휘자와 같이 보기");
+            await phone.WaitForAsync("document.querySelector('.outside-card-acts').textContent.includes('붙였어요')", "붙임");
+            await ReactOutsideAskTests.ShotAsync(phone, "outside-card-phone.png");
+            await Click(phone, ".outside-card button", "이어 묻기");
+            await phone.WaitForAsync($"document.querySelector('{Box}')", "이어 묻는 칸");
             phone.AssertNoErrors();
         }
         finally { OutsideApp.Allow(App); }

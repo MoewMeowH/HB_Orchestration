@@ -13,3 +13,15 @@
 .outside-quote-text { flex: 1; min-width: 0; max-height: 70px; padding-bottom: 4px; overflow-y: auto; overflow-wrap: anywhere; }
 .outside-quote .body { display: inline; font-size: inherit; line-height: inherit; } .outside-quote .body :is(p, .math, .katex-display, .katex-display > .katex, .katex-display > .katex > .katex-html) { display: inline; margin: 0; }
 .outside-quote .chip-x { flex: none; margin-top: 3px; }
+
+/* 답 카드: 말풍선 본문과 같은 폭 (아바타 28 + 사이 11) */
+.outside-card { margin-left: 39px; padding: 10px 14px 10px 13px; border: 1px solid var(--border); border-left: 3px solid var(--ochre); border-radius: var(--radius-md); background: var(--bg-surface); }
+.outside-card > .outside-quote { margin: 6px 0; }
+.outside-q { font-size: var(--chat-font-size); font-weight: 600; overflow-wrap: anywhere; }
+.outside-answer { display: block; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); border-radius: 0; overflow-wrap: anywhere; }
+.outside-answer > .who { align-items: center; margin-bottom: 6px; }
+.outside-answer-acts { display: flex; gap: 10px; } .outside-answer-acts :is(.link, .copy-raw) { font-size: 12px; }
+.outside-answer-acts .copy-raw { color: var(--accent); text-decoration: underline; opacity: 1; } .outside-answer-acts .link:disabled { opacity: .5; cursor: default; }
+.outside-note { margin-top: 6px; color: var(--ochre); font-size: 12.5px; }
+.outside-card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; } .outside-card-acts .error-line { width: 100%; }
+@media (max-width: 760px) { .outside-card { margin-left: 0; } }

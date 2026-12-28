@@ -20,12 +20,13 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
             const q = new URL(String(u), location.href).searchParams;
             if (window.failing && String(u).includes(window.failing)) throw new TypeError('시험: 끊김');
             if (window.held && String(u).includes(window.held)) await new Promise((r) => { window.release = r; });
+            if (q.get('handler') === 'OutsideAsk' && window.asks) return new Response(JSON.stringify(window.asks[q.get('ask')]));
             if (q.get('handler') !== 'MessagesJson') return real(u, o);
             const after = q.get('after'), before = q.get('before');
             const reset = after !== null && rec.filter((m) => m.line > +after).length > 50;
             const end = before === null ? rec.length : rec.filter((m) => m.line < +before).length;
             const start = after !== null && !reset ? rec.length - rec.filter((m) => m.line > +after).length : Math.max(0, end - 50);
-            return new Response(JSON.stringify({ items: rec.slice(start, end), trailing: [], lastLine: rec.at(-1)?.line ?? -1, hasMore: start > 0, reset, session: window.session ?? 's' }));
+            return new Response(JSON.stringify({ items: rec.slice(start, end), trailing: window.trail ?? [], lastLine: rec.at(-1)?.line ?? -1, hasMore: start > 0, reset, session: window.session ?? 's' }));
           };
           window.EventSource = class { static CLOSED = 2; constructor(u) { this.url = u; if (u.includes('/events/')) window.es = this; setTimeout(() => this.onopen?.()); } close() {} };
           window.emit = (...list) => list.forEach((ev) => es.onmessage({ data: JSON.stringify(ev) }));
@@ -115,6 +116,48 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         await RecordAsync(page, "say('user', 4, '`! echo hi` ```text hi```')");
         await EmitAsync(page, Stopped);
         Assert.Equal(["q", "`/review` a b", "?part", "`! echo hi` ```text hi```"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    private static object Asked(string state, string text) => new
+    {
+        id = "k1", at = "2026-01-01T00:00:00Z", question = "밖에", html = "<p>밖에</p>", quotes = Array.Empty<object>(),
+        answers = new[] { new { ai = "codex", name = "Codex", model = "", modelName = "M", state, text, html = state == "done" ? $"<p>{text}</p>" : null, startedAt = "2026-01-01T00:00:00Z" } },
+    };
+    private static string AskedEv(string state, string text) => Ev(new { kind = "outside-ask", outsideAsk = Asked(state, text) });
+    private static string AskDelta(string text) => Ev(new { kind = "outside-ask-delta", outsideId = "k1", outsideAi = "codex", text });
+    private static string AskRecord(string state, string text, int? line = null) => $"{{ key: 'outside:k1', kind: 'outside-ask', line: {line?.ToString() ?? "null"}, at: '2026-01-01T00:00:00Z', ask: {Ev(Asked(state, text))} }}";
+
+    /// <summary>지휘자가 쓰는 중에 밖에 물어도 두 말풍선이 갈라지지 않고, 답이 끝나 기록이 와도 카드는 하나다.</summary>
+    [ReactFact]
+    public async Task AskedOutsideWhileWriting_KeepsBothBubbles()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("go"), Delta("half of "), AskedEv("busy", ""), AskDelta("out"), Delta("the answer"), AskDelta("side"));
+        Assert.Equal(["q", "go", "outside", "half of the answer"], await SeenAsync(page));
+        await RecordAsync(page, "say('user', 2, 'go'), say('conductor', 3, 'half of the answer')");
+        await page.EvalAsync($"window.trail = [{AskRecord("busy", "outside")}]");
+        await EmitAsync(page, Done, Ev(new { kind = "idle" }), AskDelta(" more"));
+        Assert.Equal(["q", "go", "half of the answer", "outside more"], await SeenAsync(page));
+        await EmitAsync(page, Start("next"), Delta("n")); // 다음 턴이 시작돼도 남는다
+        Assert.Equal(["q", "go", "half of the answer", "outside more", "next", "n"], await SeenAsync(page));
+        await EmitAsync(page, AskedEv("done", "outside more!"));
+        Assert.Equal(["q", "go", "half of the answer", "outside more!", "next", "n"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>다시 붙으면 답하는 중인 것은 받은 데서 잇고, 끊긴 사이 끝난 것은 다시 받는다. 카드는 늘 하나.</summary>
+    [ReactFact]
+    public async Task AskedOutside_ReconnectsMidAnswer_AndCatchesMissedEnd()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("go"), AskedEv("busy", ""), AskDelta("a"));
+        await page.EvalAsync($"window.trail = [{AskRecord("busy", "abc")}]");
+        await EmitAsync(page, Ev(new { kind = "snapshot", busy = true, prompt = "go", text = "w", outsideAsks = new[] { Asked("busy", "abc") } }), AskDelta("d"));
+        Assert.Equal(["abcd", "go", "w"], (await SeenAsync(page))[1..]);
+        await page.EvalAsync($"window.asks = {{ k1: {Ev(Asked("done", "abcdef"))} }}");
+        await EmitAsync(page, Ev(new { kind = "snapshot", busy = true, prompt = "go", text = "w" }));
+        Assert.Equal(["abcdef", "go", "w"], (await SeenAsync(page))[1..]);
         page.AssertNoErrors();
     }
 

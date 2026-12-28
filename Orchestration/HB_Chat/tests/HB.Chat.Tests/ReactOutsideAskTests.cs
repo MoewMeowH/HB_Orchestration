@@ -194,6 +194,148 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         }
     }
 
+    private const string Card = ".outside-card";
+    private static string Said(string ai) => $"{Card} [data-ai=\"{ai}\"]";
+    private static Task<string> TextAsync(ChatPage page, string selector) => page.EvalAsync<string>($"document.querySelector({Js(selector)})?.textContent ?? ''");
+    private static Task SaysAsync(ChatPage page, string ai, string text) => page.WaitForAsync($"document.querySelector({Js(Said(ai) + " .body")})?.textContent.includes({Js(text)})", $"{ai}: {text}");
+    private static Task StateAsync(ChatPage page, string ai, string state) => page.WaitForAsync($"document.querySelector({Js(Said(ai))})?.dataset.state === '{state}'", $"{ai} {state}");
+    private static Task<string> ActsAsync(ChatPage page, string ai) => page.EvalAsync<string>($"[...document.querySelectorAll({Js(Said(ai) + " .outside-answer-acts button")})].map(b => b.textContent).join('|')");
+    private void AskNow(Room room, string question, string? codex = "", string? gemini = Neon, bool fresh = false, params OutsideQuote[] quotes) =>
+        Assert.Null(App.Services.GetRequiredService<RoomHub>().AskOutside(room.Id, question, quotes, codex, codex is null ? null : "high", gemini, fresh));
+    private static Task DeltaAsync(FakeAppServer s, string text) => s.NotifyAsync("item/agentMessage/delta", new() { ["itemId"] = "m1", ["delta"] = text });
+
+    [ReactFact]
+    public async Task Card_BothFlow_SurviveReload_ThenLookAsDrawn()
+    {
+        const string codexSaid = "프로베니우스 $\\pi$로 보면 돼요.\n\n$$\\deg(m - n\\pi) = m^2 - mn\\,a_q + n^2 q \\ge 0$$\n\n이고, 이 이차형식의 판별식이 $a_q^2 - 4q \\le 0$이라 부등식이 나와요.";
+        const string geminiSaid = "고윳값을 $\\alpha, \\beta$라 하면 $\\alpha\\beta = q$예요.\n\n$$|a_q| = |\\alpha + \\bar\\alpha| \\le 2\\sqrt{q}$$";
+        var room = App.Room("답 카드", ChatApp.User("설명해 줘", 1), ChatApp.Conductor("하세의 부등식이 성립해요.\n\n$$|a_q| \\le 2\\sqrt{q}$$", 2));
+        TaskCompletionSource more = new(), end = new();
+        var (codex, agy) = (App.CodexTurn, App.AgyTurn);
+        App.CodexTurn = async s => { await DeltaAsync(s, "코덱스 앞"); await more.Task; await DeltaAsync(s, " 코덱스 뒤"); await end.Task; await s.AgentMessageAsync("m1", codexSaid); await s.CompleteTurnAsync(); };
+        App.AgyTurn = async (line, _) => { ChatApp.AgySays(line, "제미나이 앞"); await more.Task; ChatApp.AgySays(line, " 제미나이 뒤"); await end.Task; ChatApp.AgyEnds(line, geminiSaid); };
+        try
+        {
+            await using var page = await OpenAsync(room, 1110, 800);
+            await page.WaitForAsync("document.querySelector('.ask-out')", "대화");
+            AskNow(room, "왜 성립하는지 프로베니우스로 설명해 줘", quotes: new OutsideQuote("지휘자", "12-28 21:40", "하세의 부등식이 성립해요. $|a_q| \\le 2\\sqrt{q}$"));
+            await SaysAsync(page, "codex", "코덱스 앞");
+            await SaysAsync(page, "gemini", "제미나이 앞");
+            Assert.Equal("멈춤|복사", await ActsAsync(page, "codex"));
+            Assert.True(await page.EvalAsync<bool>($"document.querySelector('{Card} .btn.primary').disabled"));
+            await page.EvalAsync("location.reload()"); // 쓰는 중에 새로 고쳐도 받은 데서 잇는다
+            await page.WaitForAsync("document.readyState === 'complete' && document.querySelector('.msg.conductor')", "새로 고침");
+            await SaysAsync(page, "codex", "코덱스 앞");
+            more.SetResult();
+            await page.WaitForAsync($"document.querySelector({Js(Said("codex") + " .body")})?.textContent.trim() === '코덱스 앞 코덱스 뒤' && document.querySelector({Js(Said("gemini") + " .body")})?.textContent.trim() === '제미나이 앞 제미나이 뒤'", "이어 흐름");
+            end.SetResult();
+            await StateAsync(page, "codex", "done");
+            await StateAsync(page, "gemini", "done");
+            await page.WaitForAsync($"document.querySelectorAll('{Card} .outside-answer .katex-display').length === 2", "수식");
+            Assert.Equal(1, await page.EvalAsync<int>($"document.querySelectorAll('{Card}').length"));
+            Assert.Equal("이어 묻기|복사", await ActsAsync(page, "codex"));
+            Assert.StartsWith("지휘자 12-28 21:40: ", await TextAsync(page, Card + " .outside-quote"));
+            Assert.Contains("high · ", await TextAsync(page, Said("codex") + " .detail"));
+            await page.EvalAsync("document.activeElement.blur()");
+            await AssertFitsAsync(page, Card);
+            await ShotAsync(page, "outside-card.png");
+            page.AssertNoErrors();
+        }
+        finally { more.TrySetResult(); end.TrySetResult(); (App.CodexTurn, App.AgyTurn) = (codex, agy); }
+        await using var narrow = await OpenAsync(room, 384, 800);
+        await narrow.WaitForAsync($"document.querySelectorAll('{Card} .outside-answer .katex-display').length === 2", "좁은 창의 카드");
+        await AssertFitsAsync(narrow, Card);
+        await ShotAsync(narrow, "outside-card-narrow.png");
+    }
+
+    [ReactFact]
+    public async Task Card_Stop_Again_FollowUp()
+    {
+        var room = App.Room("멈춤", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        var agy = App.AgyTurn;
+        App.AgyTurn = async (line, ct) => { ChatApp.AgySays(line, "쓰다 만"); await Task.Delay(-1, ct); };
+        try
+        {
+            await using var page = await OpenAsync(room);
+            await page.WaitForAsync("document.querySelector('.ask-out')", "대화");
+            AskNow(room, "첫 물음");
+            await SaysAsync(page, "gemini", "쓰다 만");
+            await StateAsync(page, "codex", "done");
+            await ClickAsync(page, Said("gemini") + " button", "멈춤");
+            await StateAsync(page, "gemini", "stopped");
+            Assert.StartsWith("다시 묻기|", await ActsAsync(page, "gemini"));
+            Assert.Equal("멈췄어요.", await TextAsync(page, Said("gemini") + " .outside-note"));
+            App.AgyTurn = agy;
+            await ClickAsync(page, Said("gemini") + " button", "다시 묻기");
+            await StateAsync(page, "gemini", "done");
+            Assert.Equal("제미나이 답", (await TextAsync(page, Said("gemini") + " .body")).Trim());
+
+            // 이어 묻기: 그 AI만 고른 채로, 둘에게는 둘 다 — 기억해 둔 고른 것은 그대로
+            await ClickAsync(page, Said("gemini") + " button", "이어 묻기");
+            await ReadyAsync(page);
+            Assert.StartsWith("false|", await ValuesAsync(page));
+            Assert.Contains("|true|" + Neon, await ValuesAsync(page));
+            await ClickAsync(page, Card + " .btn", "둘에게 이어 묻기");
+            await page.WaitForAsync($"document.querySelectorAll('{Box} input:checked').length === 2", "둘 다");
+            await ClickAsync(page, Said("codex") + " button", "이어 묻기");
+            await TypeAsync(page, Ask, "둘째 물음");
+            await page.WaitForAsync($"!document.querySelector('{Send}').disabled", "보낼 수 있음");
+            await ClickAsync(page, Send);
+            await page.WaitForAsync($"document.querySelectorAll('{Card}').length === 2 && document.querySelectorAll('{Card}')[1].querySelector('[data-state=done]')", "둘째 카드");
+            Assert.Equal("codex", Assert.Single((await AskedAsync(room, 2)).Answers).Ai);
+
+            // 새 대화로 물으면 앞의 대화는 더 이을 수 없다
+            Assert.Equal("이어 묻기|복사", await ActsAsync(page, "gemini"));
+            App.AgyTurn = (line, ct) => { line("""{"event":"init","conversation_id":"c-2"}"""); ChatApp.AgyEnds(line, "새 답"); return Task.CompletedTask; };
+            AskNow(room, "새 대화", codex: null, fresh: true);
+            await page.WaitForAsync($"document.querySelectorAll('{Card}').length === 3 && document.querySelectorAll('{Card}')[2].querySelector('[data-state=done]')", "셋째 카드");
+            Assert.Equal(("이어 묻기|복사|이어 묻기|복사", "복사|이어 묻기|복사"), (await ActsAsync(page, "codex"), await ActsAsync(page, "gemini")));
+            Assert.DoesNotContain("둘에게", await TextAsync(page, Card));
+            Assert.True(await page.EvalAsync<bool>("localStorage.getItem('hbchat.outside') === null"));
+            page.AssertNoErrors();
+        }
+        finally { App.AgyTurn = agy; }
+    }
+
+    [ReactFact]
+    public async Task Card_ShareOnlyAttaches_NoRunButton_MenuAsksOther()
+    {
+        const string said = "이렇게 해요 [파일](a/b.md):\n\n```cmd\ndir\n```\n\n`x.cs` $x^2$";
+        var room = App.Room("같이 보기", ChatApp.User("질문", 1), ChatApp.Conductor("```cmd\ndir\n```", 2));
+        var codex = App.CodexTurn;
+        App.CodexTurn = async s => { await s.AgentMessageAsync("m1", said); await s.CompleteTurnAsync(); };
+        try
+        {
+            await using var page = await OpenAsync(room);
+            await page.WaitForAsync("document.querySelector('.msg.conductor .run-cmd')", "지휘자 글에는 실행 단추");
+            AskNow(room, "어떻게?");
+            await StateAsync(page, "codex", "done");
+            await StateAsync(page, "gemini", "done");
+            await page.WaitForAsync($"document.querySelector('{Card} pre .copy')", "코드 꾸밈");
+            Assert.False(await page.EvalAsync<bool>($"!!document.querySelector('{Card} .run-cmd')"));
+            var at = await page.EvalAsync<string>("location.href");
+            await ClickAsync(page, Said("codex") + " .body a");
+            Assert.Equal(at, await page.EvalAsync<string>("location.href"));
+
+            await ClickAsync(page, Card + " .btn", "지휘자와 같이 보기");
+            await page.WaitForAsync($"document.querySelector('{Card} .btn.primary').disabled && document.querySelector('{Card}-acts').textContent.includes('붙였어요')", "붙임");
+            Assert.Contains("밖에 물은 답.md", await TextAsync(page, ".composer"));
+            Assert.DoesNotContain("같이", await page.EvalAsync<string>("[...document.querySelectorAll('.msg.user')].map(e => e.textContent).join()")); // 보내지 않았다
+            Assert.False(App.Services.GetRequiredService<RoomHub>().IsBusy(room.Id));
+
+            await MenuAsync(page, Said("codex") + " .body", pick: true);
+            await page.WaitForAsync($"document.querySelector('{Box} .outside-quote')", "옮긴 답");
+            Assert.StartsWith("Codex ", await TextAsync(page, Box + " .outside-quote"));
+            await ReadyAsync(page);
+            await ClickAsync(page, Send);
+            await page.WaitForAsync($"!document.querySelector('{Box}')", "보냄");
+            var quote = Assert.Single((await AskedAsync(room, 2)).Quotes);
+            Assert.Equal(("Codex", said), (quote.Who, quote.Text));
+            page.AssertNoErrors();
+        }
+        finally { App.CodexTurn = codex; }
+    }
+
     /// <summary>칸 안의 것이 창 폭을 넘거나 칸에서 옆으로 삐져나오지 않는다.</summary>
     internal static async Task AssertFitsAsync(ChatPage page, string box) =>
         Assert.Equal("", await page.EvalAsync<string>($"(() => {{ const at = document.querySelector('{box}'), r = at.getBoundingClientRect(); return [at, ...at.querySelectorAll('button, select, input, textarea, .outside-quote')].filter(e => {{ const b = e.getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1 || b.left < 0 || b.right > innerWidth; }}).map(e => e.outerHTML.slice(0, 80)).join(' ') + (document.documentElement.scrollWidth > innerWidth ? '창이 옆으로 굴러감' : ''); }})()"));

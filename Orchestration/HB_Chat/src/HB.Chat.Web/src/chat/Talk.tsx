@@ -19,6 +19,8 @@ import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
 import { asks, Message } from "./Messages";
+import type { OutsideAi } from "./OutsideAsk";
+import { allAsks, AsksContext, lastThreads } from "./OutsideCard";
 import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
 import { askUndo, UndoDialog, UndoneLine } from "./Undo";
@@ -36,13 +38,13 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 
 interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onSideAsk: (q: Quote) => void; onOutsideAsk: (q: Quote) => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onSideAsk: (q: Quote) => void; onOutsideAsk: (q: Quote) => void; onOutsideMore: (ais: OutsideAi[]) => void; onAttached: () => void; onSay: (text: string) => Promise<boolean>; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
   /** 마지막으로 파일이나 명령을 남긴 답. */
   changed: TurnChangesJson | undefined; onChanged: (answer: TurnChangesJson) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onSideAsk, onOutsideAsk, onSay, onPick, onFile, onRun, changed, onChanged }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onSideAsk, onOutsideAsk, onOutsideMore, onAttached, onSay, onPick, onFile, onRun, changed, onChanged }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
@@ -197,6 +199,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const canSay = !!chat && chat.trashDays == null, canRun = canSay && !phone;
   const runs = useMemo(() => (canRun ? { room, busy: shellBusy, onRan: () => { feed.current!.scrollTop = feed.current!.scrollHeight; } } : null), [canRun, room, shellBusy, feed]);
 
+  const { items, trailing } = s;
+  const threads = useMemo(() => lastThreads(allAsks([...items, ...trailing], s.asks)), [items, trailing, s.asks]);
+  const canAsk = !!chat?.canAskOutside, maxAttached = canSay ? chat.maxAttachments : 0;
+  const outsides = useMemo(() => ({ asks: s.asks, threads, canAsk, maxAttached, onAttached }), [s.asks, threads, canAsk, maxAttached, onAttached]);
+
   const onKeyDown = (e: KeyboardEvent) => { // 인라인 코드에 단 파일 표시 — 링크(a)는 브라우저가 누르기로 바꿔 준다
     const file = e.key === "Enter" && !(e.target as Element).matches("a") && fileAt(e.target as Element);
     if (file) { e.preventDefault(); onFile(file); }
@@ -208,6 +215,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
     if (at.closest(".ask-out")) { const q = wholeOf(at.closest(".msg")!); if (q) onOutsideAsk(q); return; }
+    const more = at.closest<HTMLElement>("[data-ais]")?.dataset.ais;
+    if (more) { onOutsideMore(more.split(" ") as OutsideAi[]); return; }
     if (at.closest(".undo")) { setUndoing(askUndo(room)); return; }
     const say = asks[Number(at.closest<HTMLElement>("[data-say]")?.dataset.say)];
     if (say) {
@@ -231,13 +240,15 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (link.dataset.open) onPick(link.dataset.open);
     else if (image) setShot({ src: link.href, label: image.alt || "첨부 그림" });
     else if (href.startsWith("#md-")) goHeading(link, href); // 다른 말풍선의 같은 제목으로 가지 않게
-    else if (!link.closest(".live-text") || /^[a-z][a-z0-9+.-]*:/i.test(href)) return; // 흐르는 글의 파일 링크는 아직 확인하지 않아 갈 곳이 없다
+    else if (!link.closest(".live-text, .outside-card") || /^[a-z][a-z0-9+.-]*:/i.test(href)) return; // 흐르는 글의 파일 링크는 아직 확인하지 않았고 밖에 물은 답의 것은 이 폴더의 파일이 아니라 갈 곳이 없다
     e.preventDefault();
   };
 
   /** 말풍선 통째 — 자르지 않은 원문 Markdown. 원문이 아직 없으면(답하는 중) 화면의 글. */
   const wholeOf = (msg: HTMLElement): Quote | null => {
-    const { key, line } = msg.dataset;
+    const { key, line, ask, ai } = msg.dataset;
+    const answer = ask && allAsks([...s.items, ...s.trailing], s.asks).find((a) => a.id === ask)?.answers.find((a) => a.ai === ai);
+    if (answer) return answer.text.trim() ? { ...saidBy(msg), text: answer.text.trim() } : null;
     const m = [...s.items, ...s.trailing, ...s.live.flatMap((i) => (i.kind === "run" ? [i.run] : []))]
       .find((m) => m.raw && (key ? m.key === key : m.kind !== "run" && String(m.line) === line)); // 끼운 실행의 line은 다음 말의 줄이다
     const text = m ? hideTags(m.raw!).trim() : bodyText(msg);
@@ -291,10 +302,10 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
-        <MovedContext value={onMoved}>
+        <MovedContext value={onMoved}><AsksContext value={outsides}>
           <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy || phone ? null : s.undoLine} ask={canSay && !s.busy} outside={!!chat?.canAskOutside && !s.busy} asked={asked} made={s.busy || !changed || changed.line !== s.undoLine ? "" : madeText(changed)} /></RunContext>
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} compacting={s.compacting} movedAt={s.movedAt} onClose={onClose} />
-        </MovedContext>
+        </AsksContext></MovedContext>
         {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}
         {s.cut && !s.busy && <CutLine key={s.cut.id} room={room} cut={s.cut} />}
         {s.unity && !s.busy && <UnityCheckLine key={s.unity.id} room={room} line={s.unity} />}
@@ -335,7 +346,7 @@ const madeText = (a: TurnChangesJson) => {
 /** 이름은 프로필이 아니라 고정 — 인용은 지휘자에게 가는 글이다. 외부 · 서브에이전트의 답은 그 이름으로. */
 const saidBy = (msg: Element) => ({
   who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : msg.matches(".conductor") ? "지휘자" : msg.querySelector(".who b")!.textContent,
-  when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
+  when: ((msg.closest(".outside-card") ?? msg).querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
 });
 const cutTo = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars).replace(/[\uD800-\uDBFF]$/, "")}…` : text); // 이모지를 반으로 가르지 않게
 

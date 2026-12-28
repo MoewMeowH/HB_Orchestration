@@ -6,6 +6,7 @@ import { mini, phone, roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { DocCard, Download } from "./DocCard";
 import { hideTags, relayName } from "./live";
+import { OutsideCard } from "./OutsideCard";
 import { ConductorBody } from "./RunCmd";
 
 export function Avatar({ who }: { who: PersonJson }) {
@@ -56,7 +57,7 @@ export function Bubble({ cls, id, who, name, note, at, line, reply, undo, raw, l
 const ReplyButton = () => <button type="button" className="reply" title="이 말에 답장 (인용)">답장</button>;
 
 /** 원문 Markdown 복사 (화면 글자가 아니다). 스티커 태그는 앱 표시라 뺀다. */
-function CopyRaw({ raw }: { raw: string }) {
+export function CopyRaw({ raw }: { raw: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => void navigator.clipboard.writeText(hideTags(raw).trim()).then(() => {
     setCopied(true);
@@ -128,7 +129,7 @@ export const Message = memo(function Message({ m, room, undo, ask, made, outside
       );
     }
     case "files": return <Files id={m.key} who={m.who!} at={m.at} note={m.text} files={m.files ?? []} />;
-    case "outside-ask": return null;
+    case "outside-ask": return <OutsideCard room={room} ask={m.ask!} />;
     case "answer":
       return (
         <Bubble cls="user answer" id={m.key} who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply

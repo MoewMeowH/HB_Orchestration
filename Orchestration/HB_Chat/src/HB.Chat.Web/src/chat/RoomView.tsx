@@ -58,7 +58,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   const [finding, setFinding] = useState(0); // 0이면 닫힘. Ctrl+F를 누를 때마다 는다
   const closeFind = () => { setFinding(0); setSpot({ from: reveal, to: null }); composer.current?.focus(); };
   const patchChat = (saved: Partial<ChatJson>) => setChat((c) => c && { ...c, ...saved });
-  const reloadChat = () => setRefresh((n) => n + 1);
+  const reloadChat = useCallback(() => setRefresh((n) => n + 1), []);
 
   useEffect(() => attachShot(room), [room]);
   useEffect(() => {
@@ -210,7 +210,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onSideAsk={(q) => sideAsk.current?.open(q)} onOutsideAsk={(q) => outsideAsk.current?.open(q)} onSay={(text) => composer.current!.say(text)} onPick={onPick} onFile={openFile} onRun={openRun} changed={answers.at(-1)} onChanged={openAnswer}>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onSideAsk={(q) => sideAsk.current?.open(q)} onOutsideAsk={(q) => outsideAsk.current?.open(q)} onOutsideMore={(ais) => outsideAsk.current?.open(undefined, ais)} onAttached={reloadChat} onSay={(text) => composer.current!.say(text)} onPick={onPick} onFile={openFile} onRun={openRun} changed={answers.at(-1)} onChanged={openAnswer}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}

@@ -8,6 +8,7 @@ import { useNow } from "../shared/useNow";
 import { displayText, relayName, type Kind, type LiveItem } from "./live";
 import { LiveText } from "./LiveText";
 import { Answers, Bubble, Chips, Files, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
+import { OutsideCard } from "./OutsideCard";
 
 const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
 const dots = <span className="typing" role="img" aria-label="입력 중"><i /><i /><i /></span>;
@@ -73,6 +74,7 @@ export const Item = memo(function Item({ i, room, people, open = false }: { i: L
     }
     case "run": return <Message m={i.run} room={room} />;
     case "files": return <Files id={i.key} who={people?.conductor ?? nobody("지휘자", "C")} at={i.shown.at} note={i.shown.note} files={i.shown.files} />;
+    case "ask": return <OutsideCard room={room} ask={i.ask} />;
     case "line": return <div className={i.warn ? "live-line denied" : "live-line"}>{i.text}{i.room && <> <OpenRoom id={i.room} /></>}</div>;
     case "task": return <TaskLine t={i.task} />;
     case "sub": return <SubBubble b={i.sub} who={people?.subagents[i.sub.agent ?? ""]} />;

@@ -1,4 +1,4 @@
-import type { ChipJson, LiveEvent, MessageJson, QueuedMessage, ShownView, SubagentBubble, TaskEvent } from "../api-types";
+import type { ChipJson, LiveEvent, MessageJson, OutsideAskJson, QueuedMessage, ShownView, SubagentBubble, TaskEvent } from "../api-types";
 
 /** 진행 중인 턴의 한 칸. 기록(MessageJson)이 오면 그것으로 바뀐다. */
 export type LiveItem = { key: string } & (
@@ -14,6 +14,8 @@ export type LiveItem = { key: string } & (
   | { kind: "sub"; sub: SubagentBubble }
   /** open은 아직 답하지 않은 질문. */
   | { kind: "card"; id: string; open: boolean }
+  /** 답하는 중에 밖에 물은 것. key는 기록의 카드와 같다. */
+  | { kind: "ask"; ask: OutsideAskJson }
   | { kind: "shell"; command: string; output: string; state?: string; ok?: boolean }
 );
 /** 입력칸 위에서 기다리는 말. steered는 답하는 중에 넣었는데 지휘자가 아직 읽지 않은 것. */
@@ -53,6 +55,11 @@ function openTalk(items: LiveItem[]): Kind<"talk"> | undefined {
   return last?.kind === "talk" && !last.narration ? last : undefined;
 }
 const swapLast = (items: LiveItem[], next: LiveItem) => [...items.slice(0, -1), next];
+/** 답과 상관없는 때에 온 것 — 쓰던 말풍선을 나누지 않게 그 앞에. */
+function aside(items: LiveItem[], next: LiveItem): LiveItem[] {
+  const talk = openTalk(items);
+  return talk ? [...items.slice(0, -1), next, talk] : [...items, next];
+}
 const swap = (items: LiveItem[], next: LiveItem) => items.map((i) => (i.key === next.key ? next : i));
 
 /** 알림 하나를 진행 칸에 반영한다. 턴의 시작 · 끝 · 다시 붙기는 store.ts가 한다. */
@@ -74,11 +81,8 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
     case "said": return [...items, item({ kind: "user", text: ev.text ?? "" })]; // 답하는 중에 넣은 말을 지금 읽었다
     case "narration": return [...items, item({ kind: "talk", text: ev.text ?? "", chips: [], narration: true })];
     case "denied": return [...items, item({ kind: "line", text: `거절됨 — ${ev.text ?? ""}`, warn: true, recorded: !!ev.logged })];
-    case "background-closed": { // 답과 상관없는 때에 온다 — 쓰던 말풍선을 나누지 않게 그 앞에
-      const line = item({ kind: "line", text: ev.text ?? "", warn: true, recorded: !!ev.logged });
-      const talk = openTalk(items);
-      return talk ? [...items.slice(0, -1), line, talk] : [...items, line];
-    }
+    case "background-closed": return aside(items, item({ kind: "line", text: ev.text ?? "", warn: true, recorded: !!ev.logged }));
+    case "outside-ask": return aside(items, item({ kind: "ask", ask: ev.outsideAsk! }, askKey(ev.outsideAsk!.id)));
     case "repeat": return [...items, item({ kind: "line", text: ev.text ?? "", warn: true, recorded: !!ev.logged })];
     case "retry": return [...items, item({ kind: "line", text: ev.text ?? "" })];
     case "room-opened": return [...items, item({ kind: "line", text: ev.text ?? "", recorded: true, room: ev.detail ?? "" })];
@@ -115,6 +119,7 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
 }
 
 export const filesKey = (ev: LiveEvent) => `files:${ev.files!.id}`;
+export const askKey = (id: string) => `outside:${id}`;
 
 const findSub = (items: LiveItem[], id: string | null | undefined) => items.find((i): i is Kind<"sub"> => i.kind === "sub" && i.sub.taskId === id);
 const subItem = (sub: SubagentBubble) => item({ kind: "sub", sub }, `sub:${sub.taskId}`);
@@ -141,6 +146,7 @@ export function afterTurn(items: LiveItem[], ok: boolean, shown: (key: string) =
       case "shell": return !i.state;
       case "task": return i.task.kind !== "local_bash";
       case "run": return !shown(i.run.key);
+      case "ask": return !shown(i.key);
       case "line": return !i.recorded;
       case "card": return !ok && i.open;
       default: return false;
