@@ -47,16 +47,24 @@ public static class CodexThreads
 /// Codex 설정: Codex 방을 만들 수 있는 작업 폴더 — 데이터 폴더 codex.json, 기본은 아무 데도 없음.
 /// Codex는 읽기 전용이어도 디스크 전체를 읽을 수 있어(실측), 사용자가 고른 작업 폴더에서만 Codex 방을 만든다.
 /// </summary>
+public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null) : WorkspaceSwitches(dataFolder, "codex.json", pathOf);
+
+/// <summary>
+/// 밖에 물어보기 설정: 방의 글을 OpenAI · Google로 보내 물을 수 있는 작업 폴더 — 데이터 폴더 outside-ask.json, 기본은 아무 데도 없음.
+/// </summary>
+public sealed class OutsideAskSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null) : WorkspaceSwitches(dataFolder, "outside-ask.json", pathOf);
+
+/// <summary>사용자가 작업 폴더마다 켜는 것 — 데이터 폴더의 파일 하나, 기본은 아무 데도 없음.</summary>
 /// <remarks>
 /// 허용은 이름 + 그때의 경로로 저장한다 — 같은 이름이 다른 경로로 바뀌면(작업 폴더를 빼고 다시 더함 · 설정 파일 수정) 다시 고르기 전까지 꺼진다
 /// (59063d4106 C5 · Codex 리뷰: "디스크 전체 읽기" 동의가 폴더에 묶이게). pathOf가 없으면(시험) 이름만 본다.
 /// </remarks>
-public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null)
+public abstract class WorkspaceSwitches(Func<string> dataFolder, string file, Func<string, string?>? pathOf)
 {
     /// <summary>모든 인스턴스가 같은 잠금 (실행 쪽은 실행마다 새로 만든다 — 59063d4106 C4).</summary>
     private static readonly Lock _gate = new();
 
-    private string FilePath() => Path.Combine(dataFolder(), "codex.json");
+    private string FilePath() => Path.Combine(dataFolder(), file);
 
     private static string Normal(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 

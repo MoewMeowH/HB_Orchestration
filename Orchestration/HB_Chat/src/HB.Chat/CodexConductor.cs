@@ -13,7 +13,11 @@ namespace HB.Chat;
 public sealed record CodexTurnSpec(
     string Workspace, string? Model, string? Effort, string ApprovalPolicy, string? Sandbox,
     string? ThreadId, string Rules, string Input,
-    IReadOnlyList<string> Overrides, IReadOnlyDictionary<string, string> Env);
+    IReadOnlyList<string> Overrides, IReadOnlyDictionary<string, string> Env)
+{
+    /// <summary><see cref="CodexConductor.DisabledFeatures"/> 말고도 이 턴에서 끌 기능.</summary>
+    public IReadOnlyList<string> Disable { get; init; } = [];
+}
 
 /// <summary>실행기가 부르는 쪽 — 설정 모양 · 알림 · 서버 요청(승인)을 맡는다.</summary>
 public interface ICodexTurnHost
@@ -99,10 +103,11 @@ public static class CodexConductor
         ["hooks", "plugins", "remote_plugin", "apps", "browser_use", "browser_use_external", "computer_use", "in_app_browser"];
 
     /// <summary>app-server 인자: <c>app-server --disable …</c> + 덮는 값 <c>-c 키=값</c>.</summary>
-    public static IReadOnlyList<string> Args(IReadOnlyList<string> overrides)
+    /// <param name="disable"><see cref="DisabledFeatures"/> 말고 더 끌 기능.</param>
+    public static IReadOnlyList<string> Args(IReadOnlyList<string> overrides, IReadOnlyList<string>? disable = null)
     {
         var args = new List<string> { "app-server" };
-        foreach (var feature in DisabledFeatures) args.AddRange(["--disable", feature]);
+        foreach (var feature in DisabledFeatures.Concat(disable ?? [])) args.AddRange(["--disable", feature]);
         foreach (var o in overrides) args.AddRange(["-c", o]);
         return args;
     }
@@ -112,7 +117,7 @@ public static class CodexConductor
         ICodexProcess proc;
         try
         {
-            proc = start(Args(spec.Overrides), spec.Workspace, spec.Env);
+            proc = start(Args(spec.Overrides, spec.Disable), spec.Workspace, spec.Env);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {

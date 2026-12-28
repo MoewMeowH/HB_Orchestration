@@ -10,7 +10,7 @@ namespace HB.Chat.Pages;
 /// </summary>
 public sealed partial class SettingsModel(
     RoomStore store, RoomHub hub, ChatTranscripts transcripts, IOptions<ChatOptions> options,
-    ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
+    ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, OutsideAskSettings outsideSettings, CliVersions cliVersions, CliTools cliTools,
     AgyRelay agy, Snippets snippets, RepoAdder repos, RemoteDevices remoteDevices, RemoteEntrance entrance, RemoteLink remoteLink) : PageModel
 {
     // ---- agy 헤드리스 실행 (설정 검사 · 카나리 · 켜기) — 앱은 전역 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
@@ -104,6 +104,22 @@ public sealed partial class SettingsModel(
             return Page();
         }
         return Redirect("/Settings?done=codex");
+    }
+
+    /// <summary>밖에 물어볼 수 있는 작업 폴더 저장 — 허용 목록에 있는 이름만.</summary>
+    public IActionResult OnPostOutsideWorkspaces(string[]? names)
+    {
+        var known = options.Value.AllWorkspaces.Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            outsideSettings.Save((names ?? []).Where(known.Contains));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error = $"밖에 물어보기 설정을 저장하지 못했어요: {ex.Message}";
+            return Page();
+        }
+        return Redirect("/Settings?done=outside");
     }
 
     /// <summary>화면 테마 저장 (5차 a). 저장하면 열린 화면이 방을 다시 연다 — 데스크톱 앱은 같은 신호로 /api/appearance를 다시 읽는다.</summary>
@@ -246,6 +262,7 @@ public sealed partial class SettingsModel(
         "mcp-always-on" => "모든 방에 기본으로 켰어요 — 다음 말부터 붙어요 (방 연결 탭에서 그 방만 끌 수 있음).",
         "mcp-always-off" => "모든 방 기본 켬을 껐어요 — 방에서 직접 켠 방만 남아요.",
         "codex" => "Codex 방을 만들 수 있는 작업 폴더를 저장했어요.",
+        "outside" => "밖에 물어볼 수 있는 작업 폴더를 저장했어요 — 열려 있던 방은 새로 고치면 보여요.",
         "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨어요 — 방의 다음 실행부터 적용돼요.",
         "appwrites-added" => "늘 허용 폴더를 더했어요.",
         "appwrites-removed" => "늘 허용 폴더를 뺐어요 — 그 폴더 쓰기는 다시 카드로 물어요.",

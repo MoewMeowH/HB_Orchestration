@@ -46,6 +46,7 @@ public sealed record AgyJson(bool Enabled, bool TelemetryOff, string? LoadError,
     string CurrentFolder, string? RelayProblem, string RunModeFolder, bool Busy, int ArchiveCount, string RelaySettings, IReadOnlyList<string> Problems, string? RelayText,
     string GlobalSettings, IReadOnlyList<string> Warnings, string SuggestedText, bool OpenSuggestion, string? LastCanary);
 
+/// <summary>작업 폴더마다 켜는 것 (Codex 방 · 밖에 물어보기).</summary>
 public sealed record CodexFolderJson(string Name, bool On);
 
 /// <summary>앱에서 더한 MCP 서버 한 줄 — env · headers는 이름만 (Command는 AppMcpStore.Describe).</summary>
@@ -57,6 +58,7 @@ public sealed record McpImportJson(string Scope, string Name, string Command, bo
 public sealed record ConnectJson(IReadOnlyList<CliToolJson> Tools, bool ToolsBusy, DateTimeOffset? ToolsCheckedAt, CliUpdateJson? LastUpdate,
     IReadOnlyList<PathJson> Paths, string? PathsError, CliJson Cli, AgyJson Agy,
     string? CodexError, string? CodexExe, IReadOnlyList<string> CodexModels, IReadOnlyList<CodexFolderJson> CodexFolders,
+    string? OutsideError, string? OutsideGeminiOff, IReadOnlyList<CodexFolderJson> OutsideFolders,
     string? McpError, IReadOnlyList<string> McpWarnings, IReadOnlyList<AppMcpJson> Mcp, IReadOnlyList<McpImportJson> Imports);
 
 /// <summary>상태 하나의 표정 — Tag는 저장한 스티커(없으면 null).</summary>
@@ -110,7 +112,7 @@ public sealed partial class SettingsModel
             o.AppMcp?.All().Count ?? 0, PhoneAddress is null ? null : remoteDevices.All().Count,
             Count(saved.LoadError is not null),
             Count(WorkspaceLoadError is not null, UnityLoadError is not null, o.UnityCheck?.LoadError is not null, AppWrites?.LoadError is not null),
-            Count(entrance.Closed is not null, remoteDevices.LoadError is not null, McpLoadError is not null, o.AppPaths?.LoadError is not null, codexSettings.LoadError is not null,
+            Count(entrance.Closed is not null, remoteDevices.LoadError is not null, McpLoadError is not null, o.AppPaths?.LoadError is not null, codexSettings.LoadError is not null, outsideSettings.LoadError is not null,
                 AgyLoadError is not null || state.Enabled && agy.LastVersion is { } v && !AgyRelay.Verified(state, v))));
     }
 
@@ -148,6 +150,7 @@ public sealed partial class SettingsModel
             PathRows(), options.Value.AppPaths!.LoadError, CliRow(), AgyRow(),
             codexSettings.LoadError, CodexExe, [.. CodexModelList.Select(m => m.Name)],
             [.. AllWorkspaceList.Select(w => new CodexFolderJson(w.Name, CodexWorkspaces.Contains(w.Name, StringComparer.OrdinalIgnoreCase)))],
+            outsideSettings.LoadError, agy.WhyNotAsk(), [.. AllWorkspaceList.Select(w => new CodexFolderJson(w.Name, outsideSettings.Workspaces().Contains(w.Name, StringComparer.OrdinalIgnoreCase)))],
             McpLoadError, McpWarnings, [.. McpRows.Select(m => new AppMcpJson(m.Name, m.Transport, m.Command, m.Rooms, m.Secrets, m.AlwaysOn))],
             [.. McpImports.Select(i => new McpImportJson(i.Scope, i.Name, AppMcpStore.Describe(i.Entry),
                 McpRows.Any(m => string.Equals(m.Name, i.Name, StringComparison.OrdinalIgnoreCase))))]));

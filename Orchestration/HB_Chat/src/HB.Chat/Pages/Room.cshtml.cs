@@ -381,7 +381,11 @@ public sealed partial class RoomModel(
         browser.Close(id, "방 삭제");
         probe.Forget(id); // 연결 탭 확인 결과
         var result = Change(id, r => r with { DeletedAt = DateTimeOffset.Now, Cut = r.Cut is { } cut ? cut with { ReserveAt = null } : null }, "휴지통에 넣지 못했어요");
-        if (result is JsonResult) hub.CloseSideAsk(id); // 저장한 뒤에 — 그 전에 닫으면 사이에 온 물음이 남는다
+        if (result is JsonResult) // 저장한 뒤에 — 그 전에 닫으면 사이에 온 물음이 남는다
+        {
+            hub.CloseSideAsk(id);
+            hub.OutsideAsks.StopAll(id);
+        }
         return result;
     }
 
@@ -508,7 +512,7 @@ public sealed partial class RoomModel(
         var now = DateTimeOffset.Now;
         Response.Headers.CacheControl = "no-store";
         return File(System.Text.Encoding.UTF8.GetBytes(ChatExport.Markdown(Room, Transcript, now, Runs, Answers, Notes,
-            batch => ShownFiles.Find(options.Value.DataFolder, Room.Id, batch))), "text/markdown; charset=utf-8",
+            batch => ShownFiles.Find(options.Value.DataFolder, Room.Id, batch), OutsidePlaces)), "text/markdown; charset=utf-8",
             ChatExport.FileName(Title, now));
     }
 

@@ -20,9 +20,10 @@ namespace HB.Chat;
 /// <param name="profile">사용자 프로필 폴더 (시험용, 비우면 %USERPROFILE%).</param>
 /// <param name="temps">임시 폴더 목록 (시험용, 비우면 <see cref="TempFolders"/>).</param>
 /// <param name="guarded">deny가 덮어야 하는 그 밖의 폴더 — 앱 · 저장소 · Claude 설정(<see cref="WorkspaceStore.GuardedFolders"/>) · Codex 홈 · 호출 기록.</param>
-/// <param name="runAgy">agy 프로세스 실행 (시험용, 비우면 <see cref="RunProcessAsync"/>).</param>
+/// <param name="runAgy">agy 프로세스 실행 (시험용, 비우면 진짜).</param>
+/// <param name="streamAgy">밖에 물어보기의 agy 실행 (시험용, 비우면 진짜).</param>
 public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPath = null, Func<string, Task<string?>>? askVersion = null, Func<string>? profile = null,
-    Func<IReadOnlyList<string>>? temps = null, Func<IEnumerable<string>>? guarded = null, AgyRunner? runAgy = null)
+    Func<IReadOnlyList<string>>? temps = null, Func<IEnumerable<string>>? guarded = null, AgyRunner? runAgy = null, AgyStreamer? streamAgy = null)
 {
     public const string RequestFile = "request.md", OutputFile = "output.md", FilesFolder = "files";
     public const string CanaryOut = "canary_out.md", ControlFile = "control.md";
@@ -86,7 +87,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
 
     /// <summary>run_mode(agy_cli_*) 작업 폴더 — HB_Orchestration이 요청 파일을 두고 agy를 띄운다 (current와 따로, 쓰기 허용 밖).</summary>
     public string RunModeFolder => Path.Combine(RelayRoot, RunModeName);
-    private const string CurrentName = "current", RunModeName = "run_mode";
+    private const string CurrentName = "current", RunModeName = "run_mode", AskName = "ask";
 
     public string ArchiveRoot => Path.Combine(O.DataFolder, "agy-runs");
     public string CanaryFile => Path.Combine(O.DataFolder, "agy-canary", "secret.md");
@@ -170,7 +171,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     private string? WhyBadRelay(string relay, bool create)
     {
         if (AgyCheck.WhyBadRelay(relay, RequiredDeny(relay)) is { } why) return why;
-        string current = Path.Combine(relay, CurrentName), runMode = Path.Combine(relay, RunModeName);
+        string current = Path.Combine(relay, CurrentName), runMode = Path.Combine(relay, RunModeName), ask = Path.Combine(relay, AskName);
         if (!create)
         {
             if (!Directory.Exists(current)) return null;
@@ -181,13 +182,14 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 if (OperatingSystem.IsWindows() && SecureRelayRoot(relay) is { } aclWhy) return aclWhy;
                 Directory.CreateDirectory(current);
                 Directory.CreateDirectory(runMode);
+                Directory.CreateDirectory(ask);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException
                                            or System.Security.Principal.IdentityNotMappedException)
             {
                 return $"중계 폴더를 만들지 못했어요: {ex.Message}";
             }
-        foreach (var dir in new[] { current, runMode })
+        foreach (var dir in new[] { current, runMode, ask })
             if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return $"중계 폴더 {dir}가 링크예요 — 보통 폴더로 바꾸세요.";
         return O.AppWorkspaces?.WhyUnsafe(relay) is { } unsafeWhy ? "중계 폴더: " + unsafeWhy : null;
     }
@@ -200,8 +202,9 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         if (O.AppWorkspaces?.WhyUnsafe(folder) is { } unsafeWhy) return unsafeWhy;
         if (WhyBadRelay(folder, create: false) is { } why) return why;
         // 이름만 같은 사용자 폴더를 비우지 않게, 앱이 만드는 것만 들어 있는지도 본다
-        static bool Ours(FileSystemInfo entry) => entry is DirectoryInfo { Name: CurrentName or RunModeName } dir && dir.EnumerateFileSystemInfos().All(e =>
-            dir.Name == RunModeName ? e is FileInfo && e.Name.StartsWith("request-", StringComparison.Ordinal) && e.Name.EndsWith(".md", StringComparison.Ordinal)
+        static bool Ours(FileSystemInfo entry) => entry is DirectoryInfo { Name: CurrentName or RunModeName or AskName } dir && dir.EnumerateFileSystemInfos().All(e =>
+            dir.Name == AskName ? false
+            : dir.Name == RunModeName ? e is FileInfo && e.Name.StartsWith("request-", StringComparison.Ordinal) && e.Name.EndsWith(".md", StringComparison.Ordinal)
             : e is DirectoryInfo ? e.Name == FilesFolder : e.Name is RequestFile or OutputFile or ControlFile or CanaryOut);
         try
         {
@@ -215,7 +218,16 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public string? WhileIdle(Func<string?> change)
     {
         if (!_busy.Wait(0)) return "agy 실행 · 카나리가 도는 중이에요 — 끝난 뒤 바꾸세요.";
-        try { return change(); }
+        try
+        {
+            lock (_askGate)
+            {
+                if (_asking > 0) return "밖에 물어본 답을 agy가 쓰는 중이에요 — 끝난 뒤 바꾸세요.";
+                _changing = true;
+            }
+            try { return change(); }
+            finally { lock (_askGate) _changing = false; }
+        }
         finally { _busy.Release(); }
     }
 
@@ -264,16 +276,21 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public (string Json, string? Error) WriteRelaySettings()
     {
         var json = AgyCheck.RelaySettings(RequiredDeny(), RecommendedDeny(), CurrentFolder, O.DataFolder);
+        return (json, WriteSettings(RelaySettingsPath, json));
+    }
+
+    private string? WriteSettings(string path, string json)
+    {
         try
         {
             // 설정 화면 · 실행 준비가 겹쳐도 비교와 쓰기를 한 번에 하나만
             lock (_gate)
-                if (!File.Exists(RelaySettingsPath) || File.ReadAllText(RelaySettingsPath) != json) AtomicFile.WriteAllText(RelaySettingsPath, json);
-            return (json, null);
+                if (!File.Exists(path) || File.ReadAllText(path) != json) AtomicFile.WriteAllText(path, json);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (json, $"중계 설정 파일을 쓰지 못했어요 ({RelaySettingsPath}): {ex.Message}");
+            return $"중계 설정 파일을 쓰지 못했어요 ({path}): {ex.Message}";
         }
     }
 
@@ -346,6 +363,12 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         if (WhyNotUsable() is { } why) return why;
         if (await VersionAsync() is not { } version) return "agy --version을 읽지 못했어요 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
+        return WhyNotChecked(version);
+    }
+
+    /// <summary>그 판의 agy가 설정 검사 · 카나리를 통과하지 않은 까닭.</summary>
+    private string? WhyNotChecked(string? version)
+    {
         if (Check() is { Ok: false } check) return "agy 설정 검사: " + string.Join(" / ", check.Problems);
         var state = Read(out _);
         if (!Verified(state, version))
@@ -695,13 +718,17 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// agy 프로세스를 띄운다: 입력은 닫고, 출력 · 오류를 다 읽고, 시간 초과 · 취소면 프로세스 트리를 끝낸다.
     /// 앱 Job 안에서 띄우므로 앱이 죽어도 남지 않는다 (<see cref="ProcessJob"/>). 시간 초과는 TimeoutException.
     /// </summary>
-    public static async Task<AgyProcessResult> RunProcessAsync(AgyCall call, TimeSpan timeout, CancellationToken ct)
+    public static Task<AgyProcessResult> RunProcessAsync(AgyCall call, TimeSpan timeout, CancellationToken ct) => RunProcessAsync(call, null, null, timeout, ct);
+
+    /// <param name="input">stdin에 쓸 글. 쓴 뒤 닫는다.</param>
+    /// <param name="onLine">출력을 줄마다 오는 대로 받는다 — 주면 결과의 Stdout은 빈다.</param>
+    public static async Task<AgyProcessResult> RunProcessAsync(AgyCall call, string? input, Action<string>? onLine, TimeSpan timeout, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(call.Executable)
         {
             WorkingDirectory = call.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false),
         };
         foreach (var a in call.Arguments) psi.ArgumentList.Add(a);
         psi.Environment["NO_COLOR"] = "1";
@@ -713,23 +740,38 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (Exception) { /* 이미 끝남 */ }
             job?.Terminate();
         }
-        process.StandardInput.Close();
+        async Task WriteAsync()
+        {
+            try
+            {
+                if (input is not null) await process.StandardInput.WriteAsync(input);
+                process.StandardInput.Close();
+            }
+            catch (IOException) { /* 읽기 전에 끝났다 — 종료 코드와 오류 글로 안다 */ }
+        }
+        async Task<string> ReadLinesAsync(Action<string> take)
+        {
+            while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line) take(line);
+            return "";
+        }
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         using var kill = linked.Token.Register(KillAll);
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stdout = onLine is null ? process.StandardOutput.ReadToEndAsync(CancellationToken.None) : ReadLinesAsync(onLine);
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stdin = WriteAsync();
         try
         {
             await process.WaitForExitAsync(linked.Token);
             job?.Terminate(); // 남은 자손이 파이프를 닫게
+            await stdin;
             return new AgyProcessResult(process.ExitCode, await stdout, await stderr);
         }
         catch (OperationCanceledException)
         {
             KillAll();
             // 끝낸 프로세스의 파이프가 닫힐 때까지 읽기를 기다린다 — process를 Dispose한 뒤 읽기가 끝나며 관찰 안 된 예외가 남지 않게
-            try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
+            try { await Task.WhenAll(stdin, stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or TimeoutException or InvalidOperationException) { }
             if (ct.IsCancellationRequested) throw;
             throw new TimeoutException();
@@ -753,6 +795,9 @@ public sealed record AgyProcessResult(int ExitCode, string Stdout, string Stderr
 
 /// <summary>agy 프로세스 실행 (시험에서 바꿔 끼운다). 시간 초과는 TimeoutException, 취소는 OperationCanceledException.</summary>
 public delegate Task<AgyProcessResult> AgyRunner(AgyCall call, TimeSpan timeout, CancellationToken ct);
+
+/// <summary>agy에 글 한 줄을 주고 출력을 줄마다 받는다 (시험에서 바꿔 끼운다). 시간 초과 · 취소는 <see cref="AgyRunner"/>와 같다.</summary>
+public delegate Task<AgyProcessResult> AgyStreamer(AgyCall call, string input, Action<string> onLine, TimeSpan timeout, CancellationToken ct);
 
 /// <summary>agy --output-format json 결과 한 번.</summary>
 /// <param name="Response">최종 답 (실패 · 빈 답이면 null).</param>

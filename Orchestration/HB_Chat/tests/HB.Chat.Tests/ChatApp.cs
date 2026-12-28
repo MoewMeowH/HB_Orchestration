@@ -43,6 +43,9 @@ public sealed class ChatApp : IDisposable
     /// <summary>Unity CLI의 답 (없으면 꺼진 에디터) — 진짜 에디터를 건드리지 않게.</summary>
     internal Func<AgyCall, string>? UnityCli { get; set; }
 
+    /// <summary>밖에 물은 Codex가 하는 말 — 진짜 codex를 띄우지 않는다.</summary>
+    internal Func<FakeAppServer, Task> CodexTurn { get; set; } = async s => { await s.AgentMessageAsync("m1", "코덱스 답"); await s.CompleteTurnAsync(); };
+
     /// <summary>우클릭 메뉴가 열려 한 것 — 진짜 창을 띄우지 않는다. 터미널 · Rider가 이 PC에 있는지도 여기서 정한다.</summary>
     public ConcurrentQueue<Launcher.Call> Opened { get; } = new();
     public string? Terminal { get; set; } = @"C:\apps\wt.exe";
@@ -107,6 +110,7 @@ public sealed class ChatApp : IDisposable
                     Queues = new RoomQueues(() => options.Value.DataFolder),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
                     Unity = new UnityCheck { Run = (call, _, _) => Task.FromResult(new AgyProcessResult(0, UnityCli?.Invoke(call) ?? UnityCheckTests.None, "")) },
+                    CodexAppServerFactory = (args, _, env) => new FakeAppServer(args, env) { OnTurn = s => CodexTurn(s) },
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,
                             Path.Combine(Dir, "tasks"), TranscriptPath(spec.SessionId)], workspace),

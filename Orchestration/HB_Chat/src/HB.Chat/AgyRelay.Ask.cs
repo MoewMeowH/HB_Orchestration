@@ -1,0 +1,159 @@
+using System.Text.Json;
+
+namespace HB.Chat;
+
+/// <summary>밖에 물어보기의 Gemini 모델 (<c>agy models</c>의 slug · 이름). 추론 강도는 slug에 들어 있다.</summary>
+public sealed record GeminiModel(string Slug, string Name);
+
+/// <summary>
+/// 밖에 물어보기: 방에서 고른 글을 agy에 바로 묻는다. 파일을 주고받지 않아 current를 쓰지 않고, 빈 폴더 ask에서 여럿이 함께 돈다.
+/// 막음은 agy_run과 같은 조건(켜기 · 설정 검사 · 카나리)에 쓰기 허용이 없는 설정 파일을 따로 쓴다.
+/// </summary>
+public sealed partial class AgyRelay
+{
+    /// <summary>agy가 스스로 끝내는 시간 — 답 상한은 부르는 쪽(<see cref="OutsideAsks.AnswerLimit"/>)이 재므로 그보다 길게.</summary>
+    private static readonly TimeSpan AskTimeout = TimeSpan.FromMinutes(40);
+
+    private readonly Lock _askGate = new();
+    private int _asking; // ask 폴더에서 도는 agy 수
+    private bool _changing; // 실행 파일 · 중계 폴더를 바꾸는 중 (WhileIdle)
+    private (string Exe, DateTime Written, IReadOnlyList<GeminiModel> Models)? _models;
+
+    public string AskFolder => Path.Combine(RelayRoot, AskName);
+    public string AskSettingsPath => Path.Combine(O.DataFolder, "agy-ask-settings.json");
+
+    /// <summary>지금 agy에 물을 수 없는 까닭. agy를 띄우지 않으므로 판은 마지막으로 읽은 것으로 본다 — 물을 때 <see cref="WhyNotReadyAsync"/>가 다시 본다.</summary>
+    public string? WhyNotAsk() => WhyNotUsable()
+        ?? (Read(out _).VerifiedVersion is { } verified ? WhyNotChecked(LastVersion ?? verified) : "agy가 아직 카나리를 통과하지 않았어요 — 설정 → 연결 → agy에서 카나리 실행.");
+
+    /// <summary>고를 수 있는 Gemini 모델. 목록을 읽는 데 몇 초 걸려 같은 agy면 다시 읽지 않는다.</summary>
+    public async Task<(IReadOnlyList<GeminiModel> Models, string? Error)> AskModelsAsync(CancellationToken ct)
+    {
+        if (StartAsk() is { } busy) return ([], busy);
+        try
+        {
+            if (WhyNotAsk() is { } why) return ([], why);
+            var exe = Exe!;
+            var written = File.GetLastWriteTimeUtc(exe);
+            if (_models is { } known && known.Exe == exe && known.Written == written) return (known.Models, null);
+            var result = await (runAgy ?? RunProcessAsync)(new AgyCall(exe, ["models"], AskFolder), TimeSpan.FromSeconds(30), ct);
+            // Orchestrator는 다른 모델들을 부르는 것이라 빼고, 이름이 Gemini인 것만
+            var models = result.Stdout.Split('\n').Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && p[1].StartsWith("Gemini ", StringComparison.Ordinal))
+                .Select(p => new GeminiModel(p[0], p[1])).ToList();
+            if (models.Count == 0) return ([], $"agy의 모델 목록을 읽지 못했어요 (종료 코드 {result.ExitCode}): {RoomList.Cut(result.Stderr.Trim(), 200)}");
+            _models = (exe, written, models);
+            return (models, null);
+        }
+        catch (Exception ex) when (ex is TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException) { return ([], $"agy의 모델 목록을 읽지 못했어요: {ex.Message}"); }
+        finally { EndAsk(); }
+    }
+
+    /// <summary>모델 이름 — 목록을 아직 읽지 않았으면 slug 그대로.</summary>
+    public string AskModelName(string slug) => _models?.Models.FirstOrDefault(m => m.Slug == slug)?.Name ?? slug;
+
+    /// <summary>agy에 묻고 답을 흘려 준다. 취소는 예외로, 나머지 실패는 결과로.</summary>
+    public async Task<OutsideResult> AskAsync(OutsideCall call, IOutsideAnswer answer, CancellationToken ct)
+    {
+        if (StartAsk() is { } busy) return new(busy);
+        try
+        {
+            if (await WhyNotReadyAsync() is { } why) return new(why);
+            if (WriteSettings(AskSettingsPath, AgyCheck.AskSettings(RequiredDeny(), RecommendedDeny(), [CurrentFolder, RunModeFolder], O.DataFolder)) is { } unwritten) return new(unwritten);
+            lock (_askGate)
+                if (_asking == 1) ClearFolder(AskFolder); // 빈 폴더에서 묻는다
+            var line = JsonSerializer.Serialize(new { @event = "user", message = new { content = call.Thread is null ? OutsideAsks.Guide + "\n" + call.Text : call.Text } }) + "\n";
+            var stream = new AgyAskStream(answer);
+            var result = await (streamAgy ?? RunProcessAsync)(new AgyCall(Exe!, AskArguments(call), AskFolder), line, stream.Read, AskTimeout + TimeSpan.FromSeconds(30), ct);
+            return stream.Result ?? new($"agy가 답을 마치기 전에 끝났어요 (종료 코드 {result.ExitCode}): {RoomList.Cut(result.Stderr.Trim(), 300)}");
+        }
+        catch (TimeoutException) { return new("agy가 끝나지 않았어요."); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new($"agy를 띄우지 못했어요: {ex.Message}");
+        }
+        finally { EndAsk(); }
+    }
+
+    internal IReadOnlyList<string> AskArguments(OutsideCall call) =>
+        ["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox", "--settings", AskSettingsPath,
+            "--print-timeout", $"{(int)AskTimeout.TotalSeconds}s", "--model", call.Model, .. call.Thread is { } thread ? ["--conversation", thread] : Array.Empty<string>()];
+
+    private string? StartAsk()
+    {
+        lock (_askGate)
+        {
+            if (_changing) return "agy 경로를 바꾸는 중이에요 — 잠시 뒤 다시 하세요.";
+            _asking++;
+            return null;
+        }
+    }
+
+    private void EndAsk() { lock (_askGate) _asking--; }
+}
+
+/// <summary>agy <c>--output-format stream-json</c>의 줄들을 읽는다 (agy 1.6.4): init → step_update(글 조각 · 도구) → result.</summary>
+internal sealed class AgyAskStream(IOutsideAnswer answer)
+{
+    private int? _step; // 마지막으로 글이 온 걸음 — 바뀌면 새 문단
+
+    /// <summary>끝 줄을 받았으면 그 결과. 받지 못했으면 null.</summary>
+    public OutsideResult? Result { get; private set; }
+
+    public void Read(string line)
+    {
+        JsonElement root;
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            root = doc.RootElement.Clone();
+        }
+        catch (JsonException) { return; } // 사이에 섞인 경고 글
+        if (root.ValueKind != JsonValueKind.Object) return;
+        switch (Text(root, "event"))
+        {
+            case "init" when Text(root, "conversation_id") is { Length: > 0 } id:
+                answer.Thread(id);
+                break;
+            case "step_update" when root.TryGetProperty("step_update", out var step):
+                Step(step);
+                break;
+            case "result" when root.TryGetProperty("result", out var result):
+                Result = End(result);
+                break;
+            case null when Text(root, "status") is not null: // 시작하기 전의 오류(없는 모델 등)는 event 없이 온다
+                Result = End(root);
+                break;
+        }
+    }
+
+    private void Step(JsonElement step)
+    {
+        switch (Text(step, "step_type"))
+        {
+            case "agent_response" when Text(step, "text_delta") is { Length: > 0 } text:
+                var index = step.TryGetProperty("step_index", out var i) && i.TryGetInt32(out var n) ? n : (int?)null;
+                if (_step is not null && _step != index) answer.Say("\n\n");
+                _step = index;
+                answer.Say(text);
+                break;
+            case "tool" when Text(step, "state") == "ACTIVE":
+                var tool = Text(step, "tool_name");
+                answer.Doing(tool == "search_web" ? OutsideAsks.Searching : tool);
+                break;
+        }
+    }
+
+    private static OutsideResult End(JsonElement result)
+    {
+        if (!string.Equals(Text(result, "status"), "SUCCESS", StringComparison.OrdinalIgnoreCase))
+            return new(Text(result, "error") is { Length: > 0 } error ? $"agy 오류: {RoomList.Cut(error, 500)}" : "agy가 답하지 못했어요.");
+        if (Text(result, "response") is { } response && !string.IsNullOrWhiteSpace(response)) return new(null, response);
+        // 막힌 도구를 쓰려 하면 agy는 거기서 끝내고 빈 답을 성공으로 준다
+        var denied = result.TryGetProperty("denied_actions", out var d) && d.ValueKind == JsonValueKind.Array
+            ? string.Join(", ", d.EnumerateArray().Select(a => Text(a, "display_name") ?? Text(a, "action")).OfType<string>().Distinct()) : "";
+        return new(denied.Length > 0 ? $"막힌 도구({denied})를 쓰려다 답 없이 끝났어요." : "답이 비어 있어요.");
+    }
+
+    private static string? Text(JsonElement obj, string name) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}

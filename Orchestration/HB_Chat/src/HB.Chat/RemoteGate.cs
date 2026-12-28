@@ -30,10 +30,12 @@ public sealed class RemoteGate : IPageFilter
         .. Handlers("/Room", "Get",
             "ChatJson", "MessagesJson", "FindJson", "RunsJson", "OpinionsJson", "Commands",
             "InfoJson", "SideRunsJson", "SubRoomsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
+            "OutsideChoices", "OutsideGemini", "OutsideAsk",
             "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
         .. Handlers("/Room", "Post",
             "Send", "Interrupt", "Steer", "SteerQueued", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
+            "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare",
             "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut"),
     ];
 

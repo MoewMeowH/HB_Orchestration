@@ -64,10 +64,17 @@ public static partial class AgyCheck
     /// </summary>
     /// <param name="required">deny가 덮어야 하는 경로 (<see cref="RequiredPaths"/>).</param>
     /// <param name="recommended">중계 폴더가 있는 드라이브의 다른 폴더 (없으면 읽을 때 승인창만 지킴).</param>
-    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder)
+    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder) =>
+        Settings(required.Concat(recommended), required.Append(dataFolder), $"write_file({RulePath(relayCurrent)})");
+
+    /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음에 옆 폴더(agy_run · run_mode 자리)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
+    public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder) =>
+        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings]);
+
+    private static string Settings(IEnumerable<string> noRead, IEnumerable<string> noWrite, params string[] allow)
     {
-        var deny = required.Concat(recommended).Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"read_file({p})")
-            .Concat(required.Append(dataFolder).Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"write_file({p})"));
+        var deny = noRead.Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"read_file({p})")
+            .Concat(noWrite.Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"write_file({p})"));
         var root = new JsonObject
         {
             ["agentMode"] = "",
@@ -75,7 +82,7 @@ public static partial class AgyCheck
             ["permissions"] = new JsonObject
             {
                 ["deny"] = new JsonArray([.. deny.Select(s => (JsonNode?)JsonValue.Create(s))]),
-                ["allow"] = new JsonArray(JsonValue.Create($"write_file({RulePath(relayCurrent)})")),
+                ["allow"] = new JsonArray([.. allow.Select(s => (JsonNode?)JsonValue.Create(s))]),
             },
         };
         return root.ToJsonString(Pretty);

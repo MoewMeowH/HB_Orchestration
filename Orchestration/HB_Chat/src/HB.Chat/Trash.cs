@@ -106,6 +106,7 @@ public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, 
         edits.Forget(room.Id);
         hub.ForgetCommands(room.Id);
         hub.CloseSideAsk(room.Id);
+        hub.OutsideAsks.Forget(room.Id);
         var left = new List<string>();
         foreach (var session in room.Sessions)
         {

@@ -185,6 +185,7 @@ export interface ChatJson {
   conductor: PersonJson;
   subagents: Record<string, PersonJson>;
   canModeRequest: boolean;
+  canAskOutside: boolean;
   planNext?: SwitchJson | null;
   askRunMode?: SwitchJson | null;
   chrome?: SwitchJson | null;
@@ -263,6 +264,9 @@ export interface ConnectJson {
   codexExe?: string | null;
   codexModels: string[];
   codexFolders: CodexFolderJson[];
+  outsideError?: string | null;
+  outsideGeminiOff?: string | null;
+  outsideFolders: CodexFolderJson[];
   mcpError?: string | null;
   mcpWarnings: string[];
   mcp: AppMcpJson[];
@@ -431,6 +435,11 @@ export interface FoundRepoJson {
   target: boolean;
 }
 
+export interface GeminiModel {
+  slug: string;
+  name: string;
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];
@@ -557,6 +566,10 @@ export interface LiveEvent {
   trust?: boolean | null;
   shell?: ShellView | null;
   sideAsk?: SideAskView | null;
+  outsideAsk?: OutsideAskJson | null;
+  outsideId?: string | null;
+  outsideAi?: string | null;
+  outsideAsks?: OutsideAskJson[] | null;
   call?: string | null;
   phase?: string | null;
   agents?: string[] | null;
@@ -601,6 +614,7 @@ export interface MessageJson {
   shot?: string | null;
   files?: ShownFileView[] | null;
   room?: string | null;
+  ask?: OutsideAskJson | null;
 }
 
 export interface MessagesJson {
@@ -723,6 +737,58 @@ export interface OptionJson {
   value: string;
   label: string;
   disabled: boolean;
+}
+
+export interface OutsideAnswerJson {
+  ai: string;
+  name: string;
+  model: string;
+  modelName: string;
+  effort?: string | null;
+  state: string;
+  text: string;
+  html?: string | null;
+  note?: string | null;
+  seconds?: number | null;
+  doing?: string | null;
+  thread?: string | null;
+  startedAt: string;
+}
+
+export interface OutsideAskJson {
+  id: string;
+  at: string;
+  question: string;
+  html: string;
+  quotes: OutsideQuoteJson[];
+  answers: OutsideAnswerJson[];
+}
+
+export interface OutsideChoicesJson {
+  codex: OutsideModelJson[];
+  codexOff?: string | null;
+  geminiOff?: string | null;
+  going: string[];
+  maxQuotes: number;
+  maxChars: number;
+}
+
+export interface OutsideGeminiJson {
+  models: GeminiModel[];
+  error?: string | null;
+}
+
+export interface OutsideModelJson {
+  slug: string;
+  name: string;
+  efforts: string[];
+}
+
+export interface OutsideQuoteJson {
+  who: string;
+  when: string;
+  text: string;
+  html: string;
 }
 
 export interface PackJson {

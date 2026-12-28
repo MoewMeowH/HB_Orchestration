@@ -182,6 +182,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end", "side-ask", "side-ask-delta" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
         var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀"), SideAsk = new("a", [], false, true, null) });
         Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
+        Assert.NotNull(RemoteGate.ForPhone(new("outside-ask-delta") { Text = "밖에 묻기는 폰에서도 된다" }));
     }
 
     private async Task<StreamReader> Listen(string url, string? phoneHost, CancellationToken ct, string? cookie = null)
@@ -471,7 +472,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(62, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(69, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

@@ -20,10 +20,15 @@ public sealed partial class RoomModel
         if (Request.ContentLength is > Attachments.MaxBytes + 64 * 1024 || file is { Length: > Attachments.MaxBytes })
             return StatusCode(StatusCodes.Status413PayloadTooLarge, $"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지예요.");
         if (file is not { Length: > 0 }) return BadRequest("빈 파일이에요.");
+        await using var stream = file.OpenReadStream();
+        return await SaveAttachment(id, file.FileName, stream);
+    }
+
+    private async Task<IActionResult> SaveAttachment(string id, string fileName, Stream stream)
+    {
         try
         {
-            await using var stream = file.OpenReadStream();
-            var path = await Attachments.SaveAsync(Attachments.Folder(options.Value.DataFolder, id), file.FileName, stream, DateTimeOffset.Now,
+            var path = await Attachments.SaveAsync(Attachments.Folder(options.Value.DataFolder, id), fileName, stream, DateTimeOffset.Now,
                 HttpContext.RequestAborted);
             var name = Path.GetFileName(path);
             return new JsonResult(new

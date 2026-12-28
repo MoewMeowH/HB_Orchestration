@@ -15,8 +15,8 @@ public sealed record AnswerJson(string Question, string? Answer);
 
 /// <summary>
 /// 대화 한 줄 (React 화면). Kind — user · conductor · subagent · system · stopped(중지된 턴) · tools(말풍선 밖 도구 칩) ·
-/// run-start(외부 실행 시작) · run(외부 응답) · answer(질문에 답함) · declined(답하지 않음) · note(방 기록 줄) · files(지휘자가 보여 준 파일).
-/// Line은 세션 기록 줄 번호 — 시각으로 끼운 것(run · answer · note · files)은 바로 뒤 말의 줄이고, 마지막 말보다 뒤면 null.
+/// run-start(외부 실행 시작) · run(외부 응답) · answer(질문에 답함) · declined(답하지 않음) · note(방 기록 줄) · files(지휘자가 보여 준 파일) · outside-ask(밖에 물은 것).
+/// Line은 세션 기록 줄 번호 — 시각으로 끼운 것(run · answer · note · files · outside-ask)은 바로 뒤 말의 줄이고, 마지막 말보다 뒤면 null.
 /// Html은 서버가 SafeMarkdown으로 그린 본문, Chars는 원문 글자 수, Head는 원문 앞부분 (진행 중 글과 겹치는지 볼 때).
 /// </summary>
 public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOffset? At)
@@ -47,6 +47,7 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
     public string? Shot { get; init; }
     public IReadOnlyList<ShownFileView>? Files { get; init; }
     public string? Room { get; init; }
+    public OutsideAskJson? Ask { get; init; }
 }
 
 /// <summary>
@@ -80,7 +81,7 @@ public sealed record ChatJson(string Title, string Session, string Level, string
     long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, string? Dashboard, int? TrashDays, string? ForkOf, bool ForkSourceGrew, string? LastError,
     IReadOnlyList<RuleJson> InheritedRules, IReadOnlyDictionary<string, FaceJson> Faces, long FaceLeftMs, long EndFaceMs,
     PersonJson User, PersonJson Conductor, IReadOnlyDictionary<string, PersonJson> Subagents,
-    bool CanModeRequest, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers,
+    bool CanModeRequest, bool CanAskOutside, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers,
     int ReadUpTo, int MaxPromptChars, int MaxAttachments, long MaxAttachmentBytes);
 
 /// <summary>대화 칸의 JSON. 말풍선 글 · 자리 계산은 Room.cshtml.cs.</summary>
@@ -144,7 +145,7 @@ public sealed partial class RoomModel
             Enum.GetValues<Face>().ToDictionary(f => f.ToString(), f => new FaceJson(Faces.Url(f, pack), FaceCatalog.Label(f))), EndFaceLeftMs, EndFaceMs,
             Person(profiles, ProfileStore.User, profiles.UserName), Person(profiles, ProfileStore.Conductor, profiles.ConductorName),
             profiles.Store.Subagents().ToDictionary(t => t, t => Person(profiles, ProfileStore.SubPrefix + t, profiles.SubName(t), t), StringComparer.Ordinal),
-            CanModeRequest, Switch(ClaudeArgs.PlanMode(room.Level) is not null && live && !room.IsCodexConductor, room.PlanNext),
+            CanModeRequest, live && hub.CanAskOutside(room), Switch(ClaudeArgs.PlanMode(room.Level) is not null && live && !room.IsCodexConductor, room.PlanNext),
             Switch(CanModeRequest, room.AskRunMode), Switch(app, room.Chrome), Switch(app, room.Peers),
             room.ReadUpTo ?? -1, RoomHub.MaxPromptChars, Attachments.MaxPerMessage, Attachments.MaxBytes));
     }
@@ -180,8 +181,21 @@ public sealed partial class RoomModel
         };
     }
 
-    /// <summary>그 말 앞(null이면 맨 뒤)에 시각으로 끼운 외부 실행 · 질문 답 · 방 기록 줄.</summary>
+    /// <summary>그 말 앞(null이면 맨 뒤)에 시각으로 끼운 외부 실행 · 질문 답 · 방 기록 줄 · 밖에 물은 것.</summary>
     private IEnumerable<MessageJson> Placed(ChatEntry? e, ProfileView profiles)
+    {
+        var asks = new Queue<OutsideAskJson>(e is null ? OutsidePlaces.Trailing : OutsidePlaces.For(e));
+        foreach (var m in PlacedRecords(e, profiles))
+        {
+            while (asks.Count > 0 && m.At is { } at && asks.Peek().At <= at) yield return Outside(asks.Dequeue(), e?.Line);
+            yield return m;
+        }
+        while (asks.Count > 0) yield return Outside(asks.Dequeue(), e?.Line);
+    }
+
+    private static MessageJson Outside(OutsideAskJson ask, int? line) => new("outside:" + ask.Id, "outside-ask", line, ask.At) { Ask = ask };
+
+    private IEnumerable<MessageJson> PlacedRecords(ChatEntry? e, ProfileView profiles)
     {
         var merged = e is null ? AnswerPlacement.Merge(Runs.Trailing, Answers.Trailing, Notes.Trailing) : AnswerPlacement.Merge(Runs.For(e), Answers.For(e), Notes.For(e));
         foreach (var (run, answer, note) in merged)

@@ -8,7 +8,7 @@ namespace HB.Chat;
 /// <summary>
 /// 방 화면에 보내는 실시간 알림 (SSE data 한 줄 = JSON 하나).
 /// kind: snapshot · start · delta · tool · denied · retry · end · queued · said(넣은 말을 지휘자가 읽음, Text = 그 말) · notice · idle · approval · approval-done · question · question-done ·
-/// files(지휘자가 보여 준 파일) · compacting(대화를 요약하기 시작함 · 끝남) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
+/// files(지휘자가 보여 준 파일) · outside-ask(밖에 물은 것 하나) · outside-ask-delta(그 답에 이을 글) · compacting(대화를 요약하기 시작함 · 끝남) · cut(끊긴 답 줄이 바뀜 — 화면이 대화를 다시 받는다) · unity(Unity 컴파일 확인 줄이 바뀜 — cut과 같다) ·
 /// rooms(방 목록 줄이 바뀌었을 수 있음, Text = 그 방 ID — 어느 방이든).
 /// Prompt는 지금 처리 중인 사용자 말, Pending은 큐에서 기다리는 말들. Approval은 승인 카드(approval) · 끝난 카드의 ID(approval-done, Text = 결정).
 /// Question은 질문 카드(question) · 끝난 카드(question-done, Text = 결정 한 줄 — 3차 a).
@@ -109,6 +109,14 @@ public sealed record LiveEvent(string Kind)
     /// <summary>side-ask 알림 · snapshot: 이 방의 옆 질문 전체 (없으면 닫혔거나 없음). side-ask-delta 알림은 마지막 답에 이을 Text.</summary>
     public SideAskView? SideAsk { get; init; }
 
+    /// <summary>outside-ask 알림: 밖에 물은 것 하나 전체. outside-ask-delta 알림은 물음 OutsideId의 OutsideAi 답에 이을 Text나 하는 일 Detail.</summary>
+    public OutsideAskJson? OutsideAsk { get; init; }
+    public string? OutsideId { get; init; }
+    public string? OutsideAi { get; init; }
+
+    /// <summary>snapshot: 밖의 AI가 아직 답하는 중인 물음들. 없으면 null.</summary>
+    public IReadOnlyList<OutsideAskJson>? OutsideAsks { get; init; }
+
     /// <summary>visit 알림: 외부 에이전트 호출 id · start | end · 계열(gpt · gemini, start만).</summary>
     public string? Call { get; init; }
     public string? Phase { get; init; }
@@ -170,6 +178,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         _undo = new RoomUndo(() => options.Value.DataFolder);
         Shell = new ShellCommands(this, () => Log);
         SideAsks = new SideAsks(this);
+        OutsideAsks = NewOutsideAsks();
     }
 
     /// <summary>한 번에 보낼 수 있는 글 길이 상한 (글자).</summary>
@@ -342,14 +351,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     internal bool StartsHeld { get { lock (_startGate) return _startsHeld; } }
 
     /// <summary>
-    /// 도는 방(화면 턴 · 답 뒤에도 프로세스가 남은 쉬는 실행)과 답하는 옆 질문이 없으면 새 말 받기를 막고 손잡이를 준다 — Dispose하면 풀린다. 쉬는 옆 질문은 끝낸다.
+    /// 도는 방(화면 턴 · 답 뒤에도 프로세스가 남은 쉬는 실행)과 답하는 옆 질문 · 밖에 물은 답이 없으면 새 말 받기를 막고 손잡이를 준다 — Dispose하면 풀린다. 쉬는 옆 질문은 끝낸다.
     /// 도는 것이 있거나 이미 막혀 있으면 null (active = 도는 방 수). 검사와 막기가 한 잠금 안이라 그 사이에 방이 시작되지 않는다.
     /// </summary>
     public IDisposable? TryHoldStarts(out int active)
     {
         lock (_startGate)
         {
-            active = SideAsks.Answering;
+            active = SideAsks.Answering + OutsideAsks.Answering;
             foreach (var live in _rooms.Values)
                 lock (live.Gate)
                     if (live.Busy || Resting(live)) active++;
@@ -861,6 +870,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
                 Shell = Shell.Snapshot(roomId),
                 SideAsk = SideAsks.Snapshot(roomId),
+                OutsideAsks = OutsideAsks.Running(roomId),
                 Visits = SnapshotVisits(live),
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
@@ -1779,6 +1789,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         _unityStop.Cancel();
         Shell.Dispose();
         SideAsks.Dispose();
+        OutsideAsks.Dispose();
         foreach (var live in _rooms.Values)
         {
             lock (live.Gate)
