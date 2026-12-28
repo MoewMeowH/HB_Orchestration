@@ -346,9 +346,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var mode = doc.RootElement.GetProperty("Modes").GetProperty("sub_main");
         var step = Assert.Single(mode.GetProperty("Steps").EnumerateArray());
-        // Codex 구독만 — 한도 소진이면 대체 없이 실패 (API 호출을 쓰지 않는다)
         Assert.Equal(("SubSelf", "codex_cli_sol"), (step.GetProperty("Role").GetString(), step.GetProperty("Agent").GetString()));
-        Assert.False(step.TryGetProperty("FallbackAgent", out _));
         foreach (var (kind, role) in new[] { ("self", "SubSelf"), ("perf", "SubPerf"), ("security", "SubSecurity"), ("direction", "SubDirection") })
         {
             Assert.Equal(role, mode.GetProperty("Kinds").GetProperty(kind).GetString());

@@ -585,10 +585,6 @@
     const agent = el('select', { onchange: (e) => { set(step, 'Agent', e.target.value); again(); } });
     optionList(agent, agentItems(), get(step, 'Agent'));
     box.append(field('에이전트', agent));
-    if (get(step, 'FallbackAgent')) {
-      box.append(field('대체 에이전트', el('span', { class: 'mono', text: get(step, 'FallbackAgent') }),
-        '위 에이전트의 구독 한도가 소진되면 대신 부릅니다. 이 화면에서는 고칠 수 없습니다 (modes.json의 FallbackAgent).'));
-    }
 
     if (flow !== 'Debate' || get(step, 'Second')) {
       box.append(field('둘째 검토자', checkbox(get(step, 'Second'), (v) => { set(step, 'Second', v ? true : undefined); again(); }),

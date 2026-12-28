@@ -9,7 +9,7 @@ using Microsoft.Extensions.AI;
 namespace HB.Orchestration.Tests;
 
 /// <summary>
-/// codex-cli 제공사 (codex exec 읽기 전용, ChatGPT 구독) · 저장소 사본 작업 폴더 · 한도 소진 대체 에이전트.
+/// codex-cli 제공사 (codex exec 읽기 전용, ChatGPT 구독) · 저장소 사본 작업 폴더.
 /// 실제 Codex는 부르지 않는다 — 실행기는 가짜, 이벤트는 2026-10-29 0단계 출력(codex-cli 0.165.0) 모양을 줄인 합성 데이터.
 /// </summary>
 public sealed class CodexCliTests : IDisposable
@@ -549,7 +549,6 @@ public sealed class CodexCliTests : IDisposable
         var failure = RetryClassifier.Classify(CodexResult.Failure("Selected model is at capacity.", null), CancellationToken.None);
 
         Assert.Equal((ErrorKind.Server, true, CodexResult.CapacityRetryDelay), (failure.Kind, failure.Retryable, failure.RetryAfter));
-        Assert.True(CodexResult.CapacityRetryDelay <= RetryClassifier.MaxRetryAfter);   // 상한을 넘으면 기다리지 않고 실패한다
         Assert.Equal(CodexResult.CapacityRetryDelay, RetryClassifier.DelayBeforeNext(failure, 1));
     }
 
@@ -1010,16 +1009,15 @@ public sealed class CodexCliTests : IDisposable
         Assert.Contains("허용된 자료 범위", focus);
     }
 
-    // ── 모드 실행: 작업 폴더 · 스키마 · 한도 소진 대체 ─────────────────────────
+    // ── 모드 실행: 작업 폴더 · 스키마 ─────────────────────────
 
     private const string Modes = """
         {
           "Roles": { "R": { "Prompt": "역할 R" } },
           "Modes": {
-            "cx":    { "Steps": [ { "Role": "R", "Agent": "a1", "FallbackAgent": "a2" } ] },
+            "cx":    { "Steps": [ { "Role": "R", "Agent": "a1" } ] },
             "cxrev": { "Steps": [ { "Role": "Reviewer", "Agent": "a1" } ] },
             "nofb":  { "Steps": [ { "Role": "R", "Agent": "a1" } ] },
-            "cxsm":  { "MaxInputChars": 300, "Steps": [ { "Role": "R", "Agent": "a1", "FallbackAgent": "a2" } ] },
             "mix":   { "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2", "Sees": "Input" } ] },
             "mixc":  { "Flow": "Concurrent", "Steps": [ { "Role": "R", "Agent": "a2" }, { "Role": "R", "Agent": "a1", "CodexMaterial": "Prompt" } ] },
             "mixd":  { "Flow": "Debate", "MaxRounds": 1, "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2" }, { "Role": "R", "Agent": "a1", "CodexMaterial": "Prompt" } ] },
@@ -1032,9 +1030,6 @@ public sealed class CodexCliTests : IDisposable
           }
         }
         """;
-
-    private static Func<CancellationToken, ChatResponse> QuotaThrow() =>
-        ScriptedChatClient.Throw(new CliException("[codex-cli] 구독 한도 소진. You've hit your usage limit.", ErrorKind.Quota, false));
 
     private sealed class CwdFile : IDisposable
     {
@@ -1137,21 +1132,6 @@ public sealed class CodexCliTests : IDisposable
     }
 
     [Fact]
-    public async Task Capacity_failure_after_all_attempts_does_not_use_the_paid_fallback()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
-        h.Options.Agents[0].MaxAttempts = 3;
-        using var diff = new CwdFile("+ x\n");
-        var busy = ScriptedChatClient.Throw(new CliException("[codex-cli] 모델 용량 초과.", ErrorKind.Server, true) { RetryAfter = TimeSpan.Zero });
-        h.Client.Script = [busy, busy, busy];
-
-        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-
-        Assert.Contains("3/3회 시도 모두 실패", result);
-        Assert.Equal(0, h.FallbackClient.Calls);
-    }
-
-    [Fact]
     public async Task Structured_role_passes_schema_to_codex()
     {
         using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName);
@@ -1165,84 +1145,6 @@ public sealed class CodexCliTests : IDisposable
         Assert.NotNull(schema);
         using var doc = JsonDocument.Parse(schema!);
         Assert.Equal("object", doc.RootElement.GetProperty("type").GetString());
-    }
-
-    [Fact]
-    public async Task Quota_failure_reruns_once_on_fallback_agent_with_attachments()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
-        using var diff = new CwdFile("+ fallback MARK\n");
-        h.Client.Script = [QuotaThrow()];
-
-        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-
-        Assert.Contains("대체 응답", result);
-        Assert.Contains("한도 소진으로 실패 → 대체 에이전트로 다시 실행", result);
-        Assert.Contains("a1→a2", result);                                               // 에이전트 교체 줄
-        Assert.Equal(1, h.Client.Calls);
-        Assert.Equal(1, h.FallbackClient.Calls);
-        Assert.Contains("fallback MARK", ScriptedChatClient.UserText(h.FallbackClient.Received[^1]));   // API 쪽은 첨부 본문으로
-        Assert.Null(h.FallbackClient.Received[^1].Options?.AdditionalProperties?.GetValueOrDefault(CodexCliChatClient.WorkFolderKey));
-        var records = h.Records();
-        Assert.Equal(2, records.Count);                                                  // 실패한 Codex 호출도 기록
-        Assert.Equal("Quota", records[0].ErrorKind);
-        Assert.NotEqual(records[0].RunId, records[1].RunId);
-    }
-
-    [Fact]
-    public async Task Recent_quota_goes_straight_to_fallback_without_calling_codex()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
-        await HB.Orchestration.Shared.CallLog.AppendAsync(new HB.Orchestration.Shared.CallRecord
-        {
-            Id = "q1", Timestamp = DateTimeOffset.Now.AddMinutes(-5), Tool = "review_main", Mode = "review_main", Provider = "fake",
-            Model = "gpt-6.1-sol", Prompt = "p", Success = false, ErrorKind = "Quota",
-        }, h.LogPath);
-        using var diff = new CwdFile("+ x\n");
-
-        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-
-        Assert.Contains("대체 응답", result);
-        Assert.Contains("한도 소진 기록", result);
-        Assert.Equal(0, h.Client.Calls);
-        Assert.Equal(1, h.FallbackClient.Calls);
-    }
-
-    [Fact]
-    public async Task Fallback_moves_reasoning_override_and_explains_pre_run_rejection()   // b476ab3099 1-F1 · 90978dee2f C1
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
-        using var diff = new CwdFile("+ x\n");
-        h.Client.Script = [QuotaThrow()];
-
-        var moved = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
-            CancellationToken.None, reasoningOverrides: ["a1=high"]);
-
-        Assert.Contains("대체 응답", moved);
-        Assert.Equal(ReasoningEffort.High, h.FallbackClient.Received[^1].Options?.Reasoning?.Effort);   // 교체 뒤 이름으로 옮겨 그대로
-
-        // 대체(API) 실행이 실행 전 검증에서 걸리면(여기서는 첨부 본문이 입력 상한을 넘음) 오류 앞에 대체 이유가 붙는다.
-        using var big = new CwdFile(string.Concat(Enumerable.Repeat("+ 긴 줄로 첨부 본문이 상한을 넘게 한다\n", 20)));
-        var rejected = await h.Runner.RunText("cxsm", "의도", null, null, [new ContextRange(big.Name, 1, 20)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-
-        Assert.True(rejected.StartsWith("(", StringComparison.Ordinal), rejected);
-        Assert.Contains("한도 소진", rejected.Split('\n')[0]);
-        Assert.StartsWith("[", rejected.Split('\n')[1]);
-    }
-
-    [Fact]
-    public async Task No_fallback_without_fallback_agent_or_with_explicit_agents()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
-        using var diff = new CwdFile("+ x\n");
-        h.Client.Script = [QuotaThrow()];
-
-        var plain = await h.Runner.RunText("nofb", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-        var swapped = await h.Runner.RunText("cx", "의도", null, ["a1=a1"], [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-
-        Assert.Contains(AgentRunner.QuotaFailurePrefix, plain);
-        Assert.Contains("다른 에이전트로 대신하라", swapped);                                // 두 번째는 최근 Quota로 바로 막힘 (대체 없음)
-        Assert.Equal(0, h.FallbackClient.Calls);
     }
 
     // ── 섞인 모드 · 빈 폴더 · followUp ─────────────────────────────────────────

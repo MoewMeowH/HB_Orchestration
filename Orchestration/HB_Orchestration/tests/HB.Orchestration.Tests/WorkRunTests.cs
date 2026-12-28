@@ -18,7 +18,6 @@ public sealed class WorkRunTests
             "seq":    { "Steps": [ { "Role": "R", "Agent": "a1" } ] },
             "work":   { "Work": true, "Steps": [ { "Role": "R", "Agent": "w1" } ] },
             "work2":  { "Work": true, "Steps": [ { "Role": "R", "Agent": "w1" }, { "Role": "R", "Agent": "w1" } ] },
-            "workfb": { "Work": true, "Steps": [ { "Role": "R", "Agent": "w1", "FallbackAgent": "a1" } ] },
             "noflag": { "Steps": [ { "Role": "R", "Agent": "w1" } ] }
           }
         }
@@ -65,7 +64,6 @@ public sealed class WorkRunTests
         // 작업 모드는 승인 파일을 먼저 소비하고, 그 뒤 검사(교체 · 설정)에서 걸려도 파일이 남지 않는다
         Assert.Contains("에이전트 · 추론 강도를 바꾸지 않습니다", await hosted.Approved("work", ["w1=a1"]));
         Assert.StartsWith("[모드 설정 오류]", await hosted.Approved("work2"));
-        Assert.StartsWith("[모드 설정 오류]", await hosted.Approved("workfb"));
         Assert.Equal(0, h.Client.Calls);
         // 방 환경이 없으면 (HB_Chat 밖) 첫 검사에서 멈춘다
         using (var bare = new ModeRunnerHarness(WorkModes, providerType: CodexCliProvider_TypeName, withWorkAgent: true))

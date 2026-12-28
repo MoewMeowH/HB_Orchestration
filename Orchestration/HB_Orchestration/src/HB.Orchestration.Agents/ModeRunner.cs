@@ -64,15 +64,13 @@ public sealed class ModeRunner
     public async Task<ModeRunResult> RunAsync(
         string modeName, string input, IReadOnlyList<string>? files, IReadOnlyList<string>? agentOverrides,
         IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, CancellationToken ct,
-        IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null, string? fallbackNote = null,
+        IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null,
         WorkRequest? work = null, string? kind = null, bool second = false)
     {
-        // fallbackNote: 대체 에이전트로 다시 부른 실행이면 그 이유 (결과 끝에 붙고, 다시 대체하지 않는다).
         // rootDir: context · images 경로의 기준 (기본 = 현재 폴더). 골든 리플레이는 사례의 files/ 폴더를 준다.
         // tool: 호출 기록의 Tool (기본 run_mode). 골든은 GoldenCli.Tool로 남겨 대시보드 집계와 구분한다.
         var root = rootDir ?? Environment.CurrentDirectory;
         // ── 1. 실행 전 검증: 여기서 걸리면 토큰을 한 개도 쓰지 않는다 ──────────────
-        var called = modeName; // 대체 실행은 부른 이름 · 인자 그대로 다시 부른다
         var (found, findError) = _planner.Find(modeName, kind, second);
         if (findError is not null) return ModeRunResult.Refused(findError);
         var (loaded, mode) = (found!.Loaded, found.Mode);
@@ -114,7 +112,7 @@ public sealed class ModeRunner
         if (planError is not null) return ModeRunResult.Refused(planError);
         var (swap, plan) = (prepared!.Swap, prepared.Steps);
 
-        // 작업 모드 (work_main): 사본 · 빈 폴더 · 한도 소진 대체 경로를 타지 않고 WorkRun으로 넘긴다.
+        // 작업 모드 (work_main): 사본 · 빈 폴더 경로를 타지 않고 WorkRun으로 넘긴다.
         if (WorkPlanError(modeName, mode, plan, work) is { } workError) return ModeRunResult.Refused(workError);
         if (mode.Work)
             return await RunWorkModeAsync(modeName, prepared, admitted!, work, input, files, context, images, reason, ownReview, root, maxChars, tool, ct);
@@ -158,15 +156,9 @@ public sealed class ModeRunner
         // 빈 폴더 Codex 단계는 agy 단계처럼 첨부 본문을 프롬프트로 받고, 따로 만든 빈 폴더에서 돈다.
         if (cliPlan.Count > 0)
         {
-            // 구독 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만).
-            // 단계에 대체 에이전트가 있으면 그 에이전트로 실행하고, 없으면 지휘자가 대신한다 (self-review.md).
+            // 구독 한도 소진 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만) — 지휘자가 대신한다 (self-review.md).
             if (CliQuota.Recent(cliPlan.Select(p => p.Agent.Provider).Distinct(), _runner.LogPath, CliQuota.Hold, DateTimeOffset.Now) is { } quotaAt)
-            {
-                if (fallbackNote is null && FallbackOverrides(plan, agentOverrides) is { } fallback)
-                    return await RunFallbackAsync(fallback, reasoningOverrides,
-                        $"({CodexCliProvider.TypeName} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {CliQuota.Hold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
                 return new ModeRunResult(CliQuota.Refusal(quotaAt), ModeFailure.Quota, null);
-            }
         }
 
         // 부를 수 없는 제공사(agy를 켜지 않은 방 등)는 어느 단계도 시작하기 전에 거절한다 — 뒤 단계에서 실패하면 앞 단계에 쓴 한도를 버린다.
@@ -214,8 +206,8 @@ public sealed class ModeRunner
                 emptyMeta = meta with { WorkFolder = emptyFolder, EmptyWorkFolder = true };
             }
 
-            // 세션별 실행 횟수 (대시보드 '세션' 화면 표시용, 한도 없음): 검증을 다 통과한 실행만 센다. 대체로 다시 부른 실행은 한 번으로 (90978dee2f C5).
-            if (fallbackNote is null) _sessions.Count(modeName);
+            // 세션별 실행 횟수 (대시보드 '세션' 화면 표시용, 한도 없음): 검증을 다 통과한 실행만 센다.
+            _sessions.Count(modeName);
 
             // ── 2. 실행 ──────────────────────────────────────────────────────────
             runId = Guid.NewGuid().ToString("N")[..10];
@@ -245,13 +237,6 @@ public sealed class ModeRunner
             ReviewWorkFolder.TryDelete(emptyFolder);
         }
 
-        // 한도 소진으로 실패한 단계에 대체 에이전트가 있으면 같은 입력으로 한 번 다시 (실패한 호출은 기록에 남는다).
-        if (fallbackNote is null && mode.Flow != ModeFlow.Debate
-            && results.FirstOrDefault(r => r.IsQuota && plan[r.Step - 1].Def.FallbackAgent is not null) is { } quotaFailed
-            && FallbackOverrides(plan, agentOverrides) is { } retry)
-            return await RunFallbackAsync(retry, reasoningOverrides,
-                $"(runId {runId}: {plan[quotaFailed.Step - 1].Agent.ProviderOptions?.Type} 한도 소진으로 실패 → 대체 에이전트로 다시 실행)");
-
         // ── 3. 반환: Last면 끝 단계만 (Claude 쪽 토큰 절약) ─────────────────────
         // 맨 위 runId와 단계 제목의 토큰·시간은 항상 붙인다 (save_result에 넘길 값, 서버 로그를 뒤지지 않도록).
         // Last에서 보이는 것 = 끝 단계(다른 단계가 기다리지 않는 단계) 중 실행된 것 + 실패한 단계.
@@ -271,8 +256,6 @@ public sealed class ModeRunner
         }
         if (prepared.ReasoningNote is { } reasoningNote)
             note = note is null ? reasoningNote : $"{note}\n{reasoningNote}";
-        if (fallbackNote is not null)
-            note = note is null ? fallbackNote : $"{fallbackNote}\n{note}";
         if (folderNotes.Count > 0)
         {
             var folderNote = string.Join("\n", folderNotes);
@@ -294,20 +277,10 @@ public sealed class ModeRunner
             note = note is null ? mergedNote : $"{note}\n{mergedNote}";
 
         return new ModeRunResult(ResultFormatter.Format(runId, results, returnAll, note, headroom, shownSteps), ModeRunResult.FailureOf(results), runId);
-
-        // 대체 에이전트로 같은 입력을 다시 부른다. 추론 강도 덮어쓰기는 교체 뒤 이름으로 옮기고 (b476ab3099 1-F1 · 90978dee2f C1),
-        // 대체 실행이 실행 전 검증에서 걸리면 왜 대체했는지를 앞에 붙인다 — 지휘자가 요청하지 않은 교체 · 상한 오류만 보지 않게.
-        async Task<ModeRunResult> RunFallbackAsync(List<string> swaps, IReadOnlyList<string>? efforts, string why)
-        {
-            var map = swaps.Select(s => s.Split('=', 2)).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
-            var moved = efforts?.Select(e => e.Split('=', 2) is [var agent, var level] && map.TryGetValue(agent.Trim(), out var to) ? $"{to}={level}" : e).ToList();
-            var result = await RunAsync(called, input, files, swaps, context, images, reason, ownReview, ct, moved, rootDir, tool, why, kind: kind, second: second);
-            return result.RunId is null ? result with { Text = $"{why}\n{result.Text}" } : result;
-        }
     }
 
     /// <summary>
-    /// 작업 모드 검사: 모드 Work ↔ 모든 단계 에이전트 Work (1:1, 교체 반영 뒤), 작업 모드는 단계 하나 · 순차 · FallbackAgent 없음 · codex-cli,
+    /// 작업 모드 검사: 모드 Work ↔ 모든 단계 에이전트 Work (1:1, 교체 반영 뒤), 작업 모드는 단계 하나 · 순차 · codex-cli,
     /// work 인자는 작업 모드에서만. 걸리면 '['로 시작하는 문구.
     /// </summary>
     private static string? WorkPlanError(string modeName, ModeDefinition mode, List<PlannedStep> plan, WorkRequest? work)
@@ -316,9 +289,9 @@ public sealed class ModeRunner
             return $"[모드 '{modeName}'] 작업 모드에는 Work 에이전트만, Work 에이전트는 작업 모드에서만 쓸 수 있습니다.";
         if (work is not null && !mode.Work)
             return $"[모드 '{modeName}'] work 인자는 작업 모드(work_main)에서만 씁니다.";
-        if (mode.Work && (mode.Steps.Count != 1 || mode.Flow != ModeFlow.Sequential || mode.Steps[0].FallbackAgent is not null
+        if (mode.Work && (mode.Steps.Count != 1 || mode.Flow != ModeFlow.Sequential
             || !string.Equals(plan[0].Agent.ProviderOptions?.Type, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)))
-            return $"[모드 설정 오류] '{modeName}': 작업 모드는 단계 하나 · Sequential · FallbackAgent 없음 · codex-cli 에이전트여야 합니다.";
+            return $"[모드 설정 오류] '{modeName}': 작업 모드는 단계 하나 · Sequential · codex-cli 에이전트여야 합니다.";
         return null;
     }
 
@@ -359,17 +332,6 @@ public sealed class ModeRunner
         }, ct);
         return startedRun is null ? ModeRunResult.Refused(text)
             : new ModeRunResult(text, done is null ? ModeFailure.StepFailed : ModeRunResult.FailureOf([done]), startedRun);
-    }
-
-    /// <summary>
-    /// 대체 에이전트로 바꾸는 이번 실행의 덮어쓰기 ("원래=대체"). 지휘자가 agents로 바꾼 실행이거나 대체가 있는 단계가 없으면 null.
-    /// </summary>
-    private static List<string>? FallbackOverrides(List<PlannedStep> plan, IReadOnlyList<string>? agentOverrides)
-    {
-        if (agentOverrides is { Count: > 0 }) return null;
-        var swaps = plan.Where(p => !string.IsNullOrWhiteSpace(p.Def.FallbackAgent))
-            .Select(p => $"{p.Def.Agent}={p.Def.FallbackAgent}").Distinct(StringComparer.Ordinal).ToList();
-        return swaps.Count == 0 ? null : swaps;
     }
 
     /// <summary>reason · ownReview 검사. 문제가 있으면 '['로 시작하는 문구.</summary>

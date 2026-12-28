@@ -55,14 +55,8 @@ public class RetryClassifierTests
     }
 
     [Fact]
-    public void RetryAfter_IsFollowed_AndCapped()
-    {
-        static TimeSpan? Wait(double seconds) => RetryClassifier.DelayBeforeNext(new FailureInfo(ErrorKind.Server, true, null, TimeSpan.FromSeconds(seconds)), 1);
-
-        Assert.Equal(TimeSpan.FromSeconds(3), Wait(3));
-        Assert.Equal(TimeSpan.Zero, Wait(-5));
-        Assert.Null(Wait(120)); // 상한(30초)을 넘으면 기다리지 않는다
-    }
+    public void RetryAfter_IsFollowed() =>
+        Assert.Equal(TimeSpan.FromSeconds(3), RetryClassifier.DelayBeforeNext(new FailureInfo(ErrorKind.Server, true, null, TimeSpan.FromSeconds(3)), 1));
 
     [Fact]
     public void DefaultDelay_Is2Then5()

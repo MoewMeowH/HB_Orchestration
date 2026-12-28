@@ -103,17 +103,4 @@ public sealed class AgentRunnerRetryTests : IDisposable
         Assert.Equal("Canceled", record.ErrorKind);
         Assert.False(record.Success);
     }
-
-    [Fact]
-    public async Task RetryAfterTooLong_FailsWithoutWaiting()
-    {
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(429, TimeSpan.FromSeconds(600))));
-
-        var result = await Runner().RunStepAsync(Call(client, maxAttempts: 3), CancellationToken.None);
-
-        Assert.False(result.Success);
-        Assert.Contains("600초 뒤 재시도를 요구", result.Text);
-        Assert.Equal(1, client.Calls);
-        Assert.Empty(_waits);
-    }
 }

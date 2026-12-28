@@ -223,15 +223,6 @@ public sealed class UsageEstimateTests : IDisposable
     // ── /cross-review 39552cf537 반영 ──
 
     [Fact]
-    public void Http_408_timeout_is_not_estimated()
-    {
-        var r = UsageEstimator.Apply([Rec("t", false, "Timeout") with { Error = "[실패] Timeout 408 · ClientResultException: Request Timeout" }]).Single();
-
-        Assert.Null(r.Estimate);
-        Assert.NotNull(UsageEstimator.Apply([Rec("t", false, "Timeout") with { Error = "[실패] Timeout · TaskCanceledException: …" }]).Single().Estimate);
-    }
-
-    [Fact]
     public void Two_lost_records_with_same_id_count_once()
     {
         var est = UsageEstimator.Apply([Rec("x", false, InflightLog.LostKind), Rec("x", false, InflightLog.LostKind)]);

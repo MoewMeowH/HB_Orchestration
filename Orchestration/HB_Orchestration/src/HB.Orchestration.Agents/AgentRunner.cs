@@ -188,10 +188,8 @@ public sealed class AgentRunner
                 finalText = outcome.Text;
             else if (outcome.Failure is not { Retryable: true } || attempt >= maxAttempts)
                 finalText = FinalFailureText(call, outcome, attempt, maxAttempts);
-            else if (RetryClassifier.DelayBeforeNext(outcome.Failure, attempt) is { } next)
-                wait = next;
             else
-                finalText = RetryAfterTooLongText(outcome); // 서버가 상한보다 긴 대기를 요구하면 기다리지 않는다
+                wait = RetryClassifier.DelayBeforeNext(outcome.Failure, attempt);
 
             if (finalText is not null)
             {
@@ -467,8 +465,4 @@ public sealed class AgentRunner
             : $"잠시 뒤 다시 실행하거나 appsettings의 '{call.Agent.Name}' MaxAttempts를 조정하세요.";
         return $"[실패] {failure.Kind} — {attempts}/{maxAttempts}회 시도 모두 실패. {hint} 마지막 오류: {last.Text}";
     }
-
-    private static string RetryAfterTooLongText(AttemptOutcome last) =>
-        $"[실패] {last.Failure!.Kind} · 서버가 {last.Failure.RetryAfter!.Value.TotalSeconds:0}초 뒤 재시도를 요구해 기다리지 않음 " +
-        $"(상한 {RetryClassifier.MaxRetryAfter.TotalSeconds:0}초). 잠시 뒤 다시 실행하세요. 마지막 오류: {last.Text}";
 }

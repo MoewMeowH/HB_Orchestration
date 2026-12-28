@@ -28,7 +28,6 @@ public sealed class ModeGraphTests
                                                     { "Role": "R", "Agent": "a1", "From": ["b"] } ] },
             "imgOk":    { "Flow": "Graph", "Steps": [ {{A}}, { "Role": "R", "Agent": "a2", "From": ["a"] } ] },
             "imgNo":    { "Flow": "Graph", "Steps": [ {{A}}, { "Role": "R", "Agent": "a2", "From": ["input", "a"] } ] },
-            "gfb":      { "Flow": "Graph", "Steps": [ { "Id": "a", "Role": "R", "Agent": "a1", "FallbackAgent": "a2" }, { "Role": "R", "Agent": "a1", "From": ["a"] } ] },
             "gone":     { "Flow": "Graph", "Steps": [ { "Role": "Rev", "Agent": "a1" } ] },
             "gbad":     { "Flow": "Graph", "Steps": [ { "Role": "Rev", "Agent": "a1", "From": ["x"] } ] }
           }
@@ -323,21 +322,6 @@ public sealed class ModeGraphTests
         var result = await h.Runner.FollowUp.RunAsync("gfu3", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
 
         Assert.Contains("(보충 재질문: 1단계 → 4단계 · 보충한 요청 1-N1)", result); // 실행되지 않은 3단계 번호를 쓰지 않는다
-    }
-
-    [Fact]
-    public async Task Quota_failure_reruns_the_graph_mode_on_the_fallback_agent()
-    {
-        using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.Client.Script = [ScriptedChatClient.Throw(FakeError.Quota())];
-
-        var result = await h.Run("gfb");
-
-        Assert.Contains("한도 소진으로 실패 → 대체 에이전트로 다시 실행", result);
-        Assert.Contains("a1→a2", result);
-        Assert.Equal(1, h.Client.Calls);            // 1단계 실패 뒤 2단계는 부르지 않았다
-        Assert.Equal(2, h.FallbackClient.Calls);    // 다시 실행은 두 단계 모두 대체 에이전트로
-        Assert.Contains("### 2. R", result);
     }
 
     [Fact]

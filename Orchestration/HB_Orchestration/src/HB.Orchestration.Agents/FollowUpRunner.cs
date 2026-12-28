@@ -109,7 +109,7 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
                 var (followNodes, graphError) = ModeGraph.Resolve(mode);
                 if (graphError is not null) return $"[모드 '{modeName}'] {graphError}";
                 kind = StepRouting.KindOf(step, followNodes![followUp.Step - 1].SeesInput, context is { Count: > 0 });
-                // 일반 실행과 같은 한도 소진 대기 (대체 에이전트는 쓰지 않는다 — 같은 에이전트에게 다시 묻는 호출).
+                // 일반 실행과 같은 한도 소진 대기.
                 if (CliQuota.Recent([step.Agent.Provider], runner.LogPath, CliQuota.Hold, DateTimeOffset.Now) is { } quotaAt)
                     return CliQuota.Refusal(quotaAt);
                 if (kind == StepKind.CodexEmpty && step.Agent.ProviderOptions?.CodexEvidenceTools != true)

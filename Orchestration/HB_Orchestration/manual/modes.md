@@ -109,7 +109,7 @@
 | `RequireContext` | `true`면 `context` 필수이고, 답의 `## 읽은 파일`을 검사합니다 (`sub_main`) |
 | `Kinds` | `{ "종류": "역할" }`. `kind`를 고르면 모든 단계의 역할이 그 역할로 바뀝니다 |
 | `MaxRounds` · `HistoryWindow` | Debate의 최대 회차(기본 2, 1~5) · 각 턴이 볼 직전 발언 수(기본 2) |
-| `Work` | 작업 모드. 단계 하나 · Sequential · `Work` 에이전트만, `FallbackAgent`는 쓸 수 없음 |
+| `Work` | 작업 모드. 단계 하나 · Sequential · `Work` 에이전트만 |
 
 ### 단계 (`Steps[]`)
 
@@ -121,7 +121,6 @@
 | `Id` | 단계 이름. 영문 · 숫자 · `_` · `-` 1~32자이고 `input`은 쓸 수 없음 |
 | `From` (Graph에만, 다른 흐름에 적으면 오류) | 볼 것. `"input"`이나 앞 단계 `Id`의 배열 (기본 `["input"]`) |
 | `CodexMaterial` | codex-cli 단계의 [자료 방식](agents.md#자료-방식-stepdefinitioncodexmaterial): `Repository`(기본) · `Prompt` |
-| `FallbackAgent` | 한도가 다 찼을 때 대신 부를 에이전트 (기본 모드에는 없음) |
 
 ### Graph 흐름
 

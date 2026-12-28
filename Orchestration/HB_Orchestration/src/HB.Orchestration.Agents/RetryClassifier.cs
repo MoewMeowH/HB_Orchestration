@@ -28,9 +28,6 @@ public sealed record FailureInfo(ErrorKind? Kind, bool Retryable, int? Status, T
 /// </summary>
 public static class RetryClassifier
 {
-    /// <summary>Retry-After가 이보다 길면 기다리지 않고 실패로 돌려준다 (run_mode가 몇 분씩 멈추지 않도록).</summary>
-    public static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(30);
-
     /// <summary>예외가 사용자 취소(run_mode 호출 취소)인지. 이때는 재시도·기록 없이 그대로 던진다.</summary>
     public static bool IsUserCancellation(Exception ex, CancellationToken ct) =>
         ct.IsCancellationRequested && Unwrap(ex) is OperationCanceledException;
@@ -58,16 +55,9 @@ public static class RetryClassifier
         }
     }
 
-    /// <summary>
-    /// 다음 시도 전 대기 시간. 제공사가 정한 값이 있으면 그것, 없으면 2초 → 5초.
-    /// 그 값이 상한을 넘으면 null (기다리지 않고 실패 처리).
-    /// </summary>
-    public static TimeSpan? DelayBeforeNext(FailureInfo failure, int failedAttempt)
-    {
-        if (failure.RetryAfter is { } requested)
-            return requested <= MaxRetryAfter ? (requested < TimeSpan.Zero ? TimeSpan.Zero : requested) : null;
-        return failedAttempt <= 1 ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(5);
-    }
+    /// <summary>다음 시도 전 대기 시간. 제공사가 정한 값이 있으면 그것, 없으면 2초 → 5초.</summary>
+    public static TimeSpan DelayBeforeNext(FailureInfo failure, int failedAttempt) =>
+        failure.RetryAfter ?? (failedAttempt <= 1 ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(5));
 
     /// <summary>AggregateException(재시도 정책·Task가 감싼 것)과 TargetInvocation 등 한 겹 래퍼를 벗긴다.</summary>
     private static Exception Unwrap(Exception ex)

@@ -72,7 +72,7 @@ public sealed class ModeDefinition
 
     /// <summary>
     /// true면 작업 모드 (work_main) — 외부 에이전트가 방의 실제 작업 폴더에 쓴다. 단계 에이전트의 Work와 1:1로 맞아야 하고,
-    /// 단계 하나 · 순차 · FallbackAgent 없음 · codex-cli만. HB_Chat 승인 카드를 거친 호출만 돈다.
+    /// 단계 하나 · 순차 · codex-cli만. HB_Chat 승인 카드를 거친 호출만 돈다.
     /// </summary>
     public bool Work { get; set; }
 
@@ -110,12 +110,6 @@ public sealed class StepDefinition
 
     /// <summary>true면 둘째 검토자 — run_mode의 second=true일 때만 도는 단계. 다른 단계 뒤에 적는다 (뒤 단계의 번호가 밀리지 않게).</summary>
     public bool Second { get; set; }
-
-    /// <summary>
-    /// 이 단계 에이전트가 Quota(구독 한도 소진)로 실패하거나 최근 Quota 기록으로 쉬는 중이면 같은 입력으로 대신 부를 에이전트.
-    /// 비우면 대체 없이 실패한다. run_mode agents로 바꾼 실행에는 쓰지 않는다.
-    /// </summary>
-    public string? FallbackAgent { get; set; }
 
     /// <summary>Sequential에서 이 단계가 볼 내용 (없으면 InputAndPrevious). Concurrent에서는 항상 Input. Graph에서는 쓰지 않는다 (From으로 적는다).</summary>
     public StepSees? Sees { get; set; }

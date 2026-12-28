@@ -51,14 +51,14 @@ public sealed class ModeRunnerHarness : IDisposable
     /// <summary>Runner와 같은 설정을 읽는 계획 — 부르지 않고 모드 풀이만 볼 때.</summary>
     public ModePlanner Planner { get; }
 
-    /// <summary>대체 에이전트 a2(제공사 plain, 보통 API 제공사 자리)의 클라이언트. withFallbackAgent일 때만 등록된다.</summary>
+    /// <summary>둘째 에이전트 a2(제공사 plain — 작업 폴더를 받지 않는 제공사 자리)의 클라이언트. withFallbackAgent일 때만 등록된다.</summary>
     public ScriptedChatClient FallbackClient { get; } = new(ScriptedChatClient.Reply("대체 응답"));
 
     /// <summary>제공사 plain(에이전트 a2)이 지금 쓸 수 없다고 답할 이유. null이면 쓸 수 있다.</summary>
     public string? FallbackNotNow { get; set; }
 
     /// <param name="providerType">가짜 제공사의 Type. 제공사 Type을 보는 검사(작업 폴더 = codex-cli)를 시험할 때 바꾼다.</param>
-    /// <param name="withFallbackAgent">다른 Type의 제공사 plain · 에이전트 a2를 더한다 (FallbackAgent 시험).</param>
+    /// <param name="withFallbackAgent">다른 Type의 제공사 plain · 에이전트 a2를 더한다.</param>
     public ModeRunnerHarness(string? modesJson = null, string guidelines = "# 지침\n- 한글 규칙\n", string settings = """{ "Orchestration": { "Providers": { "fake": { "ApiKeyEnv": "FAKE_KEY" } } } }""",
         string providerType = "fake", bool withFallbackAgent = false, Agents.Work.WorkRun? work = null, bool withWorkAgent = false)
     {

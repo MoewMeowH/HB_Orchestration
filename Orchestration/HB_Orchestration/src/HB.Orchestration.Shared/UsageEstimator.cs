@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace HB.Orchestration.Shared;
 
@@ -25,13 +24,9 @@ public static class UsageEstimator
 
     /// <summary>
     /// 요청이 나간 뒤 끊긴 실패. HTTP 상태로 거절된 실패(4xx · 5xx · Quota · RateLimit)는 청구되지 않는 것으로 보고 넣지 않는다.
-    /// 408은 Timeout으로 분류되지만 서버가 보낸 응답이라 뺀다 — 기록 Error 앞머리 "[실패] Timeout 408 · "로 구분한다 (AgentRunner.Describe).
     /// </summary>
     public static bool IsCut(CallRecord r) =>
-        !r.Success && r.InputTokens is null && r.ErrorKind is "Timeout" or "Network" or "Canceled" or InflightLog.LostKind
-        && !HttpStatusPrefix.IsMatch(r.Error ?? "");
-
-    private static readonly Regex HttpStatusPrefix = new(@"^\[실패\] \w+ \d{3} · ", RegexOptions.CultureInvariant);
+        !r.Success && r.InputTokens is null && r.ErrorKind is "Timeout" or "Network" or "Canceled" or InflightLog.LostKind;
 
     /// <summary>
     /// 끊긴 기록에 추정 토큰과 <see cref="CallRecord.Estimate"/>를 채운 목록 (순서 유지). 나머지 기록은 그대로다.
