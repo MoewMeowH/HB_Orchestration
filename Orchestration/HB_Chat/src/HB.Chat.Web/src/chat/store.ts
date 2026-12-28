@@ -93,6 +93,7 @@ export class ChatStore {
   private older: Promise<boolean> | null = null;
   private page = 0; // 쪽을 통째로 바꿀 때마다 오른다 — 그 전에 떠난 앞 쪽 요청을 버리게
   private closed = false;
+  private heard = new Set<string>(); // 다시 붙은 뒤 outside-ask 알림이 온 물음
   private readonly room: string;
   /** 앞 쪽을 붙이기 직전 — 화면이 보던 자리를 잰다. */
   onPrepend: () => void = () => {};
@@ -172,10 +173,13 @@ export class ChatStore {
       case "outside-ask": {
         const ask = ev.outsideAsk!;
         const known = ask.id in s.asks;
+        this.heard.add(ask.id);
         this.set({ asks: { ...s.asks, [ask.id]: ask } });
         if (this.recordShows(askKey(ask.id)) || s.live.some((i) => i.key === askKey(ask.id))) return;
         if (!s.busy || this.ended) { await this.sync(); return; }
-        if (!known) this.set({ live: reduceLive(s.live, ev) }); // 아는 것이면 아직 받지 않은 앞 쪽에 있다
+        // 아는 것이거나 받아 둔 마지막 말보다 앞에 물은 것이면(다른 창에서 다시 물음) 아직 받지 않은 앞 쪽에 있다
+        const last = s.items.findLast((m) => m.at)?.at;
+        if (!known && !(last && Date.parse(ask.at) < Date.parse(last))) this.set({ live: reduceLive(s.live, ev) });
         return;
       }
       case "outside-ask-delta": {
@@ -197,18 +201,23 @@ export class ChatStore {
 
   private recordShows = (key: string) => [...this.state.items, ...this.state.trailing].some((m) => m.key === key);
 
-  /** 끊긴 사이 끝났거나 다시 물은 답을 다시 받는다. running은 방금 받은, 답하는 중인 것들. */
+  /**
+   * 끊긴 사이 끝났거나 다시 물은 답을 다시 받는다. running은 방금 받은, 답하는 중인 것들.
+   * 본 대화가 이것을 기다리지 않게 기다리지 않고 부른다 — 그사이 알림이 온 물음은 그쪽이 새것이다.
+   */
   private async refreshAsks(running: OutsideAskJson[]) {
     const { items, trailing, asks } = this.state;
-    const waiting = (ask: OutsideAskJson) => ask.answers.some((a) => a.state === "busy");
+    const unfinished = (ask: OutsideAskJson) => ask.answers.some((a) => a.state !== "done"); // 못 한 답은 다른 창에서 다시 물었을 수 있다
     const ids = new Set([
-      ...Object.values(asks).filter((ask) => ask.answers.some((a) => a.state !== "done")).map((ask) => ask.id), // 못 한 답은 다른 창에서 다시 물었을 수 있다
-      ...[...items, ...trailing].flatMap((m) => (m.ask && !(m.ask.id in asks) && waiting(m.ask) ? [m.ask.id] : [])),
+      ...Object.values(asks).filter(unfinished).map((ask) => ask.id),
+      ...[...items, ...trailing].flatMap((m) => (m.ask && !(m.ask.id in asks) && unfinished(m.ask) ? [m.ask.id] : [])),
     ]);
     running.forEach((ask) => ids.delete(ask.id));
+    const heard = this.heard = new Set<string>(); // 다시 붙을 때마다 새것 — 앞서 떠난 요청의 답은 버린다
     if (ids.size === 0) return;
     const got = await Promise.all([...ids].map((id) => roomJson<OutsideAskJson>(this.room, `OutsideAsk&ask=${id}`, AbortSignal.timeout(Timeout)).catch(() => null)));
-    this.set({ asks: { ...this.state.asks, ...byId(got.filter((ask) => ask !== null)) } });
+    if (this.closed || heard !== this.heard) return;
+    this.set({ asks: { ...this.state.asks, ...byId(got.filter((ask) => ask !== null).filter((ask) => !heard.has(ask.id))) } });
   }
 
   // ---- 턴 ----
@@ -273,8 +282,8 @@ export class ChatStore {
     this.set({ asks: { ...this.state.asks, ...byId(running) } });
     const synced = await this.sync();
     if (synced && ended) await this.pullBack(started);
-    await this.refreshAsks(running);
     if (this.closed) return;
+    void this.refreshAsks(running);
     const { live, kept, items } = this.state;
     let left = kept;
     this.turnLine = this.talkLine = before;

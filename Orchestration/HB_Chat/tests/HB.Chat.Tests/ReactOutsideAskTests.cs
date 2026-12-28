@@ -382,6 +382,129 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         page.AssertNoErrors();
     }
 
+    /// <summary>"새 대화로"를 켜 둔 칸에서 카드의 이어 묻기를 누르면 이어 묻는다.</summary>
+    [ReactFact]
+    public async Task FollowUp_TurnsOffNewConversation()
+    {
+        var room = App.Room("새 대화로 켠 뒤", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelector('.ask-out')", "대화");
+        AskNow(room, "첫 물음");
+        await StateAsync(page, "codex", "done");
+        await StateAsync(page, "gemini", "done");
+        await ClickAsync(page, ".ask-out");
+        await ReadyAsync(page);
+        await ClickAsync(page, Box + " .btn", "새 대화로");
+        await page.WaitForAsync($"document.querySelector('{Box} .btn.on')", "새 대화로 켬");
+        await ClickAsync(page, Said("codex") + " button", "이어 묻기");
+        await page.WaitForAsync($"document.querySelectorAll('{Box} input:checked').length === 1", "Codex만");
+        Assert.False(await page.EvalAsync<bool>($"!!document.querySelector('{Box} .btn.on')"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>SSE와 물음 다시 받기를 붙잡아 볼 수 있게 연 방. es로 끊고, slow면 물음의 답이 free()까지 오지 않는다.</summary>
+    private async Task<ChatPage> OpenHeldAsync(Room room)
+    {
+        var page = await browser.OpenAsync(App.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        await page.EvalAsync("""
+            (() => {
+              const Real = EventSource, get = fetch;
+              window.EventSource = class extends Real { constructor(u) { super(u); window.es = this; } };
+              window.slow = false; window.held = 0;
+              const freed = new Promise(r => { window.free = r; });
+              window.fetch = async (u, o) => {
+                const got = await get(u, o);
+                if (slow && String(u).includes('handler=OutsideAsk&')) { await got.clone().text(); held++; await freed; }
+                return got;
+              };
+            })()
+            """);
+        await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.history .msg') && window.es?.readyState === 1 && window.es.url.includes('/events/')", "붙음");
+        return page;
+    }
+    private static async Task DropAsync(ChatPage page)
+    {
+        await page.EvalAsync("(() => { es.close(); es.onerror(); })()");
+        await page.WaitForAsync("document.querySelector('.hdr-sub.err')", "끊김 표시");
+    }
+    private void Again(Room room, string ask, string ai) => Assert.Null(App.Services.GetRequiredService<RoomHub>().AskOutsideAgain(room.Id, ask, ai));
+
+    /// <summary>다시 붙을 때 본 대화는 물음의 답을 기다리지 않고, 늦게 온 답이 그사이 온 알림을 덮지 않는다. 기록에만 있는 못 한 답도 다시 받는다.</summary>
+    [ReactFact]
+    public async Task Reconnect_DoesNotWaitForAsks_NorTakeOldOnes()
+    {
+        var room = App.Room("다시 붙은 물음", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        var codex = App.CodexTurn;
+        try
+        {
+            App.CodexTurn = s => s.CompleteTurnAsync("failed", error: "한도");
+            AskNow(room, "첫 물음", gemini: null);
+            var first = (await AskedAsync(room)).Id;
+            var after = (int)(DateTimeOffset.Now - ChatApp.Base).TotalSeconds + 1; // 물음 뒤에 말이 이어져, 다시 붙을 때 새로 받는 쪽에 물음이 없다
+            File.AppendAllLines(App.TranscriptPath(room.SessionId), Enumerable.Range(0, 12).SelectMany(i => new[] { ChatApp.User($"다음 질문 {i}", after), ChatApp.Conductor($"다음 답 {i}", after) }));
+            await Task.Delay(1500);
+            await using var page = await OpenHeldAsync(room);
+            await StateAsync(page, "codex", "failed"); // 기록으로만 받았다
+
+            // 끊긴 사이 다른 창에서 다시 물어 답이 왔다
+            await DropAsync(page);
+            App.CodexTurn = codex;
+            Again(room, first, "codex");
+            Assert.Equal("done", (await AskedAsync(room)).Answers[0].State);
+            await StateAsync(page, "codex", "done");
+
+            // 물음을 받는 사이: 본 대화의 진행이 먼저 보이고, 다시 물은 답(알림)을 옛 답이 덮지 않는다
+            App.CodexTurn = s => s.CompleteTurnAsync("failed", error: "한도");
+            AskNow(room, "둘째 물음", gemini: null, fresh: true);
+            var second = (await AskedAsync(room, 2)).Id;
+            var state = $"document.querySelector('[data-ask=\"{second}\"]')?.dataset.state";
+            await page.WaitForAsync(state + " === 'failed'", "둘째도 못 함");
+            await page.EvalAsync("window.slow = true");
+            await DropAsync(page);
+            Assert.Null(App.Services.GetRequiredService<RoomHub>().Send(room.Id, "sleep"));
+            await page.WaitForAsync("window.held > 0", "물음의 답을 붙잡음");
+            await page.WaitForAsync("[...document.querySelectorAll('.msg.conductor .body')].some(e => e.textContent.trim() === 'wait')", "도는 턴", ChatPage.TurnWait);
+            App.CodexTurn = codex;
+            Again(room, second, "codex");
+            await page.WaitForAsync(state + " === 'done'", "알림으로 온 답");
+            await page.EvalAsync("(() => { free(); return new Promise(r => setTimeout(r, 300)); })()");
+            Assert.Equal("done", await page.EvalAsync<string>(state));
+            page.AssertNoErrors();
+        }
+        finally { App.CodexTurn = codex; App.Services.GetRequiredService<RoomHub>().Stop(room.Id); }
+    }
+
+    /// <summary>답하는 중에 다른 창에서 앞쪽(이 화면이 아직 받지 않은 쪽) 물음을 다시 물어도 대화 끝에 붙지 않는다. 새로 물은 것은 붙는다.</summary>
+    [ReactFact]
+    public async Task OldAskAgain_WhileAnswering_StaysWhereItWas()
+    {
+        var room = App.Room("앞쪽 물음", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        var codex = App.CodexTurn;
+        var hub = App.Services.GetRequiredService<RoomHub>();
+        try
+        {
+            App.CodexTurn = s => s.CompleteTurnAsync("failed", error: "한도");
+            AskNow(room, "앞쪽 물음", gemini: null);
+            var old = (await AskedAsync(room)).Id;
+            var after = (int)(DateTimeOffset.Now - ChatApp.Base).TotalSeconds + 1;
+            File.AppendAllLines(App.TranscriptPath(room.SessionId), Enumerable.Range(0, 60).Select(i => i % 2 == 0 ? ChatApp.User($"물음 {i}", after) : ChatApp.Conductor($"답 {i}\n\n" + string.Concat(Enumerable.Repeat("줄\n\n", 8)), after)));
+            await Task.Delay(1500); // 이제부터는 받아 둔 말보다 뒤다
+            await using var page = await OpenAsync(room);
+            await page.WaitForAsync("document.querySelector('.older') && document.querySelectorAll('.history .msg').length > 20", "마지막 쪽만");
+            Assert.Null(hub.Send(room.Id, "sleep"));
+            await page.WaitForAsync("[...document.querySelectorAll('.msg.conductor .body')].some(e => e.textContent.trim() === 'wait')", "답하는 중", ChatPage.TurnWait);
+            App.CodexTurn = codex;
+            Again(room, old, "codex");
+            Assert.Equal("done", (await AskedAsync(room)).Answers[0].State);
+            AskNow(room, "새 물음", gemini: null);
+            await page.WaitForAsync($"[...document.querySelectorAll('{Card}')].some(e => e.textContent.includes('새 물음'))", "새 물음은 끝에");
+            Assert.Equal(1, await page.EvalAsync<int>($"document.querySelectorAll('{Card}').length"));
+            page.AssertNoErrors();
+        }
+        finally { App.CodexTurn = codex; hub.Stop(room.Id); }
+    }
+
     [ReactFact]
     public async Task Card_ShareOnlyAttaches_NoRunButton_MenuAsksOther()
     {

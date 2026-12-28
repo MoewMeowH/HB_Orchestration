@@ -50,7 +50,10 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
         if (choices && quotes.length >= choices.maxQuotes) setError(`옮길 글은 ${choices.maxQuotes}개까지예요.`);
         else setQuotes([...quotes, quote]);
       }
-      if (ais) setOnce({ codex: ais.includes("codex"), gemini: ais.includes("gemini") });
+      if (ais) { // 이어 묻기
+        setOnce({ codex: ais.includes("codex"), gemini: ais.includes("gemini") });
+        setFresh(false);
+      }
       setShown(true);
       setOpened((n) => n + 1);
     },
