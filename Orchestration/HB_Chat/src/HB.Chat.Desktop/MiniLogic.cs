@@ -41,7 +41,7 @@ public sealed class MiniChoice
     private string? _moved; // 자동일 때 옮겨 간 방
     private readonly HashSet<string> _seen = []; // 옮길 때 이미 기다리던 방 — 두고 온 것이라 되돌아가지 않는다
     private string? _held;
-    private int _unlisted; // 옮긴 방이 아직 목록에 없으면(방금 만든 방), 없어진 방으로 보기 전에 더 기다릴 목록 수
+    private int _unlisted; // 옮기거나 고정한 방이 아직 목록에 없으면(방금 만든 방), 없어진 방으로 보기 전에 더 기다릴 목록 수
 
     /// <summary>고정한 방 (null = 자동).</summary>
     public string? Pinned { get; private set; }
@@ -57,10 +57,10 @@ public sealed class MiniChoice
         }
     }
 
-    /// <summary>머리줄에서 고름 (null = 자동).</summary>
-    public void Pin(string? id) => (Pinned, Held, _moved, _unlisted) = (id, null, null, 0);
+    /// <summary>머리줄에서 고름 (null = 자동). 방금 만든 방은 이 창의 목록에 아직 없을 수 있다(listed = false).</summary>
+    public void Pin(string? id, bool listed = true) => (Pinned, Held, _moved, _unlisted) = (id, null, null, listed ? 0 : 2);
 
-    /// <summary>새 목록을 받음: 고정한 방이 없어졌으면 푼다. 방금 옮긴 방은 두 번째 목록에도 없을 때만 — 첫 목록은 방을 만들기 전에 받기 시작한 것일 수 있다.</summary>
+    /// <summary>새 목록을 받음: 고정한 방이 없어졌으면 푼다. 방금 옮기거나 고정한 방은 두 번째 목록에도 없을 때만 — 첫 목록은 방을 만들기 전에 받기 시작한 것일 수 있다.</summary>
     public void KeepPin(IReadOnlyList<RoomState> rooms)
     {
         if (rooms.Count == 0) return; // 서버를 다시 켜는 중

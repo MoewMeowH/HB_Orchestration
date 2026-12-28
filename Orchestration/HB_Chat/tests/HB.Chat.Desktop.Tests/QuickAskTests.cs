@@ -70,9 +70,19 @@ public sealed class QuickAskTests
                 mini.UpdateRooms(listed);
                 Pick(b);
                 Assert.Equal(b, choice.Pinned);
-                Pick("0000000000ff"); // 없는 방
-                Assert.Equal(b, choice.Pinned);
                 Pick(null);
+                Assert.Null(choice.Pinned);
+
+                const string made = "0000000000ff"; // 방금 만든 방 — 화면 목록에는 있는데 이 창의 목록에는 아직 없다
+                Pick(made);
+                Assert.Equal(made, choice.Pinned);
+                mini.UpdateRooms([.. listed]); // 만들기 전에 받기 시작한 목록
+                mini.UpdateRooms([.. listed, R(made, "Idle")]);
+                Assert.Equal(made, choice.Pinned);
+                Pick(null);
+                Pick(made[..^1] + "e"); // 끝내 나타나지 않는 방은 푼다
+                mini.UpdateRooms([.. listed]);
+                mini.UpdateRooms([.. listed]);
                 Assert.Null(choice.Pinned);
                 foreach (var from in new[] { "http://localhost:2/", "about:srcdoc", "", null }) mini.Receive(from, $$"""{"type":"pin-room","roomId":"{{b}}"}""");
                 Assert.Null(choice.Pinned); // 앱 화면이 보낸 것이 아니다

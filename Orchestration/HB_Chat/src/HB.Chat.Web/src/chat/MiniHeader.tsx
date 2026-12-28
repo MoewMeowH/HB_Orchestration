@@ -94,7 +94,7 @@ function RoomPick({ room, title, state, tone, pinned, onPick }: { room: string; 
       </div>
       {open && (
         <div className="mini-rooms" role="menu" aria-label="방 바꾸기" ref={list}>
-          {desktop && <button {...item(null, pinned === null)}><Icon name="bolt" /><span className="cut">자동 (대기 · 작업 방 우선)</span>{pinned === null && <span className="push muted">켜짐</span>}</button>}
+          {desktop && <button {...item(null, pinned === null)}><Icon name="bolt" /><span className="cut">자동 (기다리는 방 → 최근 방)</span>{pinned === null && <span className="push muted">켜짐</span>}</button>}
           {listed?.map((r) => (
             <button key={r.id} {...item(r.id, desktop ? pinned === r.id : r.id === room)} className={r.id === room ? "on" : undefined} aria-current={r.id === room || undefined} data-room={r.id} title={r.title}>
               <span className="av">{r.faceUrl ? <img src={r.faceUrl} alt="" /> : [...r.title][0]}{toneOf(r) && <i className={`dot ${toneOf(r)}`} />}</span>
