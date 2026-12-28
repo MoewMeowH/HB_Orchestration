@@ -11,11 +11,10 @@
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
 | `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 |
-| `codex_cli_sol62` · `codex_cli_astra62` · `codex_cli_astra63` | codex | gpt-6.2-sol · gpt-6.2-astra · gpt-6.3-astra | 교체용 (astra63은 codex-cli 0.177.3 이상) |
+| `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (codex-cli 0.177.3 이상) |
 | `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 ([작업 모드](#작업-모드-work)) |
 | `agy_cli_neon` | agy | gemini-4-neon-high | `review_main` 둘째 검토자 · `crash_main` · preflight B · `preflight_check` |
 | `agy_cli_helium` | agy | gemini-helium-medium | `design_main` · `design_high` · `work_order_main` |
-| `agy_cli_carbon` | agy | gemini-4-carbon-high | 교체용 |
 
 - codex는 ChatGPT 구독, agy는 Google 구독의 한도를 씁니다. 다 차면 대체 없이 실패합니다. codex는 `[실패] Quota`, agy는 `[실패] Client`("agy가 실패했습니다")로 보입니다.
 - agy는 HB_Chat에서 agy를 켜고 카나리(격리 확인)를 통과한 방에서만 돕니다. 이미지를 받지 못합니다. agy 판이 올라가면 카나리를 다시 돌릴 때까지 실패합니다.
