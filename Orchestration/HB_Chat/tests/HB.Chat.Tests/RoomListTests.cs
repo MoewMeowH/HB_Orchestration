@@ -496,16 +496,6 @@ public sealed class RoomListTests : IDisposable
     }
 
     [Fact]
-    public void MarkLegacyRead_SkipsUnforkedForkRoom()
-    {
-        var store = new RoomStore(Path.Combine(_dir, "fk", "rooms.json"));
-        var fork = store.Create("ws", PermissionLevel.Read, "haiku", null, forkOf: Guid.NewGuid().ToString("D"), forkSourceSize: 10);
-        Assert.Equal(10, fork.ForkSourceSize);
-        Assert.Equal(0, RoomList.MarkLegacyRead(store, new ChatTranscripts(() => Path.Combine(_dir, "none"))));
-        Assert.Null(store.Get(fork.Id)!.ReadUpTo); // 첫 턴이 끝날 때 정한다 (95e8b1c242 C1)
-    }
-
-    [Fact]
     public void Preview_DoesNotSplitSurrogatePair()
     {
         var text = new string('가', RoomList.PreviewChars - 1) + "😀끝"; // 이모지가 80자 경계에 걸침
@@ -523,29 +513,6 @@ public sealed class RoomListTests : IDisposable
     [InlineData(20, 999, 20, null)]
     public void NextReadUpTo_ClampsAndOnlyMovesForward(int? current, int line, int lastLine, int? expected) =>
         Assert.Equal(expected, RoomList.NextReadUpTo(current, line, lastLine));
-
-    [Fact]
-    public void MarkLegacyRead_MovesOnlyRoomsWithoutReadUpTo()
-    {
-        var path = Path.Combine(_dir, "rooms.json");
-        var store = new RoomStore(path);
-        var fresh = store.Create("ws", PermissionLevel.Read, "haiku", null);
-        Assert.Equal(0, fresh.ReadUpTo); // 새 방은 0 = 아무것도 안 읽음
-
-        var legacy = store.Create("ws", PermissionLevel.Read, "haiku", null);
-        store.Update(legacy.Id, r => r with { ReadUpTo = null });
-        var projects = Path.Combine(_dir, "projects", "p");
-        Directory.CreateDirectory(projects);
-        File.WriteAllText(Path.Combine(projects, legacy.SessionId + ".jsonl"),
-            """{"type":"user","sessionId":"s","timestamp":"2026-10-28T00:00:00Z","message":{"role":"user","content":"hi"}}""" + "\n" +
-            """{"type":"assistant","sessionId":"s","timestamp":"2026-10-28T00:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}""" + "\n");
-
-        var transcripts = new ChatTranscripts(() => Path.Combine(_dir, "projects"));
-        Assert.Equal(1, RoomList.MarkLegacyRead(store, transcripts));
-        Assert.Equal(2, store.Get(legacy.Id)!.ReadUpTo); // 마지막 말(2번째 줄)까지 읽음
-        Assert.Equal(0, store.Get(fresh.Id)!.ReadUpTo);
-        Assert.Equal(0, RoomList.MarkLegacyRead(store, transcripts)); // 두 번째는 옮길 것 없음
-    }
 
     [Fact]
     public void RoomStore_ReadsOldFileWithoutNewFields_AndKeepsNewOnes()

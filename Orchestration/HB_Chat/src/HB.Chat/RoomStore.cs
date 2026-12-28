@@ -31,8 +31,7 @@ public sealed record Room
 
     /// <summary>
     /// 사용자가 본 마지막 말의 세션 기록 줄 번호 (<see cref="HB.Orchestration.Shared.ChatEntry.Line"/>). 안 읽은 수 = 이 줄 뒤의 지휘자 말 수.
-    /// 새 방은 0(아무것도 안 읽음). null은 이 필드 전에 만든 방뿐이고, 켤 때 마지막 줄까지 읽음으로 옮긴다 (<see cref="RoomList.MarkLegacyRead"/>,
-    /// /self-review 5225b1ffaf C4 — 안 그러면 업그레이드 직후 기존 방이 전부 안 읽음으로 뜬다).
+    /// 새 방은 0(아무것도 안 읽음). null은 아직 갈라지지 않은 갈래 방 — 첫 턴이 끝날 때 정한다.
     /// </summary>
     public int? ReadUpTo { get; init; }
 

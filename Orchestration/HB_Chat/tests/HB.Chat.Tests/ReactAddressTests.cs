@@ -92,16 +92,4 @@ public sealed class ReactAddressTests(ChatApp app) : IClassFixture<ChatApp>
         }
         finally { env.WebRootFileProvider = files; }
     }
-
-    /// <summary>시험판 때 저장한 주소는 새 주소로.</summary>
-    [Fact]
-    public async Task TrialAddresses_Move()
-    {
-        foreach (var (from, to) in new[] { ("/v2", "/"), ("/v2/room/0123456789ab?view=mini", "/Room/0123456789ab?view=mini"), ("/v2/trash", "/?trash=1"), ("/v2/settings", "/Settings") })
-        {
-            var res = await _client.GetAsync(from);
-            Assert.Equal((HttpStatusCode.Redirect, to), (res.StatusCode, res.Headers.Location!.OriginalString));
-        }
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/v2/nothing")).StatusCode);
-    }
 }

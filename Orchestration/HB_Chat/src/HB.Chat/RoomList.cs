@@ -213,7 +213,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             : shown.Speaker == ChatSpeaker.User ? "나: " + Preview(Attachments.WithoutLines(shown.Text)) // 첨부 경로는 빼고 (2-2 d)
             : shown.Speaker == ChatSpeaker.Subagent ? "서브에이전트: " + Preview(shown.Text)
             : Preview(shown.Text);
-        // ReadUpTo null(이 필드 전의 방, 켤 때 옮기므로 남지 않음)은 모두 읽음으로 — 잘못 세면 안 읽음이 쏟아지는 쪽보다 낫다.
+        // ReadUpTo null(아직 갈라지지 않은 갈래 방)은 모두 읽음으로 — 잘못 세면 안 읽음이 쏟아지는 쪽보다 낫다.
         // 도는 턴(마지막 사용자 말 뒤)의 중간 글은 세지 않는다 — 열어 둔 방도 읽음 표시가 턴 끝에야 따라와서, 지휘자가 일하는 동안 숫자가 계속 늘었다
         // (사용자 보고 2026-11-03). 턴이 끝나면 센다.
         var turnStart = activity == RoomActivity.Idle ? int.MaxValue : entries.LastOrDefault(e => e.Speaker == ChatSpeaker.User)?.Line ?? -1;
@@ -275,24 +275,6 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     {
         var clamped = Math.Min(line, lastLine);
         return clamped > (current ?? int.MinValue) ? clamped : null;
-    }
-
-    /// <summary>
-    /// 이 필드 전에 만든 방(ReadUpTo null)을 마지막 줄까지 읽음으로 옮긴다 (켤 때 한 번, /self-review 5225b1ffaf C4). 옮긴 방 수.
-    /// 방 색인이 깨졌으면 아무것도 하지 않는다 (쓰기 거절).
-    /// </summary>
-    public static int MarkLegacyRead(RoomStore store, ChatTranscripts transcripts)
-    {
-        if (store.LoadError is not null) return 0;
-        var moved = 0;
-        // 아직 갈라지지 않은 갈래 방은 건너뛴다 — 첫 턴이 끝날 때 읽음 위치를 정한다
-        foreach (var room in store.All().Where(r => r.ReadUpTo is null && r.ForkOf is null))
-        {
-            var last = LastLine(transcripts.Read(room.SessionId));
-            store.Update(room.Id, r => r.ReadUpTo is null ? r with { ReadUpTo = last } : r);
-            moved++;
-        }
-        return moved;
     }
 
     /// <summary>이름도 말도 없는 방의 제목.</summary>

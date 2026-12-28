@@ -18,15 +18,14 @@ public enum PermissionLevel
 }
 
 /// <summary>
-/// 방 기록의 단계. 없앤 대화 · 편집 단계는 읽기로 읽는다 — 저장 파일을 그대로 열면서 권한이 말없이 오르지 않게.
-/// 모르는 값은 오류로 둔다 (읽지 못한 색인은 덮어쓰지 않는다).
+/// 방 기록의 단계. 모르는 값은 오류로 둔다 (읽지 못한 색인은 덮어쓰지 않는다).
 /// </summary>
 public sealed class PermissionLevelConverter : System.Text.Json.Serialization.JsonConverter<PermissionLevel>
 {
     public override PermissionLevel Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
         reader.TokenType == System.Text.Json.JsonTokenType.String ? reader.GetString()?.ToLowerInvariant() switch // 대소문자는 이전 변환기처럼 가리지 않는다
         {
-            "chat" or "edit" or "read" => PermissionLevel.Read,
+            "read" => PermissionLevel.Read,
             "command" => PermissionLevel.Command,
             "app" => PermissionLevel.App,
             var other => throw new System.Text.Json.JsonException($"알 수 없는 권한 단계: {other}"),

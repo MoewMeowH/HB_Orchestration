@@ -59,11 +59,6 @@ public static class ReactScreen
 
     public static void MapReactScreen(this WebApplication app)
     {
-        // 시험판 때 저장한 주소
-        app.MapGet("/v2", (HttpContext ctx) => Results.LocalRedirect("/" + ctx.Request.QueryString));
-        app.MapGet("/v2/room/{id}", (string id, HttpContext ctx) => Results.LocalRedirect($"/Room/{Uri.EscapeDataString(id)}{ctx.Request.QueryString}"));
-        app.MapGet("/v2/trash", () => Results.LocalRedirect("/?trash=1"));
-        app.MapGet("/v2/settings", () => Results.LocalRedirect("/Settings"));
         // POST에 붙일 위조 방지 토큰 (다른 출처는 CORS가 없어 읽지 못한다)
         app.MapGet("/v2/token", (IAntiforgery antiforgery, HttpContext ctx) =>
         {

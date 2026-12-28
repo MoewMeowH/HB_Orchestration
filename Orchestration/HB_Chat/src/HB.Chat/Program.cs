@@ -254,17 +254,6 @@ app.Services.GetRequiredService<RoomHub>().RecoverUndo();
 // 답하는 도중 앱이 꺼진 방에 "이어서 하기" 줄 — 밀린 보고가 방을 다시 돌리기 전에
 app.Services.GetRequiredService<RoomHub>().MarkCuts();
 
-// 이 필드 전에 만든 방은 마지막 줄까지 읽음으로 (안 그러면 업그레이드 직후 기존 방이 전부 안 읽음 — /self-review 5225b1ffaf C4).
-try
-{
-    if (RoomList.MarkLegacyRead(app.Services.GetRequiredService<RoomStore>(), app.Services.GetRequiredService<ChatTranscripts>()) is > 0 and var moved)
-        app.Logger.LogInformation("읽음 표시가 없던 방 {Count}개를 마지막 말까지 읽음으로 옮겼습니다.", moved);
-}
-catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-{
-    app.Logger.LogWarning("읽음 표시를 옮기지 못했습니다 — 기존 방의 안 읽은 수가 0으로 보입니다: {Error}", ex.Message);
-}
-
 // 휴지통 · 빠른 질문 30일: 켤 때 한 번, 그 뒤 하루마다. 세션 기록은 빠른 질문의 것만 지운다 (Trash).
 void PurgeTrash()
 {
@@ -365,7 +354,7 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticTypes });
 app.MapRazorPages();
 app.MapStickerImages();
 app.MapMcp(TerminalMcp.Path);
-app.MapReactScreen(); // /v2/token · 옛 /v2/… 주소 넘기기
+app.MapReactScreen(); // /v2/token
 app.MapRemoteLogin(remote); // /remote/* (폰 입구로만)
 RemotePush.Map(app, remote); // 폰 알림 /push/* · /remote/notices (폰 입구로만)
 // 화면 테마 (5차 a): 데스크톱 앱이 맨 위 줄 색 · WebView2 색 설정(대시보드 탭 포함)을 맞추려고 읽는다. 읽기만.
