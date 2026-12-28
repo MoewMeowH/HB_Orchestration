@@ -111,7 +111,7 @@ public sealed class SchedulePageTests : IDisposable
         Assert.True(app.Store.Get(id)!.OffList);
         var row = (await http.GetAsync<JsonArray>("/api/rooms")).Single(r => (string)r!["id"]! == id)!;
         Assert.True((bool)row["offList"]!);
-        Assert.Equal(HttpStatusCode.OK, (await http.Http.GetAsync("/Room/" + id)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.Http.GetAsync($"/Room/{id}?handler=MessagesJson")).StatusCode);
 
         var list = app.Services.GetRequiredService<RoomList>();
         Assert.Empty(list.Search("조용한 예약", quick: true));
@@ -153,8 +153,15 @@ public sealed class ReactScheduleTests(ChatApp app, ChatBrowser browser) : IClas
     }
 
     private static Task<string> TextAsync(ChatPage page, string selector) => page.EvalAsync<string>($"document.querySelector({Js(selector)}).textContent");
-    private static Task ShotAsync(ChatPage page, string name) =>
-        Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots ? page.ScreenshotAsync(Path.Combine(shots, name + ".png")) : Task.CompletedTask;
+    private static async Task ShotAsync(ChatPage page, string name)
+    {
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is not { } shots) return;
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+            await page.ScreenshotAsync(Path.Combine(shots, $"{name}-{theme}.png"));
+        }
+    }
 
     [ReactFact]
     public async Task Make_Edit_SwitchOff_PauseAll_Delete()
@@ -218,7 +225,7 @@ public sealed class ReactScheduleTests(ChatApp app, ChatBrowser browser) : IClas
         var store = Empty();
         string Make(string name, string task)
         {
-            Assert.Null(store.Save(null, new ScheduleSpec(name, "run: " + task, null, new ScheduleWhen(ScheduleKind.Hours, null, null, 24), "ws", PermissionLevel.Read, "opus", null), DateTimeOffset.Now));
+            Assert.Null(store.Save(null, new ScheduleSpec(name, "run: " + task, null, new ScheduleWhen(ScheduleKind.Hours, null, null, 12), "ws", PermissionLevel.Read, "opus", null), DateTimeOffset.Now));
             return store.All()[^1].Id;
         }
         var (quiet, fails) = (Make("조용한 예약", "say 1"), Make("아주 길어서 좁은 창에서는 한 줄에 다 들어가지 않는 이름을 가진 못 끝내는 예약", "fail"));

@@ -217,7 +217,8 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
     private async Task<ScheduleRun> RanAsync(string name, string task, string? notify = null, string? workspace = null)
     {
         var store = App.Services.GetRequiredService<ScheduleStore>();
-        Assert.Null(store.Save(null, new ScheduleSpec(name, "run: " + task, null, new ScheduleWhen(ScheduleKind.Hours, null, null, 24), workspace ?? "ws", PermissionLevel.Read, "opus", null), DateTimeOffset.Now));
+        Directory.CreateDirectory(Path.GetDirectoryName(App.TranscriptPath("x"))!); // 가짜 claude가 기록을 쓸 폴더
+        Assert.Null(store.Save(null, new ScheduleSpec(name, "run: " + task, null, new ScheduleWhen(ScheduleKind.Hours, null, null, 12), workspace ?? "ws", PermissionLevel.Read, "opus", null), DateTimeOffset.Now));
         var id = store.All()[^1].Id;
         Assert.Null(Schedules.RunNow(id, DateTimeOffset.Now));
         if (notify is not null)
