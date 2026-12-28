@@ -407,7 +407,7 @@ public sealed partial class ContextLedger
     }
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
-    [GeneratedRegex(@"[$\w:]+=(?:""[^""]*""|'[^']*'|\S*)")] private static partial Regex Assignment();
+    [GeneratedRegex(@"[$\w:]+=(?:\s*""[^""]*""|\s*'[^']*'|\S*)")] private static partial Regex Assignment();
     [GeneratedRegex(@"""[^""]*""|'[^']*'")] private static partial Regex Quoted();
     [GeneratedRegex(@"^[\w.\-]+$")] private static partial Regex ProgramName();
     /// <summary>파일에 쓰지 않는 돌리기 (2&gt;&amp;1 · 버리기).</summary>

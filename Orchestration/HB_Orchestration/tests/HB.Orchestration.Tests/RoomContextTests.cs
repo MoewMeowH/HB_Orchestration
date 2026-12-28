@@ -170,6 +170,7 @@ public sealed class RoomContextTests : IDisposable
     [InlineData("export PW='abc|hunter2'", "실행: 이름 없음")]
     [InlineData("export PW='abc|hunter2' && git log", "실행: git")]
     [InlineData("$env:PW=\"a;b\"; dotnet test", "실행: dotnet")]
+    [InlineData("$env:PW= 'hunter2'; dotnet test", "실행: dotnet")] // = 뒤를 띄어 쓴 값
     [InlineData("export PW='abc|hunter2", "실행: 이름 없음")] // 짝이 없는 따옴표
     [InlineData("\"C:/Program Files/x/run.exe\" a", "실행: run.exe")]
     public void A_command_without_a_description_shows_only_the_program(string command, string name)
