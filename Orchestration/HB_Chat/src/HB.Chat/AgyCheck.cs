@@ -59,15 +59,15 @@ public static partial class AgyCheck
         rule.StartsWith(action + "(", StringComparison.Ordinal) && rule.EndsWith(')') ? rule[(action.Length + 1)..^1] : null;
 
     /// <summary>
-    /// 중계 설정 파일 전문 (<c>agy --settings</c>): Default 모드 · 터미널 샌드박스 · deny(필수 + 권장 read_file, 필수 경로 · 데이터 폴더 write_file —
+    /// 중계 설정 파일 전문 (<c>agy --settings</c>): Default 모드 · 터미널 샌드박스 · deny(필수 + 권장 read_file, 필수 경로 · 데이터 폴더 write_file, 밖에 물어보기의 전용 폴더는 둘 다 —
     /// 이 파일 · statusLine 스크립트(agy가 샌드박스 밖에서 돌림) · PowerShell 프로필 · 보관함을 중계 중인 agy가 고치지 못하게) · allow(current write_file — 없으면 쓸 때마다 승인창).
     /// </summary>
     /// <param name="required">deny가 덮어야 하는 경로 (<see cref="RequiredPaths"/>).</param>
     /// <param name="recommended">중계 폴더가 있는 드라이브의 다른 폴더 (없으면 읽을 때 승인창만 지킴).</param>
-    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder) =>
-        Settings(required.Concat(recommended), required.Append(dataFolder), $"write_file({RulePath(relayCurrent)})");
+    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder, string askHome) =>
+        Settings([.. required, .. recommended, askHome], [.. required, dataFolder, askHome], $"write_file({RulePath(relayCurrent)})");
 
-    /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음에 옆 폴더(agy_run · run_mode 자리)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
+    /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음에 옆 폴더(agy_run · run_mode 자리 · 전용 폴더)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
     public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder) =>
         Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings]);
 

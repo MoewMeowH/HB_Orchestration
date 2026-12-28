@@ -79,7 +79,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:CodexPath` · `Chat:CodexHome` | (비움 = npm 전역 설치 → PATH / `CODEX_HOME` → `~/.codex`) | Codex 실행 파일 · 홈 폴더 (Codex 방) |
 | `Chat:UnityCliPath` | (비움 = `%LOCALAPPDATA%\Unity\bin\unity.exe` → PATH) | Unity CLI 실행 파일 (절대 경로) |
 | `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
-| `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더 (밖에 물어보기는 그 안의 빈 폴더 `ask`에서 묻는다). 사용자 프로필 · 작업 폴더 · 워크트리 폴더 · 데이터 폴더 밖이어야 한다 |
+| `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더 (밖에 물어보기의 Gemini는 그 안의 빈 폴더 `ask`에서 묻고, agy의 전용 폴더로 `ask-home`을 쓴다 — 물은 대화의 기록이 여기 남아 이어 묻기에 쓰이고, 앱은 비우지 않는다). 사용자 프로필 · 작업 폴더 · 워크트리 폴더 · 데이터 폴더 밖이어야 한다 |
 | `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
 | `Chat:Remote:Port` · `Chat:Remote:Address` · `Chat:Remote:Login` | (비움 = 폰 입구 없음) | 폰 전용 입구를 손으로 적을 때. 하나라도 적혀 있으면(빈 값도) 설정 화면에서 연동한 것 대신 이것만 씀 — 아래 "폰에서 쓰기" |
 
@@ -149,7 +149,7 @@ Claude 방의 대화 내용 자체는 Claude Code의 세션 기록(`~/.claude/pr
 - **로컬 전용입니다.** PC 주소에는 로그인이 없고, 명령 방은 PC에서 명령을 실행합니다. 주소를 밖으로 열지 마세요 (포트 포워딩 · 공개 터널 X). 폰은 전용 입구로만 받고("폰에서 쓰기"), PC 주소는 다른 프로그램이 넘겨준 요청(`X-Forwarded-Host`)을 받지 않습니다.
 - 쓰기 요청은 같은 출처만 받고(antiforgery 포함), Host는 `AllowedHosts`만.
 - 답 속 Markdown은 원시 HTML · 위험한 링크 · 속성을 지우고 그립니다. 위젯은 격리된 틀에서, 스크립트는 사용자가 "실행"을 눌러야 돕니다.
-- 밖에 물어보기를 켜면 고른 말과 물음이 OpenAI · Google로 나갑니다. Codex CLI가 스스로 붙이는 작업 폴더 경로 · 스킬 목록 · 셸 · 시간대는 빼고, 대화를 시작한 날짜만 앱의 안내 글로 알립니다. Codex 홈 폴더의 개인 지침(`AGENTS.override.md` · `AGENTS.md`)은 빼지 못해 글이 있으면 같이 나가고, `config.toml`에 `model_instructions_file`을 적어 두었으면 그 파일의 글도 나갑니다 (Codex CLI 0.180.0에서 확인). 사내 자료를 다루는 폴더에서는 켜지 마세요. Codex · agy가 스스로 남기는 대화 기록은 방을 지워도 남습니다.
+- 밖에 물어보기를 켜면 고른 말과 물음이 OpenAI · Google로 나갑니다. Codex CLI가 스스로 붙이는 작업 폴더 경로 · 스킬 목록 · 셸 · 시간대는 빼고, 대화를 시작한 날짜만 앱의 안내 글로 알립니다. Codex 홈 폴더의 개인 지침(`AGENTS.override.md` · `AGENTS.md`)은 빼지 못해 글이 있으면 같이 나가고, `config.toml`에 `model_instructions_file`을 적어 두었으면 그 파일의 글도 나갑니다 (Codex CLI 0.180.0에서 확인). Gemini는 agy를 전용 폴더(`ask-home`)로 돌려, `~/.gemini`에 있는 사용자의 스킬 목록과 Windows 사용자 이름이 든 경로를 붙이지 않습니다. agy 기본 스킬 목록(3천 자쯤)과 중계 폴더 경로는 여전히 붙습니다 (agy 1.6.4에서 확인). 사내 자료를 다루는 폴더에서는 켜지 마세요. Codex · agy가 스스로 남기는 대화 기록은 방을 지워도 남습니다.
 
 ## 폴더 구조
 

@@ -198,10 +198,52 @@ public sealed class OutsideAskTests : IDisposable
         var permissions = JsonNode.Parse(File.ReadAllText(settings))!["permissions"]!;
         Assert.Empty(permissions["allow"]?.AsArray() ?? []);
         var deny = permissions["deny"]!.AsArray().Select(d => (string)d!).ToList();
-        foreach (var folder in new[] { _options.DataFolder, Path.Combine(_dir, "relay", "current"), Path.Combine(_dir, "relay", "run_mode") })
+        foreach (var folder in new[] { _options.DataFolder, Path.Combine(_dir, "relay", "current"), Path.Combine(_dir, "relay", "run_mode"), Path.Combine(_dir, "relay", "ask-home") })
             foreach (var kind in new[] { "read_file", "write_file" })
                 Assert.Contains(deny, d => d.StartsWith(kind + "(", StringComparison.Ordinal) && AgyCheck.Covers(d[(kind.Length + 1)..^1], AgyCheck.RulePath(folder)));
         Assert.Empty(Directory.EnumerateFileSystemEntries(call.WorkingDirectory));
+    }
+
+    /// <summary>agy는 사용자의 ~/.gemini 대신 전용 폴더를 쓴다. 이어 묻는 기록이 남는 곳이라 비우지 않는다.</summary>
+    [Fact]
+    public async Task Gemini_UsesItsOwnHome_ThatIsKept()
+    {
+        var room = NewRoom();
+        await AskAsync(room, codex: false);
+        var home = Path.Combine(_dir, "relay", "ask-home");
+        Assert.True(Path.IsPathFullyQualified(home));
+        Assert.Contains("--gemini_dir=" + home, _calls.Single().Call.Arguments);
+        var record = Path.Combine(home, "기록.db");
+        File.WriteAllText(record, "x");
+        File.WriteAllText(Path.Combine(_hub.Agy!.AskFolder, "남은 것.txt"), "x");
+        await AskAsync(room, "이어서", codex: false);
+        Assert.True(File.Exists(record));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_hub.Agy!.AskFolder));
+        Assert.Contains("--gemini_dir=" + home, _calls[1].Call.Arguments);
+    }
+
+    /// <summary>이어 가던 대화가 agy에 없으면(중계 폴더를 바꿈 등) 다시 물을 때 새 대화로 시작한다.</summary>
+    [Fact]
+    public async Task Gemini_LostConversation_StartsOver()
+    {
+        var room = NewRoom();
+        await AskAsync(room, codex: false);
+        var answers = _gemini;
+        _gemini = (line, _) =>
+        {
+            line("""{"event":"result","result":{"conversation_id":"c-1","status":"ERROR","response":"","error":"conversation \"c-1\" not found"}}""");
+            return Task.CompletedTask;
+        };
+        var answer = (await AskAsync(room, "이어서", codex: false)).Single();
+        Assert.Equal(("failed", null), (answer.State, answer.Thread));
+        Assert.Equal("이어 가던 Gemini 대화를 찾지 못했어요. 다시 물으면 새 대화로 시작해요.", answer.Note);
+
+        _gemini = answers;
+        Assert.Null(_hub.AskOutsideAgain(room.Id, Last(room).Id, Gemini));
+        await DoneAsync(room);
+        Assert.Equal("done", Answer(room, Gemini).State);
+        Assert.DoesNotContain("--conversation", _calls[2].Call.Arguments);
+        Assert.Contains("너는", (string)JsonNode.Parse(_calls[2].Input)!["message"]!["content"]!);
     }
 
     [Fact]

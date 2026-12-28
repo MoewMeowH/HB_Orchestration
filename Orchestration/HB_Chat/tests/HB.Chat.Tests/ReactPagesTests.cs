@@ -878,6 +878,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.WaitForAsync("document.activeElement.id === 'tab-btn-data' && document.querySelector('#backup')", "End로 마지막 탭");
         await page.EvalAsync("(() => { history.pushState(null, '', '/Settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
         await page.WaitForAsync("(() => { const top = document.querySelector('#agy')?.getBoundingClientRect().top; return top > 0 && top < 300; })()", "가리킨 섹션으로");
+        await ReactOutsideAskTests.ShotAsync(page, "settings-agy.png");
         page.AssertNoErrors();
 
         // 주소에 탭이 없으면 마지막에 본 탭. 깨진 주소여도 오류가 없다

@@ -129,7 +129,7 @@ public sealed class LimitAlertsTests : IDisposable
 
     private const string GoodSettings = """{"trustedWorkspaces":["C:\\x"]}""";
 
-    private static readonly string RelayJson = AgyCheck.RelaySettings([@"C:\Users"], [], @"C:\relay\current", @"C:\Data");
+    private static readonly string RelayJson = AgyCheck.RelaySettings([@"C:\Users"], [], @"C:\relay\current", @"C:\Data", @"C:\relay\ask-home");
 
     private static AgyCheck.Result Inspect(string json, string script) => AgyCheck.Inspect(json, RelayJson, @"C:\relay\current", script);
 

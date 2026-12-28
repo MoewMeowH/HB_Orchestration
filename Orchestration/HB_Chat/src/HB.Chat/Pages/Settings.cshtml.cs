@@ -52,7 +52,7 @@ public sealed partial class SettingsModel(
         return Redirect("/Settings?done=agy-checked#agy");
     }
 
-    /// <summary>카나리 실행: 앱이 agy -p를 두 번 띄워 바로 판정한다 (1~2분).</summary>
+    /// <summary>카나리 실행: 앱이 agy를 네 번 띄워 바로 판정한다 (몇 분).</summary>
     public async Task<IActionResult> OnPostAgyCanary()
     {
         string message;
