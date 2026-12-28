@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using HB.Chat;
@@ -611,7 +610,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
     public async Task Browser_ShowsConductorPage()
     {
         using var site = new HttpListener();
-        var port = FreePort();
+        var port = RemoteApp.FreePort();
         site.Prefixes.Add($"http://127.0.0.1:{port}/");
         site.Start();
         _ = Task.Run(async () =>
@@ -923,12 +922,5 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         }
         Hub.Stop(room.Id);
         page.AssertNoErrors();
-    }
-
-    private static int FreePort()
-    {
-        using var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        return ((IPEndPoint)l.LocalEndpoint).Port;
     }
 }

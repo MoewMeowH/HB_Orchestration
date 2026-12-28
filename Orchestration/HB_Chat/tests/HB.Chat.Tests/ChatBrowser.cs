@@ -41,9 +41,10 @@ public sealed class ChatBrowser : IAsyncLifetime
     {
         Directory.CreateDirectory(_profile);
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        // 시험 앱은 빈 포트를 받는데, PC의 포트 범위에 따라 Chrome이 막는 포트(6665 등)가 걸릴 수 있다 — explicitly-allowed-ports로 연다
         // NativeNotifications를 끄면 알림이 이 브라우저 안에만 뜬다 — 켜 두면 시험이 진짜 Windows 알림을 띄우고, PC의 Chrome 알림 설정에 따라 떨어진다
         foreach (var a in (string[])["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + _profile, "--no-first-run",
-                     "--no-default-browser-check", "--disable-extensions", "--disable-features=NativeNotifications", "--window-size=1280,800", .. Arguments, "about:blank"])
+                     "--no-default-browser-check", "--disable-extensions", "--disable-features=NativeNotifications", "--explicitly-allowed-ports=" + string.Join(",", AgentBrowserTests.UnsafePorts), "--window-size=1280,800", .. Arguments, "about:blank"])
             info.ArgumentList.Add(a);
         _process = Process.Start(info) ?? throw new InvalidOperationException("브라우저를 띄우지 못했습니다.");
         _process.OutputDataReceived += (_, _) => { };
@@ -162,9 +163,10 @@ public sealed class ChatPage : IAsyncDisposable
     public IReadOnlyList<string> Errors { get { lock (_errors) return [.. _errors]; } }
 
     /// <summary>오류가 없어야 — 있으면 전부 메시지에 (Assert.Empty는 앞부분만 보인다).</summary>
-    public void AssertNoErrors()
+    /// <param name="removed">시험이 지운 방 — 지우기 전에 보낸 요청이 지운 뒤에 닿으면 404가 맞으므로 그 방 주소의 404는 세지 않는다.</param>
+    public void AssertNoErrors(string? removed = null)
     {
-        var errors = Errors;
+        var errors = Errors.Where(e => removed is null || !e.Contains(" 404 ") || !e.Contains(removed)).ToList();
         Assert.True(errors.Count == 0, "페이지 오류:\n" + string.Join("\n", errors) + "\n서버 오류:\n" + string.Join("\n", ChatApp.ServerErrors));
     }
 

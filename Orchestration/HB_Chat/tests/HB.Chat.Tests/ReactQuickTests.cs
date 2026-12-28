@@ -71,7 +71,7 @@ public sealed class ReactQuickTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, ".hdr [aria-label=지우기]");
         await page.WaitForAsync("location.pathname === '/'", "방을 떠남 — 데스크톱이 이것을 보고 다른 방을 연다");
         Assert.Null(app.Store.Get(room.Id));
-        page.AssertNoErrors();
+        page.AssertNoErrors(removed: room.Id); // 화면을 열며 보낸 읽음 표시 · 알림 연결이 지운 뒤에 닿을 수 있다
     }
 
     /// <summary>세션 기록이 남으면 어디에 남았는지 알리고 방은 떠난다.</summary>

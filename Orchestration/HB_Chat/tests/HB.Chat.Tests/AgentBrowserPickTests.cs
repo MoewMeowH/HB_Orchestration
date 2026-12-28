@@ -80,7 +80,7 @@ public sealed class AgentBrowserPickTests : IDisposable
         """;
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "hbchat-tests", Guid.NewGuid().ToString("N"));
-    private readonly TcpListener _server = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _server = AgentBrowserTests.Listen();
     private readonly CancellationTokenSource _stop = new();
     /// <summary>늦게 오는 주소(/slow)는 이것이 풀려야 답한다.</summary>
     private readonly TaskCompletionSource _slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -89,7 +89,6 @@ public sealed class AgentBrowserPickTests : IDisposable
     public AgentBrowserPickTests()
     {
         Directory.CreateDirectory(_dir);
-        _server.Start();
         _ = Serve();
         _browser = new AgentBrowser(() => _dir);
     }

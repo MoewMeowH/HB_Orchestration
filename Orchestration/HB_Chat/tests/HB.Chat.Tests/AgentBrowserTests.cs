@@ -45,10 +45,10 @@ public sealed class AgentBrowserTests : IDisposable
     }
 
     /// <summary>Chrome이 열기를 거절하는 포트(ERR_UNSAFE_PORT) 가운데 빈 포트로 잡힐 수 있는 것 (1024 위).</summary>
-    private static readonly HashSet<int> UnsafePorts =
+    internal static readonly HashSet<int> UnsafePorts =
         [1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
 
-    private static TcpListener Listen()
+    internal static TcpListener Listen()
     {
         while (true)
         {
