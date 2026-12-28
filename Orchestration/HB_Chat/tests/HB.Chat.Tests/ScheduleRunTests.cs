@@ -238,6 +238,72 @@ public sealed class ScheduleRunTests : IDisposable
         Assert.Equal((ScheduleOutcome.Failed, 1), (run.Outcome, run.Blocked));
     }
 
+    /// <summary>첫 답은 잘 끝났지만 백그라운드 작업이 끝난 뒤의 답을 받지 못했다 — 조용히 끝난 것으로 적으면 사용자는 통과로 읽는다.</summary>
+    [Fact]
+    public async Task Background_ProcessDies_IsTold()
+    {
+        var id = Make("bgdie");
+        _runner.Tick(Due);
+        var run = await Ended(id);
+        Assert.Equal(ScheduleOutcome.Failed, run.Outcome);
+        Assert.Contains("백그라운드 작업", run.Text);
+        await Until(() => _runner.Alerts.Count > 0, "알림이 없음");
+        Assert.False(RoomOf(run).OffList);
+    }
+
+    /// <summary>백그라운드 작업을 기다리는 중 끊긴 것: 방 설정이 바뀐 것은 알리고, 사용자가 멈춘 것은 알리지 않는다.</summary>
+    [Theory]
+    [InlineData("settings", ScheduleOutcome.Failed)]
+    [InlineData("stop", ScheduleOutcome.Taken)]
+    [InlineData("wrapup", ScheduleOutcome.Taken)]
+    public async Task Background_Cut_DependsOnWho(string by, ScheduleOutcome expected)
+    {
+        var id = Make("bghang");
+        _runner.Tick(Due);
+        var room = await Opened(id);
+        await Until(() => !_hub.IsBusy(room.Id) && _hub.HasRestingTasks(room.Id), "답 뒤에 쉬지 않음");
+        if (by == "wrapup") _hub.WrapUp(room.Id);
+        else if (by == "stop") _hub.Stop(room.Id);
+        else _hub.EndRest(room.Id, by);
+        Assert.Equal(expected, (await Ended(id)).Outcome);
+    }
+
+    /// <summary>방을 목록에 꺼내지 못했으면 끝으로 적지 않고 다시 한다 — 적어 버리면 못 끝낸 방이 숨은 채로 남는다.</summary>
+    [Fact]
+    public void End_WaitsUntilTheRoomIsListed()
+    {
+        var id = Make("say 1");
+        var claimed = _store.Claim(id, Due).Run!;
+        var room = _rooms.Create("ws", PermissionLevel.App, "opus", "밤 시험", shape: r => r with { Schedule = new ScheduleMark(id, claimed.Id) });
+        using (new FileStream(Path.Combine(_dir, "data", "rooms.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            _runner.Recover(Due);
+            Assert.Equal(ScheduleOutcome.Running, Last(id).Outcome);
+            Assert.Empty(_runner.Alerts);
+        }
+        _runner.Recover(Due);
+        Assert.Equal((ScheduleOutcome.Failed, false), (Last(id).Outcome, _rooms.Get(room.Id)!.OffList));
+        Assert.Single(_runner.Alerts);
+    }
+
+    /// <summary>건너뛴 기록에 밀려난 조용한 방도 바로 치운다.</summary>
+    [Fact]
+    public async Task Skipped_PushesOldQuietRoomOut()
+    {
+        var id = Make("say 1");
+        _runner.Tick(Due);
+        var quiet = RoomOf(await Ended(id));
+        for (var i = 1; i < ScheduleStore.MaxRuns; i++)
+        {
+            Assert.Null(_store.Claim(id, Due, keepNext: true).Error);
+            Assert.Null(_store.Update(Last(id).Id, r => r with { Outcome = ScheduleOutcome.Quiet }));
+        }
+        _limits.SaveClaude(new RateLimitEvent([new("seven_day", 93, Due.AddDays(2), "allowed_warning")], null, null), Due);
+        _runner.Tick(Due.AddHours(6));
+        Assert.Equal(ScheduleOutcome.Skipped, Last(id).Outcome);
+        Assert.NotNull(_rooms.Get(quiet.Id)!.DeletedAt);
+    }
+
     [Fact]
     public async Task Exit_MidRun_IsToldNextTime_AndNotRunAgain()
     {
@@ -379,6 +445,7 @@ public sealed class ScheduleRunTests : IDisposable
         Assert.Equal("예약 작업", RoomRelay.Speaker(text));
         Assert.StartsWith("[예약 작업] 밤 시험\n", text);
         Assert.Contains("알릴 기준: 실패가 있을 때만\n", text);
+        Assert.Contains("시킨 일을 하지 못했으면", text);
         Assert.EndsWith("\n\n시험을 돌려 줘", text);
         Assert.Contains("알릴 기준: 사용자가 알아야", ScheduleRunner.Prompt(spec with { Notify = " " }));
     }

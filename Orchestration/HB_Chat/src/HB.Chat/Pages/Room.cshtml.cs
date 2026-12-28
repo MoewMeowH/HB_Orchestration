@@ -205,7 +205,8 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
         if (on && room.Lead is { } lead && store.Get(lead) is { DeletedAt: null }) return BadRequest("하위 방은 따로 고정할 수 없어요 — 총괄 방을 고정하면 같이 올라가요.");
-        return Change(id, r => r with { Pinned = on }, "고정을 바꾸지 못했어요");
+        // 조용히 끝난 예약 방은 고정하면 목록에 나온다
+        return Change(id, r => r with { Pinned = on, Schedule = on && r.Schedule is { } mark ? mark with { Shown = true } : r.Schedule }, "고정을 바꾸지 못했어요");
     }
 
     /// <summary>

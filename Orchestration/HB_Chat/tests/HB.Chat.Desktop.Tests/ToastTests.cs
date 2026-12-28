@@ -28,6 +28,7 @@ public sealed class ToastTests
         var shown = Toasts.ForSchedules(rows, withBody: true);
         Assert.Equal([("0123456789ab", "예약 알림 · 밤 시험", "시험 2개 실패"), (null, "예약 못 끝냄 · 정리", "허용 목록에 없는 작업 폴더예요.")], shown.Select(t => (t.RoomId, t.Title, t.Text)));
         Assert.Equal(["눌러서 볼 수 있어요.", "예약 화면에서 볼 수 있어요."], Toasts.ForSchedules(rows, withBody: false).Select(t => t.Text));
+        Assert.Equal(2, shown.Select(t => t.Tag).Distinct().Count()); // 방 없는 알림끼리 덮지 않는다
     }
 
     [Theory]

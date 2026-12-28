@@ -80,7 +80,9 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
                     foreach (var push in on.Where(p => n.At >= p.Since && (n.Card is not null || p.Ends))) Keep(push, n);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning("폰 알림에서 방 {Room}을 보지 못했습니다: {Error}", room.Id, ex.Message); } // 다음 차례에 다시 본다
-        foreach (var a in schedules.Alerts)
+        var alerts = schedules.Alerts;
+        _seenSchedules.IntersectWith(alerts.Select(a => a.Id));
+        foreach (var a in alerts)
             if (now - a.At >= Wait && _seenSchedules.Add(a.Id))
                 foreach (var push in on.Where(p => a.At >= p.Since)) Keep(push, new(a.RoomId, a.Title, a.At, a.At + EndLife, null) { Schedule = a.Id });
         _seenCards.IntersectWith(rooms.SelectMany(r => hub.CardsOf(r.Id)).Select(c => c.Id));

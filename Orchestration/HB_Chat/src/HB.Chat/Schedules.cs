@@ -75,7 +75,7 @@ public sealed class ScheduleStore
         var read = _file.Read(patient: true);
         LoadError = read.Error;
         var file = read.Value ?? new ScheduleFile { Pc = _pc };
-        if (LoadError is null && (file.Items ?? []).Any(s => s?.Spec is null || !ScheduleTimes.Valid(s.Spec.When))) LoadError = "알 수 없는 예약이 들어 있어요";
+        if (LoadError is null && (file.Items ?? []).Any(s => s?.Spec is null || !ScheduleTimes.Valid(s.Spec.When) || s.Runs?.Any(r => r is null) == true)) LoadError = "알 수 없는 예약이 들어 있어요";
         FromOtherPc = read.Value is not null && file.Pc != _pc;
         _now = LoadError is not null ? new ScheduleFile() : file with
         {
@@ -124,18 +124,22 @@ public sealed class ScheduleStore
         : (file with { Items = [.. file.Items!.Where(s => s != found)] }, null));
 
     /// <summary>"도는 중" 기록과 다음 때를 남긴다 — 남긴 뒤에만 돌린다. 앱이 도중에 꺼져도 같은 때에 두 번 돌지 않게.</summary>
-    /// <param name="keepNext">지금 한 번 돌리기 — 다음 때는 그대로.</param>
-    public (ScheduleRun? Run, string? Error) Claim(string id, DateTimeOffset now, bool keepNext = false)
+    /// <param name="keepNext">지금 한 번 돌리기 — 꺼 두었거나 때가 아니어도 돌고, 다음 때는 그대로.</param>
+    /// <returns>Schedule은 저장한 때의 예약 — 부르는 쪽이 읽은 뒤에 고쳤을 수 있다.</returns>
+    public (Schedule? Schedule, ScheduleRun? Run, string? Error) Claim(string id, DateTimeOffset now, bool keepNext = false)
     {
         var run = new ScheduleRun(Guid.NewGuid().ToString("N")[..10], now, ScheduleOutcome.Running);
+        Schedule? claimed = null;
         var error = Change(file =>
         {
             if (file.Items!.Any(s => s.Running is not null)) return (file, "다른 예약이 도는 중이에요 — 끝난 뒤에 다시 하세요.");
+            claimed = file.Items!.FirstOrDefault(s => s.Id == id);
+            if (!keepNext && (file.Paused || claimed is { On: false } || claimed?.NextAt > now)) return (file, "그사이 끄거나 때를 바꿨어요.");
             var day = DayOf(now);
             return Edit(file with { Day = day, Started = (file.Day == day ? file.Started : 0) + 1 }, id,
                 s => Add(keepNext ? s : s with { NextAt = ScheduleTimes.Next(s.Spec.When, now) }, run));
         });
-        return error is null ? (run, null) : (null, error);
+        return error is null ? (claimed, run, null) : (null, null, error);
     }
 
     /// <summary>돌지 않고 다음 때로 넘긴다. 이어진 건너뜀은 한 줄로 접는다 — 볼 만한 기록이 밀려나지 않게.</summary>

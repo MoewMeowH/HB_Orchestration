@@ -117,6 +117,10 @@ public sealed class SchedulePageTests : IDisposable
         Assert.Empty(list.Search("조용한 예약", quick: true));
         Assert.DoesNotContain(id, await http.Http.GetStringAsync($"/?handler=SubPickJson&room={lead.Id}"));
         Assert.Empty(app.Services.GetRequiredService<ScheduleRunner>().Alerts);
+
+        // 고정하면 목록에 나온다 — 나온 방은 기록에서 밀려나도 치우지 않는다
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/Room/{id}?handler=Pin", ("on", "true"))).Code);
+        Assert.Equal((true, false), (app.Store.Get(id)!.Pinned, app.Store.Get(id)!.OffList));
     }
 
     /// <summary>못 끝낸 방은 목록에 나오고, PC가 받아 갈 알림이 생긴다. 방을 만들기 전에 막힌 것은 방 없이.</summary>
@@ -253,6 +257,7 @@ public sealed class ReactScheduleTests(ChatApp app, ChatBrowser browser) : IClas
     public async Task Form_FitsNarrow()
     {
         await using var page = await OpenAsync("/?schedule=1", 384);
+        await page.WaitForAsync("document.querySelector('.sched-top .primary')", "예약 목록");
         await ClickAsync(page, ".sched-top .primary");
         await page.WaitForAsync("document.querySelector('.sched-form')", "만들기");
         await ClickAsync(page, ".sched-form [value=Weekly]");

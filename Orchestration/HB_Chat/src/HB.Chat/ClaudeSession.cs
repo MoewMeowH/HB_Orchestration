@@ -642,7 +642,7 @@ public sealed class ClaudeSession
             cut = _state == SessionState.Responding && (_inTurn || _pending is not null || _held is not null);
             _state = SessionState.Exited;
             by = _closedBy;
-            left = _closedLeft;
+            left = by is null ? _tasks : _closedLeft;
             _idleTimer.Dispose();
             _capTimer.Dispose();
             _steerTimer.Dispose();

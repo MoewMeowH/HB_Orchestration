@@ -205,6 +205,20 @@ public sealed partial class RoomHub
         lock (live.Gate) return Resting(live);
     }
 
+    /// <summary>방에 프로세스가 붙어 있나 — 닫는 중인 것까지 (<see cref="LastExit"/>는 이것이 거짓이 된 뒤에 본다).</summary>
+    public bool HasProcess(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return false;
+        lock (live.Gate) return live.Session is not null;
+    }
+
+    /// <summary>이 방에서 마지막으로 끝난 프로세스의 끝 정보. 이 앱을 켠 뒤 끝난 것이 없으면 null.</summary>
+    public SessionExit? LastExit(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return null;
+        lock (live.Gate) return live.LastExit;
+    }
+
     /// <summary>쉬는 실행이 화면 턴의 사용자 말을 받아 답하는 중인가 (시험 — 끼어들기가 interrupt 길을 탈 때).</summary>
     internal bool AnsweringUser(string roomId)
     {
@@ -610,6 +624,7 @@ public sealed partial class RoomHub
             run.Wait = null;
             if (live.Session == run)
             {
+                live.LastExit = exit;
                 live.Session = null;
                 // 화면 턴이 돌고 있으면 그 끝(LoopAsync)이 카드 · 이 턴 허용을 정리한다
                 if (!live.Busy)

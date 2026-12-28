@@ -15,7 +15,7 @@ public sealed record ScheduleAlert(string Id, string Name, string Text, DateTime
 /// </summary>
 public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, RoomHub hub, IOptions<ChatOptions> options, ILogger<ScheduleRunner> log)
 {
-    /// <summary>하루에 저절로 도는 수 (모든 예약).</summary>
+    /// <summary>하루에 이만큼 돌렸으면 저절로 돌지 않는다 (모든 예약 — 지금 한 번 돌리기도 센다).</summary>
     public const int MaxPerDay = 24;
 
     /// <summary>5시간 · 7일 한도를 이만큼 썼으면 저절로 돌지 않는다.</summary>
@@ -56,7 +56,7 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
         + "이 말은 사용자가 정해 둔 때에 앱이 보냈다. 지금 사용자는 자리에 없어 질문과 승인은 바로 거절된다. "
         + "거절된 일은 다른 도구나 명령으로 돌아가서 하지 않는다. 할 수 있는 데까지만 하고 끝낸다.\n"
         + $"알릴 기준: {(string.IsNullOrWhiteSpace(s.Notify) ? "사용자가 알아야 하거나 해야 할 것이 있을 때만." : s.Notify.Trim())}\n"
-        + $"알릴 것이 있으면 {ScheduleTools.NotifyTool} 도구를 한 번 부르고, 없으면 부르지 않고 끝낸다.\n\n"
+        + $"알릴 것이 있으면 {ScheduleTools.NotifyTool} 도구를 한 번 부르고, 없으면 부르지 않고 끝낸다. 시킨 일을 하지 못했으면(도구가 없거나 거절됨 등) 기준과 상관없이 그것을 알린다.\n\n"
         + s.Task.Trim();
 
     /// <summary>앱을 켤 때: 도는 도중 앱이 꺼진 것을 못 끝냄으로 적고 알린다 (다시 돌리지 않는다).</summary>
@@ -119,7 +119,11 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
     private void Skip(Schedule s, string why, DateTimeOffset now)
     {
         if (schedules.Skip(s.Id, why, now) is { } error) log.LogWarning("예약 작업 '{Name}'을 건너뛴 것을 저장하지 못했습니다: {Error}", s.Spec.Name, error);
-        else hub.TouchAll();
+        else
+        {
+            Sweep(now);
+            hub.TouchAll();
+        }
     }
 
     private string? WhyNot(DateTimeOffset now) =>
@@ -133,9 +137,9 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
         ScheduleRun run;
         lock (_gate)
         {
-            var (claimed, error) = schedules.Claim(s.Id, now, keepNext: byHand);
+            var (latest, claimed, error) = schedules.Claim(s.Id, now, keepNext: byHand);
             if (claimed is null) return error;
-            run = claimed;
+            (s, run) = (latest!, claimed);
             _watched.Add(run.Id);
         }
         _ = Task.Run(() => RunAsync(s, run));
@@ -150,7 +154,11 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
             ScheduleOutcome outcome;
             string? why;
             try { (outcome, why) = await WorkAsync(s, run, id => roomId = id); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { (outcome, why) = (ScheduleOutcome.Failed, ex.Message); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (roomId is not null) hub.Stop(roomId);
+                (outcome, why) = (ScheduleOutcome.Failed, ex.Message);
+            }
             var logged = false;
             while (End(run.Id, s.Spec.Name, roomId, outcome, why, DateTimeOffset.Now) is { } error)
             {
@@ -181,7 +189,7 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
             if (rooms.Get(room.Id) is not { DeletedAt: null } now) return (ScheduleOutcome.Taken, "도는 중에 방을 지움");
             if (!now.Unattended) return (ScheduleOutcome.Taken, "도는 중에 이어받음");
             // 백그라운드 작업이 끝나면 지휘자가 스스로 다시 답한다 — 그 답까지 끝나야 끝이다
-            if (hub.IsBusy(room.Id) || hub.IsResting(room.Id))
+            if (hub.IsBusy(room.Id) || hub.HasProcess(room.Id))
             {
                 idle = 0;
                 if (ran < MaxRun) continue;
@@ -189,8 +197,12 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
                 return (ScheduleOutcome.Failed, $"{(MaxRun.TotalHours >= 1 ? $"{MaxRun.TotalHours:0}시간" : $"{MaxRun.TotalSeconds:0}초")}이 넘어 멈춤");
             }
             if (++idle < 2) continue; // 쉬는 실행이 닫히며 남긴 답이 있으면 곧 다시 돈다
+            var exit = hub.LastExit(room.Id);
             return hub.StateOf(room.Id).LastEnd?.Outcome switch
             {
+                // 답은 끝났지만 백그라운드 작업을 기다리다 끊겼다 — 그 뒤의 답을 받지 못했으니 조용히 끝난 것이 아니다
+                TurnOutcome.Ok when exit is { ClosedBy: "stop" } or { ClosedBy: "wrapup", Left.Count: > 0 } => (ScheduleOutcome.Taken, "도는 중에 멈춤"),
+                TurnOutcome.Ok when exit is { ClosedBy: "settings" } or { Left.Count: > 0 } => (ScheduleOutcome.Failed, "백그라운드 작업을 기다리다 실행이 끊겨 결과를 받지 못함"),
                 TurnOutcome.Failed => (ScheduleOutcome.Failed, now.LastError ?? "실행이 실패함"),
                 TurnOutcome.Ok when now.McpStatus.All(m => m.Name != TerminalMcp.Server || m.Status != "connected") =>
                     (ScheduleOutcome.Failed, "알리기 도구가 붙지 않아 알릴 것이 있었는지 알 수 없음"),
@@ -203,6 +215,11 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
     /// <summary>끝을 저장하고, 볼 것이 있으면 방을 목록에 꺼내고 알린다. Quiet인데 지휘자가 남긴 글이 있으면 Alert다. 저장하지 못한 까닭, 되면 null.</summary>
     private string? End(string runId, string name, string? roomId, ScheduleOutcome outcome, string? why, DateTimeOffset now)
     {
+        if (schedules.All().SelectMany(s => s.Runs).FirstOrDefault(r => r.Id == runId) is not { } running) return null;
+        // 방을 먼저 꺼낸다 — 끝부터 적으면 꺼내지 못한 방이 숨은 채로 남는다
+        if (roomId is not null && (outcome == ScheduleOutcome.Failed || outcome == ScheduleOutcome.Quiet && running.Text is not null))
+            try { rooms.Update(roomId, r => r with { Schedule = r.Schedule is { } mark ? mark with { Shown = true } : null }); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return "방을 목록에 꺼내지 못함: " + ex.Message; }
         ScheduleRun? ended = null;
         var error = schedules.Update(runId, r =>
         {
@@ -217,19 +234,11 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
         if (error == ScheduleStore.Gone) return null;
         if (error is not null) return error;
         if (ended!.Outcome is ScheduleOutcome.Alert or ScheduleOutcome.Failed)
-        {
-            if (roomId is not null)
-                try { rooms.Update(roomId, r => r with { Schedule = r.Schedule is { } mark ? mark with { Shown = true } : null }); }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-                {
-                    log.LogWarning("예약 작업 방 {Room}을 목록에 꺼내지 못했습니다: {Error}", roomId, ex.Message);
-                }
             lock (_gate)
             {
                 _alerts.Add(new ScheduleAlert(runId, name, ended.Text ?? "", now, roomId, ended.Outcome == ScheduleOutcome.Failed));
                 if (_alerts.Count > MaxAlerts) _alerts.RemoveAt(0);
             }
-        }
         hub.TouchAll();
         return null;
     }

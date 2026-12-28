@@ -21,7 +21,7 @@ public sealed class ScheduleStoreTests : IDisposable
         Assert.Null(store.Save(null, Spec(when: new(ScheduleKind.Weekly, "09:30", [1, 3])), Now));
         var made = Assert.Single(store.All());
         Assert.True(made.On);
-        var (run, error) = store.Claim(made.Id, Now);
+        var (_, run, error) = store.Claim(made.Id, Now, keepNext: true);
         Assert.Null(error);
         Assert.Null(store.Update(run!.Id, r => r with { Outcome = ScheduleOutcome.Alert, Text = "시험 2개 실패", RoomId = "0123456789ab", EndedAt = Now, Blocked = 2 }));
 
@@ -33,11 +33,32 @@ public sealed class ScheduleStoreTests : IDisposable
         Assert.Equal(0, Open().StartedOn(Now.AddDays(1)));
     }
 
+    /// <summary>때가 된 목록을 만든 뒤 끄거나 · 모두 멈추거나 · 고쳤으면 그것을 따른다. 지금 돌리기는 꺼 둔 것도 돈다.</summary>
+    [Fact]
+    public void Claim_LooksAgain()
+    {
+        var store = Open();
+        Assert.Null(store.Save(null, Spec(), Now));
+        var (id, due) = (store.All()[0].Id, store.All()[0].NextAt);
+        Assert.NotNull(store.Claim(id, due.AddSeconds(-1)).Error);
+        Assert.Null(store.Switch(id, false, Now));
+        Assert.NotNull(store.Claim(id, due).Error);
+        Assert.Null(store.Switch(id, true, Now));
+        Assert.Null(store.Pause(true, Now));
+        Assert.NotNull(store.Claim(id, due).Error);
+        Assert.Null(store.Pause(false, Now));
+        Assert.Empty(store.Get(id)!.Runs);
+
+        Assert.Null(store.Save(id, Spec() with { Task = "고친 일" }, Now));
+        Assert.Equal("고친 일", store.Claim(id, due).Schedule!.Spec.Task);
+    }
+
     [Theory]
     [InlineData("{ 깨짐")]
     [InlineData("""{"version":2,"items":[]}""")]
     [InlineData("""{"version":1,"items":[{"id":"a","spec":{"name":"x","when":{"kind":"Hours","hours":0}}}]}""")]
     [InlineData("""{"version":1,"items":[null]}""")]
+    [InlineData("""{"version":1,"items":[{"id":"a","spec":{"name":"x","when":{"kind":"Hours","hours":6}},"runs":[null]}]}""")]
     public void UnreadableFile_IsNotOverwritten(string text)
     {
         File.WriteAllText(FilePath, text);
@@ -58,7 +79,7 @@ public sealed class ScheduleStoreTests : IDisposable
         var id = store.All()[0].Id;
         using (File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            var (run, error) = store.Claim(id, Now);
+            var (_, run, error) = store.Claim(id, Now, keepNext: true);
             Assert.Null(run);
             Assert.Contains("저장하지 못했어요", error);
         }
@@ -113,7 +134,7 @@ public sealed class ScheduleStoreTests : IDisposable
         var id = store.All()[0].Id;
         for (var i = 0; i < 25; i++)
         {
-            var (run, _) = store.Claim(id, Now.AddDays(i));
+            var (_, run, _) = store.Claim(id, Now.AddDays(i), keepNext: true);
             store.Update(run!.Id, r => r with { Outcome = ScheduleOutcome.Quiet, Text = i.ToString() });
         }
         Assert.Equal(ScheduleStore.MaxRuns, store.Get(id)!.Runs.Count);

@@ -605,6 +605,14 @@ switch ($mode) {
         Emit '{"type":"system","subtype":"task_started","task_id":"t_hang","tool_use_id":"toolu_c","description":"Never ends","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
         Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
     }
+    'bgdie' {
+        # the process dies while its background task is still running: no second answer
+        TaskList '{"task_id":"t_die","task_type":"local_bash","description":"Night tests"}'
+        Emit '{"type":"system","subtype":"task_started","task_id":"t_die","tool_use_id":"toolu_d","description":"Night tests","is_backgrounded":true,"task_type":"local_bash"}'
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
+        Start-Sleep -Milliseconds 300
+        exit 3
+    }
     'bgcap' {
         # like bghang, but the subagent keeps reporting progress for a while, also after stdin is closed (2.1.355 probe; no task_type on progress lines)
         TaskList '{"task_id":"t_cap","task_type":"local_agent","subagent_type":"general-purpose","description":"Fresh review"}'

@@ -50,7 +50,7 @@ export function App() {
   const [place, setPlace] = useState(placeInUrl);
   const { room } = place;
   const { rooms: all, error, side, limits, load } = useRooms();
-  const rooms = useMemo(() => all && all.filter((r) => !r.quick && !r.offList), [all]); // 빠른 질문과 조용한 예약 방은 목록에 없다 — 연 화면과 검색에서만 본다
+  const rooms = useMemo(() => all && all.filter((r) => !r.quick && !r.offList), [all]); // 목록에 없는 방: 빠른 질문은 연 화면과 검색에서, 조용한 예약 방은 예약 화면에서 본다
   const { load: loadTheme, soon: themeSoon } = useAppearance();
   const keys = useKeys();
   const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김

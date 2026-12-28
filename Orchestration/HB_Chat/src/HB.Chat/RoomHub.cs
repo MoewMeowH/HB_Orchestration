@@ -232,6 +232,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>실행 중 표정 (생각 중 → 답 쓰는 중 · 도구 · 승인 기다림). 쉴 때는 LastEnd · 방 색인으로 정한다 (<see cref="FaceOf"/>).</summary>
         public Face Phase = Face.Idle;
         public TurnEnd? LastEnd;
+        public SessionExit? LastExit;
 
         /// <summary>지금 실행을 멈추고 보내기로 끝냈다 — end 알림 글을 "멈추고 보내기로 멈춤"으로 (지휘자 검토 R5).</summary>
         public bool Interrupted;
