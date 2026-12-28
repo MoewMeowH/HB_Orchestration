@@ -200,7 +200,6 @@ Python 3.9 이상이 필요합니다. xlsx · 이미지 스크립트를 쓰려�
 | 검토형 | `self-reviewer` · `perf-reviewer` · `security-reviewer` · `direction-reviewer` | `subagent_in/`만 읽음. 같은 출력 형식 `## 지적` · `## 자료 부족` · `## 읽은 파일` |
 | 수집형 | `web-searcher` | 웹 검색만 |
 | 수집형 | `evidence-collector` | 요구마다 코드의 근거 위치를 모음 (`/preflight` P4 · `/self-review trace`) |
-| 골든 하네스 | `harness-editor` | 역할 프롬프트 · 지침 수정안 |
 
 - 정의에는 `tools` 허용 목록이 반드시 있습니다. 없으면 MCP 도구까지 물려받아 `run_mode`를 부를 수 있습니다.
 - 자주 하는 실수는 `.claude/mistakes/<이름>.md`에 적습니다. 입력을 준비할 때 함께 복사됩니다.

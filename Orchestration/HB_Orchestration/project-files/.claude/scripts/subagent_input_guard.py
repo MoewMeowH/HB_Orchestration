@@ -15,7 +15,7 @@
 - 검사 뒤에 생긴 파일은 못 막는다 — 부르기 전에 복사를 끝내고, 도는 동안 subagent_in/에 복사하지 않는다 (CLAUDE.md 서브에이전트 입력 규칙).
 - 입력 준비물 (Agent · Task의 subagent_type, SendMessage는 보지 않음 — 폴더는 처음 부를 때 봤다):
   - self · perf · security-reviewer: 위임 메시지에 실제로 있는 subagent_in/<폴더>가 있어야 하고, 그 폴더에 REVIEW_GUIDELINES.md가 있어야 한다.
-  - 위 셋 · direction-reviewer · evidence-collector · harness-editor: .claude/mistakes/<이름>.md에 항목(HTML 주석 밖 '- ' 줄)이
+  - 위 셋 · direction-reviewer · evidence-collector: .claude/mistakes/<이름>.md에 항목(HTML 주석 밖 '- ' 줄)이
     있으면 폴더에 _SUBAGENT_MISTAKES.md가 있어야 한다.
 - web-searcher 위임 메시지(밖으로 나가는 검색어의 원천)와 모든 SendMessage 글(받는 쪽 종류를 알 수 없음): 비밀 · 개인 값 · 프로젝트 패턴 ·
   펼친 사용자 폴더 경로가 있으면 막는다 (push_guard.outbound_hits). 다른 서브에이전트의 첫 위임(로컬 작업)은 보지 않는다.
@@ -45,7 +45,7 @@ GIT_BASH_DRIVE = re.compile(r'^/([A-Za-z])/')
 # 리뷰 지침(REVIEW_GUIDELINES.md)을 받는 검토형 서브에이전트
 GUIDELINE_AGENTS = {'self-reviewer', 'perf-reviewer', 'security-reviewer'}
 # subagent_in/ 폴더에서 자료를 읽는 서브에이전트 — 실수 목록이 있으면 사본도 받는다 (web-searcher는 파일을 못 읽어 위임 메시지에 붙인다)
-PREPARED_AGENTS = GUIDELINE_AGENTS | {'direction-reviewer', 'evidence-collector', 'harness-editor'}
+PREPARED_AGENTS = GUIDELINE_AGENTS | {'direction-reviewer', 'evidence-collector'}
 MISTAKES_COPY = '_SUBAGENT_MISTAKES.md'
 
 
