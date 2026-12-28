@@ -16,8 +16,8 @@ public sealed record RoomContext(ChatAppRoomState Room, ContextUsage? Usage, lon
 
     public bool IsHeavy => Fill >= Heavy;
 
-    /// <summary>지금 압축하면 비울 만한 양 (어림): 다시 실리는 시스템 · MCP와 요약(<see cref="SummaryTokens"/>)을 뺀 나머지.</summary>
-    public long CompactSaves => Usage is { } u ? Math.Max(0, u.Total - u.Of(ContextKind.System) - u.Of(ContextKind.Mcp) - SummaryTokens) : 0;
+    /// <summary>지금 압축하면 비울 만한 양 (어림): 다시 실리는 기본 · 내 지침 · MCP와 요약(<see cref="SummaryTokens"/>)을 뺀 나머지.</summary>
+    public long CompactSaves => Usage is { } u ? Math.Max(0, u.Total - u.Of(ContextKind.System) - u.Of(ContextKind.Mine) - u.Of(ContextKind.Mcp) - SummaryTokens) : 0;
 
     public const long SummaryTokens = 20_000;
 }

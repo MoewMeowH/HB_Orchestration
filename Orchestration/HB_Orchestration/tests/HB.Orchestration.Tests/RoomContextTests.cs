@@ -85,9 +85,9 @@ public sealed class RoomContextTests : IDisposable
 
         Assert.True(u.Measured);
         Assert.Equal(1_000_000, u.Total);
-        Assert.Contains("지침 CLAUDE.md", Names(u, ContextKind.System));
+        Assert.Equal(["지침 CLAUDE.md"], Names(u, ContextKind.Mine));
         Assert.Contains("내장 도구 정의", Names(u, ContextKind.System));
-        Assert.Contains("스킬 목록", Names(u, ContextKind.System));
+        Assert.Contains("스킬 목록", Names(u, ContextKind.System)); // 이름이 따로 적히지 않아 가를 수 없는 기록
         Assert.Equal(["docs 도구 정의", "idle 도구 정의"], Names(u, ContextKind.Mcp).Order());
         Assert.Equal(["src/A.cs"], Names(u, ContextKind.Files));
         Assert.Equal(["docs · find", "실행: git"], Names(u, ContextKind.Tools).Order(StringComparer.Ordinal));
@@ -95,6 +95,35 @@ public sealed class RoomContextTests : IDisposable
         Assert.Equal(["Claude 답", "사용자 글"], Names(u, ContextKind.Chat).Order(StringComparer.Ordinal));
         Assert.Equal(["idle"], u.UnusedServers);
         Assert.All(u.Groups.SelectMany(g => g.Items), i => Assert.Equal(1, i.Count)); // 부른 글과 결과는 한 번이다
+    }
+
+    [Fact]
+    public void What_came_with_Claude_Code_and_what_I_added_are_apart()
+    {
+        // 내 것: 내 폴더의 스킬 · 작업 폴더 위의 명령 · 플러그인. 기본: 파일이 없는 것 · 계정에서 따라온 것
+        var work = Directory.CreateDirectory(Path.Combine(_dir, "repo", "sub")).FullName;
+        Directory.CreateDirectory(Path.Combine(_dir, "skills", "own"));
+        File.WriteAllText(Path.Combine(_dir, "skills", "own", "SKILL.md"), "");
+        Directory.CreateDirectory(Path.Combine(_dir, "repo", ".claude", "commands"));
+        File.WriteAllText(Path.Combine(_dir, "repo", ".claude", "commands", "team.md"), "");
+        string Listing(object attachment, string rendered) => Line(new { type = "attachment", uuid = Guid.NewGuid().ToString(), cwd = work, attachment, rendered = new[] { new { content = rendered } } });
+
+        Write(
+            Shape("base prompt\n\n이 대화는 HB_Chat 채팅 앱의 방이다. 방 규칙"),
+            Listing(new { type = "skill_listing", names = new[] { "own", "team", "plug:using-plug", "bundled", "anthropic-skills:pdf" } },
+                "Skills:\n\n- own: a\n- team: b\n- plug:using-plug: c\n- bundled: d\nmore about bundled\n- not a name: x\n- anthropic-skills:pdf: e"),
+            Listing(new { type = "agent_listing_delta", addedTypes = new[] { "Explore", "my-reviewer" }, builtInTypes = new[] { "Explore" } },
+                "Agents:\n- Explore: a\n- my-reviewer: b"),
+            Attach("hook_additional_context", "hook"), Attach("account_memory_recall", "notes"), Attach("environment", "windows"),
+            User("hi"), Answer("m1", 1_000_000, Say("x")));
+        var u = Read();
+        (string, int)[] Items(ContextKind kind) => [.. u.Groups.Single(g => g.Kind == kind).Items.Where(i => i.Name != ContextLedger.Unexplained).Select(i => (i.Name, i.Count)).OrderBy(i => i.Name, StringComparer.Ordinal)];
+
+        Assert.Equal([("HB_Chat 방 안내", 1), ("기억 목록", 1), ("내 서브에이전트 목록", 1), ("내 스킬 목록", 3), ("훅이 넣은 글", 1)], Items(ContextKind.Mine));
+        Assert.Equal([("기본 서브에이전트 목록", 1), ("기본 스킬 목록", 2), ("시스템 프롬프트", 1), ("환경 · 상태 안내", 1)], Items(ContextKind.System));
+        long Of(ContextKind kind, string name) => u.Groups.Single(g => g.Kind == kind).Items.Single(i => i.Name == name).Tokens;
+        Assert.Equal((long)Math.Round(ContextTokens.Of("- own: a- team: b- plug:using-plug: c")), Of(ContextKind.Mine, "내 스킬 목록"));
+        Assert.Equal((long)Math.Round(ContextTokens.Of("Skills:- bundled: dmore about bundled- not a name: x- anthropic-skills:pdf: e")), Of(ContextKind.System, "기본 스킬 목록"));
     }
 
     [Fact]
@@ -341,6 +370,14 @@ public sealed class RoomContextTests : IDisposable
         Assert.Equal(["bbbbbbbbbbbb", "cccccccccccc", "eeeeeeeeeeee"], active.Skip(1).Select(r => r.Room.RoomId).Order());
         Assert.All(active.Skip(1), r => Assert.False(string.IsNullOrEmpty(r.Why)));
         Assert.Contains("Codex", active.Single(r => r.Room.Engine == "codex").Why);
+    }
+
+    [Fact]
+    public void What_is_loaded_again_after_a_compact_is_not_counted_as_saved()
+    {
+        ContextGroup Group(ContextKind kind, long tokens) => new(kind, tokens, []);
+        var usage = new ContextUsage(200_000, true, null, [Group(ContextKind.System, 30_000), Group(ContextKind.Mine, 20_000), Group(ContextKind.Mcp, 10_000), Group(ContextKind.Files, 140_000)], []);
+        Assert.Equal(140_000 - RoomContext.SummaryTokens, new RoomContext(null!, usage, 250_000, null).CompactSaves);
     }
 
     [Theory]
