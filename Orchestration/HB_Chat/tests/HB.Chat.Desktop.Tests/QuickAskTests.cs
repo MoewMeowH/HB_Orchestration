@@ -84,6 +84,15 @@ public sealed class QuickAskTests
                 mini.UpdateRooms([.. listed]);
                 mini.UpdateRooms([.. listed]);
                 Assert.Null(choice.Pinned);
+
+                const string kept = "0000000000ee"; // 막 "방으로 만들기"를 누른 빠른 질문 — 화면은 이미 방으로 보이는데 이 창은 아직 모른다
+                mini.UpdateRooms([.. listed, R(kept, "Idle", true)]);
+                Pick(kept);
+                Assert.Equal(kept, choice.Pinned);
+                mini.UpdateRooms([.. listed, R(kept, "Idle", true)]); // 바꾸기 전에 받기 시작한 목록
+                mini.UpdateRooms([.. listed, R(kept, "Idle")]);
+                Assert.Equal(kept, choice.Pinned);
+                Pick(null);
                 foreach (var from in new[] { "http://localhost:2/", "about:srcdoc", "", null }) mini.Receive(from, $$"""{"type":"pin-room","roomId":"{{b}}"}""");
                 Assert.Null(choice.Pinned); // 앱 화면이 보낸 것이 아니다
 

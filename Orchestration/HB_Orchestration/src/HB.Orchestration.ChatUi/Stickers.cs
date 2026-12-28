@@ -214,13 +214,13 @@ public static class StickerEndpoints
 {
     /// <summary>
     /// 채팅방 스티커 그림 /sticker/{tag}. 설정 목록(Files)에 있는 태그만, 스티커 폴더 안의 파일만 내보낸다.
-    /// 그림이 커서(2026-10-27 기본 팩: 1254px, 장당 약 1.4MB) 하루 동안 브라우저 캐시에 둔다.
+    /// 같은 주소의 그림이 새 그림으로 바뀔 수 있어, 쓸 때마다 바뀌었는지 묻는다 (안 바뀌었으면 304).
     /// </summary>
     public static IEndpointConventionBuilder MapStickerImages(this IEndpointRouteBuilder app) =>
         app.MapGet("/sticker/{tag}", (string tag, StickerCatalog catalog, HttpResponse response) =>
         {
             if (catalog.FileFor(tag) is not { } file) return Results.NotFound();
-            response.Headers.CacheControl = "private, max-age=86400";
+            response.Headers.CacheControl = "private, no-cache";
             return Results.File(file.Path, file.ContentType, lastModified: File.GetLastWriteTimeUtc(file.Path));
         });
 }

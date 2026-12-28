@@ -118,7 +118,7 @@ public sealed class MiniForm : Form
         Follow();
     }
 
-    /// <summary>머리줄의 부탁. 앱 화면이 보낸 것만 받고, 모양이 틀리거나 빠른 질문이면 버린다. 고른 방으로 가는 것은 화면이 하고(다시 읽지 않는다), 자동이면 갈 방을 여기서 고른다.</summary>
+    /// <summary>머리줄의 부탁. 앱 화면이 보낸 것만 받고, 모양이 틀리면 버린다. 고른 방으로 가는 것은 화면이 하고(다시 읽지 않는다), 자동이면 갈 방을 여기서 고른다.</summary>
     internal void Receive(string? source, string? json)
     {
         if (!Uri.TryCreate(source, UriKind.Absolute, out var from) || !NavigationPolicy.SameOrigin(from, _chatUrl) || MiniMessage.Parse(json) is not { } ask) return;
@@ -127,11 +127,9 @@ public sealed class MiniForm : Form
             OpenInMain?.Invoke(Current);
             return;
         }
-        if (ask.RoomId is null || !_quick.Contains(ask.RoomId))
-        {
-            _choice.Pin(ask.RoomId, ask.RoomId is null || _last.Any(r => r.Id == ask.RoomId));
-            if (ask.RoomId is null && MiniRoom.Next(_last, null, null) is { } id && id != Current) ShowRoom(id);
-        }
+        if (ask.RoomId is { } picked) _quick.Remove(picked); // 고르는 목록에는 빠른 질문이 없다 — 막 방으로 만들어 이 창만 아직 모르는 것
+        _choice.Pin(ask.RoomId, ask.RoomId is null || _last.Any(r => r.Id == ask.RoomId));
+        if (ask.RoomId is null && MiniRoom.Next(_last, null, null) is { } id && id != Current) ShowRoom(id);
         TellPin();
     }
 
