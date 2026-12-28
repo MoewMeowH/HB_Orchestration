@@ -337,6 +337,51 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         finally { App.AgyTurn = agy; }
     }
 
+    /// <summary>이어 묻기로 고른 AI는 그 물음에만 쓴다. 기억하는 것은 칸에서 직접 고른 것뿐이다.</summary>
+    [ReactFact]
+    public async Task FollowUp_PicksOnlyForThatQuestion()
+    {
+        var room = App.Room("이어 묻고 나서", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        await using var page = await OpenAsync(room);
+        const string Checks = $"[...document.querySelectorAll('{Box} input')].map(e => e.checked).join('|')";
+        async Task FollowAsync(string ai)
+        {
+            await ClickAsync(page, $"{Card} [data-ai={ai}] button", "이어 묻기");
+            await ReadyAsync(page);
+        }
+        async Task<string> FromBubbleAsync()
+        {
+            await ClickAsync(page, ".ask-out", "");
+            await ReadyAsync(page);
+            return await page.EvalAsync<string>(Checks);
+        }
+        await page.WaitForAsync("document.querySelector('.ask-out')", "대화");
+        AskNow(room, "첫 물음");
+        await StateAsync(page, "codex", "done");
+        await StateAsync(page, "gemini", "done");
+
+        await FollowAsync("gemini");
+        Assert.Equal("false|true", await page.EvalAsync<string>(Checks));
+        await ChooseAsync(page, "Gemini 모델", Helium); // 모델은 기억하고, 꺼 둔 Codex는 기억하지 않는다
+        await page.WaitForAsync($"localStorage.getItem('hbchat.outside')?.includes('{Helium}')", "모델 기억");
+        Assert.Equal("true|true", await page.EvalAsync<string>("(p => p.codex + '|' + p.gemini)(JSON.parse(localStorage.getItem('hbchat.outside')))"));
+        await TypeAsync(page, Ask, "둘째 물음");
+        await ClickAsync(page, Send);
+        await page.WaitForAsync($"!document.querySelector('{Box}')", "보냄");
+        Assert.Equal("gemini", Assert.Single((await AskedAsync(room, 2)).Answers).Ai);
+        Assert.Equal("true|true", await FromBubbleAsync());
+
+        // 닫아도 같고, 이어 묻는 칸에서 직접 끄고 켠 AI는 기억한다
+        await ClickAsync(page, Box + " .btn", "닫기");
+        await FollowAsync("codex");
+        Assert.Equal("true|false", await page.EvalAsync<string>(Checks));
+        await ClickAsync(page, Box + " .outside-ask-ai:nth-child(1) input");
+        await page.WaitForAsync($"{Checks} === 'false|false'", "Codex 끔");
+        await ClickAsync(page, Box + " .btn", "닫기");
+        Assert.Equal("false|true", await FromBubbleAsync());
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Card_ShareOnlyAttaches_NoRunButton_MenuAsksOther()
     {

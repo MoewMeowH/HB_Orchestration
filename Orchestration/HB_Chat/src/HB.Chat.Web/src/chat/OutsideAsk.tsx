@@ -31,7 +31,9 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
   const [opened, setOpened] = useState(0);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [text, setText] = useState("");
-  const [picks, setPicks] = useState(readPicks);
+  const [saved, setSaved] = useState(readPicks);
+  const [once, setOnce] = useState<Partial<Picks>>({}); // 이어 묻기로 고른 AI — 이 물음에만 쓰고 기억하지 않는다
+  const picks = { ...saved, ...once };
   const [fresh, setFresh] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,15 +50,16 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
         if (choices && quotes.length >= choices.maxQuotes) setError(`옮길 글은 ${choices.maxQuotes}개까지예요.`);
         else setQuotes([...quotes, quote]);
       }
-      if (ais) setPicks({ ...picks, codex: ais.includes("codex"), gemini: ais.includes("gemini") });
+      if (ais) setOnce({ codex: ais.includes("codex"), gemini: ais.includes("gemini") });
       setShown(true);
       setOpened((n) => n + 1);
     },
   }));
 
   const pick = (part: Partial<Picks>) => {
-    const next = { ...picks, ...part };
-    setPicks(next);
+    const next = { ...saved, ...part };
+    setSaved(next);
+    setOnce((o) => ("codex" in o ? { ...o, ...part } : o));
     localStorage.setItem(picksKey, JSON.stringify(next));
   };
 
@@ -73,7 +76,7 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
   const going = ais.some((ai) => choices?.going.includes(ai));
   const ready = ais.length > 0 && !(toGemini && !geminiModel);
 
-  const close = () => { setShown(false); setQuotes([]); setText(""); setFresh(false); setError(null); };
+  const close = () => { setShown(false); setQuotes([]); setText(""); setFresh(false); setError(null); setOnce({}); };
   const send = async () => {
     if (sending || !ready || (!text.trim() && quotes.length === 0)) { box.current?.focus(); return; }
     setSending(true);
