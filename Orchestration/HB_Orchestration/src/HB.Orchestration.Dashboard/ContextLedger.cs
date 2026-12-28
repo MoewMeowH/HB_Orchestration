@@ -72,6 +72,9 @@ public sealed partial class ContextLedger(string claudeHome)
     /// <summary>채팅 앱이 시스템 프롬프트 끝에 붙이는 방 안내의 첫 문장. 앱에서 이 문장이 바뀌면 나뉘지 않고 시스템 프롬프트에 함께 셈한다.</summary>
     private const string RoomGuide = "이 대화는 HB_Chat 채팅 앱의 방이다.";
 
+    /// <summary>claude.ai 계정에서 따라온 스킬의 이름 앞머리.</summary>
+    private const string Synced = "anthropic-skills:";
+
     private readonly List<Entry> _entries = [];
     private readonly Dictionary<string, (ContextKind Kind, string Name)> _calls = new(StringComparer.Ordinal);
     private List<Entry> _shape = [];
@@ -251,7 +254,7 @@ public sealed partial class ContextLedger(string claudeHome)
                 return;
             case "agent_listing_delta":
                 var builtIn = Strings(a, "builtInTypes");
-                Listing(line, "서브에이전트 목록", builtIn.Count > 0 ? Strings(a, "addedTypes") : [], name => !builtIn.Contains(name), uuid);
+                Listing(line, "서브에이전트 목록", Prop(a, "builtInTypes") is { ValueKind: JsonValueKind.Array } ? Strings(a, "addedTypes") : [], name => !builtIn.Contains(name), uuid);
                 return;
         }
 
@@ -259,6 +262,11 @@ public sealed partial class ContextLedger(string claudeHome)
         if (Prop(line, "rendered") is { ValueKind: JsonValueKind.Array } rendered)
             foreach (var r in rendered.EnumerateArray()) tokens += ResultTokens(Prop(r, "content"));
         if (tokens == 0) return;
+        if (type == "invoked_skills")
+        {
+            Bodies(a, tokens, uuid);
+            return;
+        }
         var (kind, name) = type switch
         {
             "queued_command" => (Str(a, "prompt") ?? "").StartsWith("<task-notification>", StringComparison.Ordinal)
@@ -267,7 +275,6 @@ public sealed partial class ContextLedger(string claudeHome)
             "mcp_instructions_delta" => (ContextKind.Mcp, "서버 설명"),
             "edited_text_file" or "compact_file_reference" or "read_truncation_notice" => (ContextKind.Files, "바뀐 파일 알림"),
             "nested_memory" => (ContextKind.Mine, "하위 폴더 지침"),
-            "invoked_skills" => (ContextKind.Mine, "부른 스킬 본문"),
             "account_memory_recall" => (ContextKind.Mine, "기억 목록"),
             "hook_additional_context" or "hook_blocking_error" => (ContextKind.Mine, "훅이 넣은 글"),
             _ => (ContextKind.System, "환경 · 상태 안내"),
@@ -293,10 +300,27 @@ public sealed partial class ContextLedger(string claudeHome)
                     inMine = isMine(name);
                     if (inMine) mines++; else basics++;
                 }
-                if (inMine) mine += ContextTokens.Of(row); else basic += ContextTokens.Of(row);
+                var tokens = ContextTokens.Of(row) + ContextTokens.Of("\n");
+                if (inMine) mine += tokens; else basic += tokens;
             }
-        Put(ContextKind.System, names.Count > 0 ? "기본 " + what : what, basic, uuid, count: Math.Max(1, basics));
+        Put(ContextKind.System, names.Count > 0 ? "기본 " + what : what, basic, uuid, count: names.Count > 0 ? basics : 1); // 내 것만 온 목록이면 머리글뿐이라 0개다
         if (mines > 0) Put(ContextKind.Mine, "내 " + what, mine, uuid, count: mines);
+    }
+
+    /// <summary>압축 뒤에 다시 실린, 앞서 부른 스킬들의 본문을 기본과 내 것으로 나눈다. 앞에 붙는 안내는 내 것이 있으면 그쪽에 셈한다.</summary>
+    private void Bodies(JsonElement a, double tokens, string? uuid)
+    {
+        var basic = 0.0;
+        int basics = 0, mines = 0;
+        if (Prop(a, "skills") is { ValueKind: JsonValueKind.Array } skills)
+            foreach (var s in skills.EnumerateArray())
+            {
+                var came = Str(s, "path")?.StartsWith("bundled:", StringComparison.Ordinal) == true || Str(s, "name")?.StartsWith(Synced, StringComparison.Ordinal) == true;
+                if (came) basic += ContextTokens.Of(Str(s, "content"));
+                if (came) basics++; else mines++;
+            }
+        if (basics > 0) Put(ContextKind.System, "부른 스킬 본문", mines > 0 ? basic : tokens, uuid, count: basics);
+        if (mines > 0) Put(ContextKind.Mine, "부른 스킬 본문", tokens - basic, uuid, count: mines);
     }
 
     /// <summary>
@@ -305,7 +329,7 @@ public sealed partial class ContextLedger(string claudeHome)
     /// </summary>
     private bool IsMine(string skill, string? cwd)
     {
-        if (skill.StartsWith("anthropic-skills:", StringComparison.Ordinal)) return false;
+        if (skill.StartsWith(Synced, StringComparison.Ordinal)) return false;
         if (skill.Contains(':') || Has(claudeHome)) return true;
         for (var dir = cwd; dir is { Length: > 0 }; dir = Path.GetDirectoryName(dir))
             if (Has(Path.Combine(dir, ".claude"))) return true;

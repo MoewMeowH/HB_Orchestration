@@ -122,8 +122,41 @@ public sealed class RoomContextTests : IDisposable
         Assert.Equal([("HB_Chat 방 안내", 1), ("기억 목록", 1), ("내 서브에이전트 목록", 1), ("내 스킬 목록", 3), ("훅이 넣은 글", 1)], Items(ContextKind.Mine));
         Assert.Equal([("기본 서브에이전트 목록", 1), ("기본 스킬 목록", 2), ("시스템 프롬프트", 1), ("환경 · 상태 안내", 1)], Items(ContextKind.System));
         long Of(ContextKind kind, string name) => u.Groups.Single(g => g.Kind == kind).Items.Single(i => i.Name == name).Tokens;
-        Assert.Equal((long)Math.Round(ContextTokens.Of("- own: a- team: b- plug:using-plug: c")), Of(ContextKind.Mine, "내 스킬 목록"));
-        Assert.Equal((long)Math.Round(ContextTokens.Of("Skills:- bundled: dmore about bundled- not a name: x- anthropic-skills:pdf: e")), Of(ContextKind.System, "기본 스킬 목록"));
+        Assert.Equal((long)Math.Round(ContextTokens.Of("- own: a\n- team: b\n- plug:using-plug: c\n")), Of(ContextKind.Mine, "내 스킬 목록"));
+        Assert.Equal((long)Math.Round(ContextTokens.Of("Skills:\n\n- bundled: d\nmore about bundled\n- not a name: x\n- anthropic-skills:pdf: e")), Of(ContextKind.System, "기본 스킬 목록"));
+    }
+
+    [Fact]
+    public void A_list_with_only_my_agents_is_mine()
+    {
+        // 방 도중에 내 서브에이전트만 더한 기록 — 기본 쪽에는 머리글만 있고 개수를 더하지 않는다
+        string Agents(string[] added, string[] builtIn, string rendered) => Attach("agent_listing_delta", rendered, new { type = "agent_listing_delta", addedTypes = added, builtInTypes = builtIn });
+        Write(Agents(["Explore", "Plan"], ["Explore", "Plan"], "Agents:\n- Explore: a\n- Plan: b"), Agents(["my-reviewer"], [], "Agents:\n- my-reviewer: c"), User("hi"), Answer("m1", 1_000_000, Say("x")));
+        var u = Read();
+
+        Assert.Equal(1, u.Groups.Single(g => g.Kind == ContextKind.Mine).Items.Single(i => i.Name == "내 서브에이전트 목록").Count);
+        Assert.Equal(2, u.Groups.Single(g => g.Kind == ContextKind.System).Items.Single(i => i.Name == "기본 서브에이전트 목록").Count);
+    }
+
+    [Fact]
+    public void The_body_of_a_skill_goes_to_whoever_brought_it()
+    {
+        static object Skill(string path, string name, string content) => new { name, path, content };
+        string Invoked(string rendered, params object[] skills) => Attach("invoked_skills", rendered, new { type = "invoked_skills", skills });
+        (long, int)? Body(ContextUsage u, ContextKind kind) => u.Groups.SingleOrDefault(g => g.Kind == kind)?.Items.SingleOrDefault(i => i.Name == "부른 스킬 본문") is { } i ? (i.Tokens, i.Count) : null;
+        static long Of(string text) => (long)Math.Round(ContextTokens.Of(text));
+        string basic = new('b', 1000), synced = new('s', 2000), mine = new('m', 3000), plugin = new('p', 4000);
+
+        Write(Invoked("head" + basic + synced + mine + plugin, Skill("bundled:claude-api", "claude-api", basic), Skill("x", "anthropic-skills:pdf", synced),
+            Skill("projectSettings:team", "team", mine), Skill("plugin:unity:using-unity", "unity:using-unity", plugin)), User("hi"), Answer("m1", 1_000_000, Say("x")));
+        var both = Read();
+        Assert.Equal((Of(basic + synced), 2), Body(both, ContextKind.System));
+        Assert.Equal((Of("head" + mine + plugin), 2), Body(both, ContextKind.Mine));
+
+        Write(Invoked("head" + basic, Skill("bundled:claude-api", "claude-api", basic)), User("hi"), Answer("m1", 1_000_000, Say("x")));
+        var only = Read(); // 머리글이 내 쪽에 남지 않는다
+        Assert.Equal((Of("head" + basic), 1), Body(only, ContextKind.System));
+        Assert.Null(Body(only, ContextKind.Mine));
     }
 
     [Fact]
