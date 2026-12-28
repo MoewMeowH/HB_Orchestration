@@ -31,6 +31,17 @@
 .push-to { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 10px; }
 .trash-list a { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
+/* 예약 작업 */
+.sched-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; } .sched-top > p { flex: 1 1 290px; margin: 0; }
+.sched-list, .sched-runs { list-style: none; margin: 0; padding: 0; } .sched { margin-bottom: 10px; }
+.sched-head { display: flex; align-items: center; gap: 8px; } .sched-head b { flex: 1; min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.sched-meta { margin-top: -6px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.sched-runs { padding-top: 6px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.sched-runs li { display: flex; gap: 8px; padding: 2.5px 0; } .sched-runs .when { flex: none; width: 82px; } .sched-runs .what { flex: 1; min-width: 0; overflow-wrap: anywhere; } .sched-runs a { flex: none; }
+.sched-runs summary { cursor: pointer; } .sched-runs details { display: inline; } .sched-runs details p { margin: 4px 0; white-space: pre-line; }
+.sched .form-end .link { margin-left: auto; } .sched-form h2 { margin: 0; font-size: 15px; } .sched-form textarea { resize: vertical; }
+.card-form .sched-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; } .sched-when .field { width: auto; }
+
 /* 설정: 넓으면 왼쪽 분류 + 오른쪽 카드, 좁으면 위에 가로로 미는 분류 */
 .page-in:has(> .set) { max-width: 1080px; container-type: inline-size; }
 .set { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 20px; }

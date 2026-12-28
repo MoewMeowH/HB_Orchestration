@@ -4,7 +4,10 @@ using Microsoft.Extensions.Options;
 namespace HB.Chat;
 
 /// <summary>사용자에게 울릴 예약 알림. Id는 그 기록의 것, RoomId가 없으면 방을 만들기 전에 끝난 것.</summary>
-public sealed record ScheduleAlert(string Id, string Name, string Text, DateTimeOffset At, string? RoomId, bool Failed);
+public sealed record ScheduleAlert(string Id, string Name, string Text, DateTimeOffset At, string? RoomId, bool Failed)
+{
+    public string Title => $"{(Failed ? "예약 못 끝냄" : "예약 알림")} · {Name}";
+}
 
 /// <summary>
 /// 예약 작업을 돌린다: 때가 되면 새 방을 열어 시킬 일을 보내고, 끝나면 기록하고, 지휘자가 알렸거나 못 끝냈으면 사용자에게 알린다.
@@ -240,7 +243,7 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
         {
             var room = rooms.All().FirstOrDefault(r => r.Schedule?.RunId == run.Id);
             var error = room is { Unattended: false } ? End(run.Id, schedule.Spec.Name, room.Id, ScheduleOutcome.Taken, "도는 중에 이어받음", now)
-                : End(run.Id, schedule.Spec.Name, room?.Id, ScheduleOutcome.Failed, "앱이 꺼져서 못 끝냄", now);
+                : End(run.Id, schedule.Spec.Name, room?.Id, ScheduleOutcome.Failed, "도는 중에 앱이 꺼짐", now);
             if (error is not null) log.LogWarning("끊긴 예약 작업 '{Name}'을 적지 못했습니다: {Error}", schedule.Spec.Name, error);
         }
     }

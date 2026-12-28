@@ -27,6 +27,10 @@ public static partial class Toasts
             return new ToastSpec(n.RoomId, title, text.Length > 0 ? text : "(제목 없음)");
         })];
 
+    /// <summary>예약 작업 알림마다 토스트 하나. 내용은 알림 본문 설정을 켰을 때만 — Windows 알림 센터에 남는다.</summary>
+    public static IReadOnlyList<ToastSpec> ForSchedules(IReadOnlyList<LimitAlertRow> fresh, bool withBody) =>
+        [.. fresh.Select(a => new ToastSpec(a.RoomId, a.Title, withBody && a.Text.Length > 0 ? a.Text : a.RoomId is null ? "예약 화면에서 볼 수 있어요." : "눌러서 볼 수 있어요.", Tag: "schedules"))];
+
     /// <summary>토스트를 눌렀을 때 받은 인자에서 방 ID. 모양이 틀리면 null (앞으로만 부른다).</summary>
     public static string? RoomFrom(string? argument)
     {

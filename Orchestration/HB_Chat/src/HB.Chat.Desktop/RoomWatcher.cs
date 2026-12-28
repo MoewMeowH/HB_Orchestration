@@ -6,10 +6,10 @@ namespace HB.Chat.Desktop;
 /// 받기는 일꾼 하나가 차례로 한다 — 겹친 받기의 옛 응답이 새 응답 뒤에 적용되지 않게.
 /// 방 목록 받기가 실패하면 <see cref="DefaultRetries"/>만큼 다시 해 본다 — 그 신호의 알림을 놓치지 않게. 그래도 안 되면 다음 신호 · hello에 맡긴다.
 /// 끊기면(서버를 다시 켬 등) 알리고 잠시 뒤 다시 붙는다. 붙을 때마다 서버가 hello를 보내 목록을 다시 받는다.
-/// onAlerts가 있으면 같은 신호마다 `/api/limits/alerts`(한도 문턱 알림)도 받는다 — 서버가 새 알림 때 목록 신호를 보낸다.
+/// onAlerts · onSchedules가 있으면 같은 신호마다 `/api/limits/alerts`(한도 문턱 알림) · `/api/schedules/alerts`(예약 작업 알림)도 받는다 — 서버가 새 알림 때 목록 신호를 보낸다.
 /// </summary>
 public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> onRooms, Action<bool> onConnection, SynchronizationContext ui,
-    Action<IReadOnlyList<LimitAlertRow>>? onAlerts = null, HttpMessageHandler? handler = null)
+    Action<IReadOnlyList<LimitAlertRow>>? onAlerts = null, HttpMessageHandler? handler = null, Action<IReadOnlyList<LimitAlertRow>>? onSchedules = null)
     : IDisposable
 {
     public static readonly IReadOnlyList<TimeSpan> DefaultRetries = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
@@ -92,7 +92,8 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
                 {
                     _dirty = false;
                     var got = await FetchRoomsAsync(ct);
-                    await FetchAlertsAsync(ct); // 방 목록을 다시 받기 전에 — 목록만 실패하는 동안에도 알림이 오게
+                    await FetchAlertsAsync("/api/limits/alerts", onAlerts, ct); // 방 목록을 다시 받기 전에 — 목록만 실패하는 동안에도 알림이 오게
+                    await FetchAlertsAsync("/api/schedules/alerts", onSchedules, ct);
                     for (var i = 0; !got && i < Retries.Count; i++)
                     {
                         // 기다리는 동안 새 신호 · hello가 오면 그 신호로 처음부터
@@ -129,14 +130,14 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
         }
     }
 
-    /// <summary>한도 알림을 한 번 받아 넘긴다.</summary>
-    private async Task FetchAlertsAsync(CancellationToken ct)
+    /// <summary>한도 · 예약 알림을 한 번 받아 넘긴다.</summary>
+    private async Task FetchAlertsAsync(string path, Action<IReadOnlyList<LimitAlertRow>>? give, CancellationToken ct)
     {
-        if (onAlerts is null) return;
+        if (give is null) return;
         try
         {
-            var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/limits/alerts"), ct);
-            if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => onAlerts(alerts), null);
+            var json = await _http.GetStringAsync(new Uri(chatUrl, path), ct);
+            if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => give(alerts), null);
         }
         catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {

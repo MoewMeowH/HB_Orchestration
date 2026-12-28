@@ -2,11 +2,14 @@ using System.Text.Json;
 
 namespace HB.Chat.Desktop;
 
-/// <summary>`/api/limits/alerts`의 한도 문턱 알림 한 줄 (데스크톱이 쓰는 칸만 — 글은 서버가 만든다). At은 서버가 알림을 만든 시각.</summary>
-public sealed record LimitAlertRow(string Id, string Title, string Text, DateTimeOffset At = default);
+/// <summary>
+/// `/api/limits/alerts`의 한도 문턱 알림 · `/api/schedules/alerts`의 예약 작업 알림 한 줄 (데스크톱이 쓰는 칸만 — 글은 서버가 만든다). At은 서버가 알림을 만든 시각.
+/// RoomId는 예약이 돈 방 (한도 알림 · 방을 만들기 전에 못 끝낸 예약은 null).
+/// </summary>
+public sealed record LimitAlertRow(string Id, string Title, string Text, DateTimeOffset At = default, string? RoomId = null);
 
 /// <summary>
-/// 한도 문턱 알림 읽기 · 판정: 처음 받은 목록 중 앱을 켜기 전에 생긴 것은 알리지 않고(켰을 때 쏟아지지 않게 — 방 알림과 같은 규칙), 그 뒤 처음 보는 ID만.
+/// 한도 문턱 · 예약 작업 알림 읽기 · 판정 (종류마다 하나씩 만든다): 처음 받은 목록 중 앱을 켜기 전에 생긴 것은 알리지 않고(켰을 때 쏟아지지 않게 — 방 알림과 같은 규칙), 그 뒤 처음 보는 ID만.
 /// 켠 직후 첫 화면 그리기가 만든 새 알림은 처음 목록에 들어 있어도 알린다 (/self-review sub C3).
 /// </summary>
 public sealed class LimitNotices(DateTimeOffset started)

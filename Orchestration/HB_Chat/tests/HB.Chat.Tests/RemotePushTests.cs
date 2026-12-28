@@ -22,6 +22,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
 
     private ChatApp App => remote.App;
     private RoomHub Hub => App.Services.GetRequiredService<RoomHub>();
+    private ScheduleRunner Schedules => App.Services.GetRequiredService<ScheduleRunner>();
 
     public void Dispose()
     {
@@ -36,7 +37,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
     }
 
     /// <summary>이 시험만 쓰는 알림 (앱의 알림은 5초마다 스스로 돌아 차례를 정할 수 없다). 방 · 카드는 앱의 것.</summary>
-    private RemotePush Push(RemoteDevices devices) => new(devices, App.Store, Hub, App.Services.GetRequiredService<RoomList>(), App.Services.GetRequiredService<ChatTranscripts>(), NullLogger<RemotePush>.Instance)
+    private RemotePush Push(RemoteDevices devices) => new(devices, App.Store, Hub, App.Services.GetRequiredService<RoomList>(), App.Services.GetRequiredService<ChatTranscripts>(), Schedules, NullLogger<RemotePush>.Instance)
     {
         Send = (ask, _) =>
         {
@@ -210,6 +211,83 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Single(_sent);
         Assert.Equal("답 끝 · 기다리는 방", Assert.Single(Take(push, devices, cookie)).Title);
         App.Store.Update(room.Id, r => r with { ReadUpTo = 1000 });
+    }
+
+    /// <summary>예약을 만들어 지금 한 번 돌린 기록. notify가 있으면 도는 중에 지휘자가 그 글로 알린 것으로 한다.</summary>
+    private async Task<ScheduleRun> RanAsync(string name, string task, string? notify = null, string? workspace = null)
+    {
+        var store = App.Services.GetRequiredService<ScheduleStore>();
+        Assert.Null(store.Save(null, new ScheduleSpec(name, "run: " + task, null, new ScheduleWhen(ScheduleKind.Hours, null, null, 24), workspace ?? "ws", PermissionLevel.Read, "opus", null), DateTimeOffset.Now));
+        var id = store.All()[^1].Id;
+        Assert.Null(Schedules.RunNow(id, DateTimeOffset.Now));
+        if (notify is not null)
+        {
+            await Until(() => store.Get(id)!.Runs[0].RoomId is { } opened && Hub.IsBusy(opened));
+            var room = App.Store.Get(store.Get(id)!.Runs[0].RoomId!)!;
+            Assert.Null(Schedules.Notify(room.Id, notify));
+            File.WriteAllText(App.TranscriptPath(room.SessionId) + ".flow", "\"ok\"\nend\n");
+        }
+        await Until(() => store.Get(id)!.Runs[0].Outcome != ScheduleOutcome.Running);
+        return store.Get(id)!.Runs[0];
+    }
+
+    /// <summary>예약 작업은 답 끝을 받지 않기로 한 폰에도 한 번 알린다. 알릴 것 없이 끝난 것은 조용하다.</summary>
+    [Fact]
+    public async Task Schedule_SignalsOnce_EvenWithoutEnds_QuietIsSilent()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1, ends: false);
+        Assert.Equal(ScheduleOutcome.Quiet, (await RanAsync("조용한 예약", "say 1")).Outcome);
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+
+        var told = await RanAsync("밤 시험", "flow", "시험 2개 실패");
+        _later = TimeSpan.Zero;
+        await push.LookAsync(default);
+        Assert.Empty(_sent); // PC에서 볼 틈을 준다
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        await push.LookAsync(default);
+        Assert.Equal("normal", Assert.Single(_sent).Urgency);
+        Assert.Equal(new RemotePush.Notice("예약 알림 · 밤 시험", told.RoomId!, "/Room/" + told.RoomId), Assert.Single(Take(push, devices, cookie))); // 알린 글은 싣지 않는다
+        Assert.Empty(Take(push, devices, cookie));
+    }
+
+    /// <summary>답 끝도 받는 폰에 같은 방을 두 번 알리지 않는다. PC에서 읽었거나 이어받았으면 띄우지 않는다.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Schedule_Failed_ShowsOnce_UnlessSeenOnPc(bool read, bool taken)
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var run = await RanAsync("막히는 예약", "fail");
+        Assert.Equal(ScheduleOutcome.Failed, run.Outcome);
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        Assert.Single(_sent);
+        if (read) App.Store.Update(run.RoomId!, r => r with { ReadUpTo = 1000 });
+        if (taken) App.Store.Update(run.RoomId!, r => r with { Schedule = r.Schedule! with { Taken = true } });
+        Assert.Equal(read || taken ? [] : ["예약 못 끝냄 · 막히는 예약"], Take(push, devices, cookie).Select(n => n.Title));
+        App.Store.Update(run.RoomId!, r => r with { ReadUpTo = 1000 });
+    }
+
+    /// <summary>방을 만들기 전에 막힌 예약은 예약 화면을 연다.</summary>
+    [Fact]
+    public async Task Schedule_WithoutRoom_OpensSchedulePage()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1, ends: false);
+        var run = await RanAsync("없는 폴더 예약", "say 1", workspace: "없는 폴더");
+        Assert.Null(run.RoomId);
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        Assert.Equal(new RemotePush.Notice("예약 못 끝냄 · 없는 폴더 예약", "schedule-" + run.Id, "/?schedule=1"), Assert.Single(Take(push, devices, cookie)));
     }
 
     /// <summary>폰이 받아 가다 끊겼으면 다음에 다시 준다. 그 사이 새로 온 것은 띄웠다고 해도 남는다.</summary>

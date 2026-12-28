@@ -14,6 +14,7 @@ public sealed class RoomWatcherTests
     {
         private readonly Pipe _events = new();
         public int RoomCalls, AlertCalls;
+        public string? Schedules { get; init; }
 
         public ValueTask<FlushResult> Signal() => _events.Writer.WriteAsync("data: x\n\n"u8.ToArray());
 
@@ -21,6 +22,7 @@ public sealed class RoomWatcherTests
         {
             "/events" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(_events.Reader.AsStream()) },
             "/api/rooms" => rooms(Interlocked.Increment(ref RoomCalls)),
+            "/api/schedules/alerts" when Schedules is not null => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Schedules) },
             _ => Alerts(),
         });
 
@@ -90,5 +92,18 @@ public sealed class RoomWatcherTests
             await server.Signal();
             await Until(() => server.AlertCalls == i); // 방 목록을 다시 받을 때까지 기다리지 않는다
         }
+    }
+
+    /// <summary>한도 알림을 받지 못해도 예약 알림은 온다 — 돈 방의 ID까지.</summary>
+    [Fact]
+    public async Task ScheduleAlerts_ComeEvenWhenLimitAlertsFail()
+    {
+        var server = new FakeServer(_ => Rooms()) { Schedules = """[{"id":"r1","title":"예약 알림 · 밤 시험","text":"시험 2개 실패","at":"2026-12-28T02:10:00+09:00","roomId":"0123456789ab"},{"id":"r2","title":"예약 못 끝냄 · 정리","text":"","at":"2026-12-28T02:10:00+09:00","roomId":null}]""" };
+        var got = new ConcurrentQueue<IReadOnlyList<LimitAlertRow>>();
+        using var watcher = new RoomWatcher(new Uri("http://localhost:1"), _ => { }, _ => { }, new SynchronizationContext(), _ => { }, server, got.Enqueue);
+        watcher.Start();
+        await server.Signal();
+        await Until(() => !got.IsEmpty);
+        Assert.Equal([("r1", "0123456789ab"), ("r2", null)], Assert.Single(got).Select(a => (a.Id, a.RoomId)));
     }
 }

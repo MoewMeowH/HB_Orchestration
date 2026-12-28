@@ -109,7 +109,7 @@ public sealed class MiniForm : Form
             // 앞 목록에 있던 것만 — 방금 만든 것은 아직 목록에 없다. 빈 목록은 서버를 다시 켜는 중일 수 있다
             if (QuickNow is { } quick && rooms.Count > 0 && _given.Any(r => r.Id == quick) && rooms.All(r => r.Id != quick)) LeaveDeleted();
             _given = rooms;
-            _last = [.. rooms.Where(r => !r.Quick)];
+            _last = [.. rooms.Where(r => r.Listed)];
             _quick.Clear();
             _quick.UnionWith(rooms.Where(r => r.Quick).Select(r => r.Id));
             _choice.KeepPin(_last);

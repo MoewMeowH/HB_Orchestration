@@ -20,6 +20,16 @@ public sealed class ToastTests
         Assert.Equal("(제목 없음)", Toasts.For([new Notice(NoticeKind.Done, "0123456789ab", "")], false)[0].Text);
     }
 
+    /// <summary>예약 알림의 내용은 알림 본문 설정을 켰을 때만 — Windows 알림 센터에 남는다.</summary>
+    [Fact]
+    public void ForSchedules_TextOnlyWithBody()
+    {
+        LimitAlertRow[] rows = [new("r1", "예약 알림 · 밤 시험", "시험 2개 실패", RoomId: "0123456789ab"), new("r2", "예약 못 끝냄 · 정리", "허용 목록에 없는 작업 폴더예요.")];
+        var shown = Toasts.ForSchedules(rows, withBody: true);
+        Assert.Equal([("0123456789ab", "예약 알림 · 밤 시험", "시험 2개 실패"), (null, "예약 못 끝냄 · 정리", "허용 목록에 없는 작업 폴더예요.")], shown.Select(t => (t.RoomId, t.Title, t.Text)));
+        Assert.Equal(["눌러서 볼 수 있어요.", "예약 화면에서 볼 수 있어요."], Toasts.ForSchedules(rows, withBody: false).Select(t => t.Text));
+    }
+
     [Theory]
     [InlineData("room=0123456789ab", "0123456789ab")]
     [InlineData("room=0123456789AB", null)]   // 방 ID 모양 (소문자 16진 12자)만

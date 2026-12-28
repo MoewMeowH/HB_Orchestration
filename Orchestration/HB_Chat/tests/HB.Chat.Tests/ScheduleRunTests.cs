@@ -254,7 +254,7 @@ public sealed class ScheduleRunTests : IDisposable
         _runner.Recover(Due.AddMinutes(5));
         var run = Last(id);
         Assert.Equal(ScheduleOutcome.Failed, run.Outcome);
-        Assert.StartsWith("앱이 꺼져서 못 끝냄", run.Text);
+        Assert.StartsWith("도는 중에 앱이 꺼짐", run.Text);
         Assert.Contains("시험 1개 실패", run.Text);
         Assert.Equal(room.Id, Assert.Single(_runner.Alerts).RoomId);
         Assert.False(_rooms.Get(room.Id)!.OffList);

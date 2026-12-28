@@ -38,6 +38,9 @@ public sealed record RoomSummary(
     /// <summary>빠른 질문 — 방 목록에 보이지 않는다.</summary>
     public bool Quick { get; init; }
 
+    /// <summary><see cref="Room.OffList"/> — 목록에 아직 나오지 않은 예약 방.</summary>
+    public bool OffList { get; init; }
+
     /// <summary>Codex 방 (복제할 수 없다).</summary>
     public bool Codex { get; init; }
 
@@ -88,6 +91,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             Lead = room.Lead,
             Pinned = room.Pinned,
             Quick = room.Quick,
+            OffList = room.OffList,
             Codex = room.IsCodexConductor,
             WaitUntil = hub.WaitUntil(room.Id),
         };
@@ -96,9 +100,9 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     /// <summary>검색 결과 상한 · 검색어 길이 상한.</summary>
     public const int SearchMax = 50, QueryMax = 100;
 
-    /// <summary>휴지통 밖 모든 방에서 찾기 (제목 + 말 본문, 대소문자 무시). 최근 것부터 <see cref="SearchMax"/>개. quick이 false면 빠른 질문은 뺀다.</summary>
+    /// <summary>휴지통 밖 모든 방에서 찾기 (제목 + 말 본문, 대소문자 무시). 최근 것부터 <see cref="SearchMax"/>개. quick이 false면 빠른 질문은 뺀다. 목록에 나오지 않은 예약 방은 늘 뺀다.</summary>
     public IReadOnlyList<SearchHit> Search(string query, bool quick = true) =>
-        Search(store.All().Where(r => r.DeletedAt is null && (quick || !r.Quick)).Select(r => (r, transcripts.Read(r.SessionId))), query);
+        Search(store.All().Where(r => r is { DeletedAt: null, OffList: false } && (quick || !r.Quick)).Select(r => (r, transcripts.Read(r.SessionId))), query);
 
     public static IReadOnlyList<SearchHit> Search(IEnumerable<(Room Room, ChatTranscript? Transcript)> rooms, string query)
     {

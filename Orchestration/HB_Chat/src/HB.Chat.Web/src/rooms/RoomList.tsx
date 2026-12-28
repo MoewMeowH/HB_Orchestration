@@ -96,6 +96,7 @@ export function RoomList(p: ListProps) {
       <Limits limits={p.limits} onPick={p.onPick} />
       <div className="side-foot">
         {phone && <Notices />}
+        <a href="/?schedule=1" title="정해 둔 때에 저절로 하는 일" onClick={link}><Icon name="clock" size={14} />예약</a>
         {!phone && <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>}
         {!phone && <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>}
         <label className="push" title="지휘자 표정 · 스티커를 숨겨요 (이 브라우저만)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>

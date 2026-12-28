@@ -980,6 +980,7 @@ export interface RoomRow {
   waitUntil?: string | null;
   quick: boolean;
   stickerUrl?: string | null;
+  offList: boolean;
 }
 
 export interface RoomStatus {
@@ -1015,6 +1016,51 @@ export interface RuleSizesJson {
 
 export interface RunsJson {
   items: MessageJson[];
+}
+
+export interface ScheduleJson {
+  id: string;
+  name: string;
+  task: string;
+  notify?: string | null;
+  kind: string;
+  time?: string | null;
+  days?: number[] | null;
+  hours?: number | null;
+  whenText: string;
+  workspace: string;
+  level: string;
+  levelName: string;
+  model: string;
+  effort?: string | null;
+  on: boolean;
+  nextAt: string;
+  problem?: string | null;
+  runs: ScheduleRunJson[];
+}
+
+export interface ScheduleNextJson {
+  nextAt?: string | null;
+  error?: string | null;
+}
+
+export interface ScheduleRunJson {
+  id: string;
+  at: string;
+  endedAt?: string | null;
+  outcome: string;
+  roomId?: string | null;
+  text?: string | null;
+  blocked: number;
+  times: number;
+}
+
+export interface SchedulesJson {
+  items: ScheduleJson[];
+  paused: boolean;
+  fromOtherPc: boolean;
+  loadError?: string | null;
+  hourSteps: number[];
 }
 
 export interface SearchHitJson {

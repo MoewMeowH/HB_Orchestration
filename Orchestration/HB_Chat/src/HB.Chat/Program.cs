@@ -429,6 +429,12 @@ app.MapGet("/api/limits/alerts", (UsageLimits limits, HttpContext ctx) =>
     ctx.Response.Headers.CacheControl = "no-store";
     return Results.Json(limits.Alerts?.Recent() ?? [], RoomApi.Json);
 });
+// 데스크톱 앱: 앱을 켠 뒤의 예약 작업 알림 (오래된 것부터). 읽기만.
+app.MapGet("/api/schedules/alerts", (ScheduleRunner runner, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Json(runner.Alerts.Select(a => new { a.Id, a.Title, a.Text, a.At, a.RoomId }), RoomApi.Json);
+});
 app.MapGet("/events/{id}", async (string id, RoomStore store, RoomHub hub, HttpContext ctx) =>
 {
     var phone = remote?.IsRemote(ctx) == true;

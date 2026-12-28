@@ -7,10 +7,13 @@ namespace HB.Chat.Desktop;
 /// StickerUrl은 그 방 스티커 팩의 지금 표정 스티커 주소 (서버 기준 상대 경로, 바탕이 투명하다 — 바탕화면 펫).
 /// Background는 답이 끝난 뒤에도 도는 백그라운드 작업 수 (칸이 없는 옛 서버는 0).
 /// Quick은 빠른 질문 — 알림만 하고 트레이 · 펫 · 미니 창의 방 고르기에는 넣지 않는다.
+/// OffList는 도는 중이거나 조용히 끝난 예약 작업 방 — 어디에도 보이지 않고 답 끝도 알리지 않는다 (알릴 것은 `/api/schedules/alerts`로 온다).
 /// </summary>
 public sealed record RoomState(string Id, string Title, string Activity, bool Failed, int Unread, string? Face = null, string? Preview = null,
-    string? StickerUrl = null, int Background = 0, bool Quick = false)
+    string? StickerUrl = null, int Background = 0, bool Quick = false, bool OffList = false)
 {
+    /// <summary>트레이 · 펫 · 미니 창에 넣는 방인지.</summary>
+    public bool Listed => !Quick && !OffList;
     public bool IsIdle => Activity.Equals("Idle", StringComparison.OrdinalIgnoreCase);
     /// <summary>승인 · 질문 카드가 답을 기다린다 (서버는 둘 다 Approval). 알림 · 트레이 우선순위는 같게 둔다.</summary>
     public bool IsApproval => Activity.Equals("Approval", StringComparison.OrdinalIgnoreCase);
@@ -118,7 +121,7 @@ public static class Notices
         var notices = new List<Notice>();
         foreach (var room in after)
         {
-            if (room.Id == viewingRoom || !before.TryGetValue(room.Id, out var was)) continue;
+            if (room.Id == viewingRoom || !before.TryGetValue(room.Id, out var was) || was.OffList || room.OffList) continue;
             if (room.IsApproval && !was.IsApproval) notices.Add(new Notice(NoticeKind.Approval, room.Id, room.Title, room.IsQuestion, Quick: room.Quick));
             else if (room.IsIdle && !was.IsIdle)
                 notices.Add(new Notice(room.Failed ? NoticeKind.Failed : NoticeKind.Done, room.Id, room.Title, Preview: room.Preview, Quick: room.Quick));

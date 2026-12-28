@@ -14,6 +14,16 @@ export const clock = (at: string) => shortTime(at).slice(6);
 /** 방 목록의 시각: 오늘이면 "09:05", 아니면 "12-24". */
 export const listTime = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? clock(at) : shortTime(at).slice(0, 5));
 
+/** 예약의 시각: "내일 02:00" · "어제 02:00", 그 밖은 "12-24 02:00". */
+export function dayTime(at: string): string {
+  for (const [away, name] of [[-1, "어제"], [0, "오늘"], [1, "내일"]] as const) {
+    const day = new Date();
+    day.setDate(day.getDate() + away);
+    if (day.toDateString() === new Date(at).toDateString()) return `${name} ${clock(at)}`;
+  }
+  return shortTime(at);
+}
+
 export const longTime = (at: string) => `${new Date(at).getFullYear()}-${shortTime(at)}`;
 
 /** 흐른 · 남은 시간 "1:12". */

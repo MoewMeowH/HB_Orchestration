@@ -11,7 +11,7 @@ public sealed partial class IndexModel
     /// <param name="room">마지막에 본 방. 모르면(앱을 막 켬) 마지막에 답한 방으로 친다.</param>
     public IActionResult OnGetQuickFoldersJson(string? room)
     {
-        var last = (room is null ? null : store.Get(room)) ?? store.All().Where(r => r.DeletedAt is null).MaxBy(r => r.LastRunAt);
+        var last = (room is null ? null : store.Get(room)) ?? store.All().Where(r => r is { DeletedAt: null, OffList: false }).MaxBy(r => r.LastRunAt);
         return Json(new QuickFoldersJson([.. options.Value.AllWorkspaces.Select(w => w.Name).OrderByDescending(name => name == last?.Workspace)]));
     }
 

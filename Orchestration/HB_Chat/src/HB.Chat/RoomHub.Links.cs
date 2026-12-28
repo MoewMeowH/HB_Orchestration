@@ -109,7 +109,7 @@ public sealed partial class RoomHub
     {
         name = name.Trim();
         if (name.Length == 0) return null;
-        IReadOnlyList<Room> rooms = add ? [.. store.All().Where(r => r is { DeletedAt: null, Quick: false } && r.Id != leadId)] : SubRooms(leadId);
+        IReadOnlyList<Room> rooms = add ? [.. store.All().Where(r => r is { DeletedAt: null, Quick: false, OffList: false } && r.Id != leadId)] : SubRooms(leadId);
         LinkTarget Found(Room r, bool exact) => new(r, RoomRelay.OneLine(TitleOf(r)), add ? WhyNotLink(store.Get(leadId), r) : WhyNotUnlink(leadId, r), exact);
         if (rooms.FirstOrDefault(r => r.Id == name) is { } byId) return Found(byId, exact: true);
         var titled = rooms.Select(r => (Room: r, Title: TitleOf(r))).ToList();

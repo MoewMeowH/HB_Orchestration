@@ -29,6 +29,21 @@ public sealed class QuickAskTests
         Assert.Equal(new RunningWork(1, 2), RoomStates.Running(json));
     }
 
+    /// <summary>도는 중이거나 조용히 끝난 예약 방은 어디에도 나오지 않고 답 끝도 알리지 않는다. 목록에 나온 그때의 끝도 예약 알림이 대신한다. 끌 때는 도는 일로 센다.</summary>
+    [Fact]
+    public void OffListRooms_AreSilent_ButCountOnExit()
+    {
+        const string json = """[{"id":"n","title":"","activity":"Idle"},{"id":"s","title":"","activity":"Busy","offList":true}]""";
+        Assert.Equal([true, false], RoomStates.Parse(json)!.Select(r => r.Listed));
+        Assert.Equal(new RunningWork(1, 0), RoomStates.Running(json));
+
+        RoomState S(string activity, bool off) => R("s", activity) with { OffList = off };
+        Dictionary<string, RoomState> before = new() { ["s"] = S("Busy", true) };
+        Assert.Empty(Notices.Diff(before, [S("Idle", true)], null));
+        Assert.Empty(Notices.Diff(before, [S("Idle", false)], null));
+        Assert.Single(Notices.Diff(new Dictionary<string, RoomState> { ["s"] = S("Busy", false) }, [S("Idle", false)], null)); // 이어받은 뒤에는 보통 방
+    }
+
     /// <summary>빠른 질문은 고를 목록에 없다 — 보는 동안에는 붙잡혀 있고, 숨기면 자동 고르기로 돌아간다.</summary>
     [Fact]
     public void Mini_StaysOnQuickUntilHidden()

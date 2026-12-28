@@ -313,7 +313,7 @@ public sealed class MainForm : Form
         // 듣기는 앱에서 하나만 — 서버를 다시 켜도 스스로 다시 붙는다
         if (_watcher is null)
         {
-            _watcher = new RoomWatcher(_chatUrl, OnRooms, OnConnection, SynchronizationContext.Current!, OnLimitAlerts);
+            _watcher = new RoomWatcher(_chatUrl, OnRooms, OnConnection, SynchronizationContext.Current!, OnLimitAlerts, onSchedules: OnScheduleAlerts);
             _watcher.Start();
         }
         if (restarted) Announce(new PetSaying(NoticeKind.Failed, "서버 다시 켬", "서버가 꺼져 다시 켰어요", "돌던 턴은 멈췄어요."), "server");
@@ -562,7 +562,7 @@ public sealed class MainForm : Form
         _all = rooms.ToDictionary(r => r.Id);
         _roomList = rooms;
         _mini?.UpdateRooms(rooms);
-        IReadOnlyList<RoomState> listed = [.. rooms.Where(r => !r.Quick)];
+        IReadOnlyList<RoomState> listed = [.. rooms.Where(r => r.Listed)];
         IReadOnlyList<Notice> ofListed = [.. notices.Where(n => !n.Quick)];
         _pet?.Update(_rooms, listed, ofListed, viewing);
         _rooms = listed.ToDictionary(r => r.Id);
@@ -595,6 +595,23 @@ public sealed class MainForm : Form
         Trace("한도 알림 " + string.Join(", ", fresh.Select(a => a.Id)));
         var (title, text) = LimitNotices.Balloon(fresh);
         Announce(new PetSaying(NoticeKind.Limit, "한도 알림", title, text), "limits");
+    }
+
+    private readonly LimitNotices _scheduleNotices = new(DateTimeOffset.Now);
+
+    /// <summary>예약 작업 알림 목록 (UI 스레드). 새것만, 펫이 보여도 늘 토스트 — 말풍선은 자리에 없으면 놓친다. 지금 보고 있는 방의 것은 알리지 않는다.</summary>
+    private void OnScheduleAlerts(IReadOnlyList<LimitAlertRow> rows)
+    {
+        if (_closing) return;
+        var viewing = ViewingRoom();
+        IReadOnlyList<LimitAlertRow> fresh = [.. _scheduleNotices.Update(rows).Where(a => a.RoomId is null || a.RoomId != viewing)];
+        if (fresh.Count == 0) return;
+        Trace("예약 알림 " + string.Join(", ", fresh.Select(a => a.Id)));
+        var toasts = Toasts.ForSchedules(fresh, _notifyBody);
+        if (ShowToasts(toasts)) return;
+        _balloonRoom = fresh[^1].RoomId;
+        _tray.ShowBalloonTip(5000, fresh.Count == 1 ? toasts[0].Title : $"예약 알림 {fresh.Count}개",
+            fresh.Count == 1 ? toasts[0].Text : string.Join("\n", fresh.Select(a => a.Title)), ToolTipIcon.Warning);
     }
 
     /// <summary>방이 아닌 알림 하나: 펫이 보이면 말풍선만, 아니면 토스트(같은 Tag로 앞 것을 바꿈), 못 띄우면 트레이 풍선.</summary>

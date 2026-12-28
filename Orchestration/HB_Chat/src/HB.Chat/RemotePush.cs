@@ -10,9 +10,10 @@ namespace HB.Chat;
 
 /// <summary>
 /// 폰 알림. 승인 · 질문 카드가 뜬 뒤 또는 답이 끝난 뒤 <see cref="Wait"/>가 지나도 답하거나 읽지 않았으면, 알림을 켠 브라우저에 신호를 보낸다.
+/// 예약 작업이 알렸거나 못 끝낸 것도 같다 — 답 끝을 받지 않기로 했어도 보낸다 (사용자가 알려 달라고 맡긴 것).
 /// 신호에는 내용이 없다 — 신호를 받은 브라우저가 이 PC에서 제목을 받아 가므로(/remote/notices) 구글 같은 푸시 회사에는 방 제목도 가지 않는다.
 /// </summary>
-public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, ILogger<RemotePush> log) : BackgroundService
+public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, ScheduleRunner schedules, ILogger<RemotePush> log) : BackgroundService
 {
     /// <summary>알림 제목만 읽는 쿠키 — 지문 로그인이 끝난 뒤에도 제목이 보이게 따로 둔다. 다른 것은 열지 못한다.</summary>
     internal const string Cookie = "__Host-hbchat-notice";
@@ -31,8 +32,8 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     private readonly Lock _lock = new();
     /// <summary>알림을 켠 브라우저마다 (열쇠 = 알림 쿠키의 해시). 잠금 안에서.</summary>
     private readonly Dictionary<string, Box> _boxes = new(StringComparer.Ordinal);
-    /// <summary>이미 본 카드 · 방마다 이미 본 답의 끝. <see cref="LookAsync"/>만 쓴다.</summary>
-    private readonly HashSet<string> _seenCards = new(StringComparer.Ordinal);
+    /// <summary>이미 본 카드 · 예약 알림 · 방마다 이미 본 답의 끝. <see cref="LookAsync"/>만 쓴다.</summary>
+    private readonly HashSet<string> _seenCards = new(StringComparer.Ordinal), _seenSchedules = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _seenEnds = new(StringComparer.Ordinal);
     /// <summary>방마다 답이 끝난 뒤에도 백그라운드 작업이 돌던 것을 마지막으로 본 때. <see cref="LookAsync"/>만 쓴다.</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastWork = new(StringComparer.Ordinal);
@@ -79,6 +80,9 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
                     foreach (var push in on.Where(p => n.At >= p.Since && (n.Card is not null || p.Ends))) Keep(push, n);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning("폰 알림에서 방 {Room}을 보지 못했습니다: {Error}", room.Id, ex.Message); } // 다음 차례에 다시 본다
+        foreach (var a in schedules.Alerts)
+            if (now - a.At >= Wait && _seenSchedules.Add(a.Id))
+                foreach (var push in on.Where(p => a.At >= p.Since)) Keep(push, new(a.RoomId, a.Title, a.At, a.At + EndLife, null) { Schedule = a.Id });
         _seenCards.IntersectWith(rooms.SelectMany(r => hub.CardsOf(r.Id)).Select(c => c.Id));
         await Task.WhenAll(on.Select(p => SignalAsync(p, ct)));
     }
@@ -88,6 +92,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     {
         foreach (var card in hub.CardsOf(room.Id))
             if (now - card.At >= Wait && _seenCards.Add(card.Id)) yield return new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id);
+        if (room.Unattended) yield break; // 예약 작업의 끝은 알릴 것이 있을 때만 — ScheduleRunner.Alerts로 온다
         if (hub.RestingTasks(room.Id) > 0) _lastWork[room.Id] = now;
         if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end }
             || _seenEnds.TryGetValue(room.Id, out var seen) && seen == end.At) yield break;
@@ -108,12 +113,21 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     private Notice? Show(RemoteDevices.PushTarget push, News n)
     {
         if (n.Until <= devices.Clock()) return null;
+        if (n.Schedule is not null) return ShowSchedule(n, n.Schedule);
         if (n.RoomId is null) return new(n.Kind, "hello", "/");
         if (store.Get(n.RoomId) is not { DeletedAt: null } room) return null;
         var waits = n.Card is not null ? hub.CardsOf(room.Id).Any(c => c.Id == n.Card)
             : push.Ends && hub.StateOf(room.Id).LastEnd is { } end && end.At == n.At && IsUnread(room, end);
         // 목록은 이름 없는 방에 첫 말을 보이지만, 알림은 로그인이 끝난 뒤에도 뜨므로 대화 글을 싣지 않는다
         return waits ? new($"{n.Kind} · {room.Title ?? transcripts.Read(room.SessionId)?.Title ?? "이름 없는 방"}", room.Id, "/Room/" + room.Id) : null;
+    }
+
+    /// <summary>예약 알림 — 제목은 사용자가 붙인 예약 이름까지만. PC에서 그 방을 읽었거나 이어받았거나 지웠으면 null.</summary>
+    private Notice? ShowSchedule(News n, string id)
+    {
+        if (n.RoomId is null) return new(n.Kind, "schedule-" + id, "/?schedule=1"); // 방을 만들기 전에 못 끝냈다
+        if (store.Get(n.RoomId) is not { DeletedAt: null, Unattended: true } room) return null;
+        return room.ReadUpTo > 0 && list.Summarize(room).Unread == 0 ? null : new(n.Kind, room.Id, "/Room/" + room.Id);
     }
 
     private void Keep(RemoteDevices.PushTarget push, News n)
@@ -273,7 +287,11 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
 
     /// <param name="RoomId">null이면 켠 뒤 보내 보는 알림.</param>
     /// <param name="Card">승인 · 질문 카드의 id, 답 끝이면 null.</param>
-    private sealed record News(string? RoomId, string Kind, DateTimeOffset At, DateTimeOffset Until, string? Card);
+    private sealed record News(string? RoomId, string Kind, DateTimeOffset At, DateTimeOffset Until, string? Card)
+    {
+        /// <summary>예약 작업 알림의 id.</summary>
+        public string? Schedule { get; init; }
+    }
 
     private sealed class Box
     {

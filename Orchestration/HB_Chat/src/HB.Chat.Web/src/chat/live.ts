@@ -148,9 +148,10 @@ export function afterTurn(items: LiveItem[], ok: boolean, shown: (key: string) =
   });
 }
 
-/** 앱이 전한 다른 방의 글 · 끊긴 답을 잇는 글 · Unity 컴파일 오류 (서버 RoomRelay의 머리글) — 사용자 말풍선으로 그리지 않는다. */
+/** 앱이 전한 다른 방의 글 · 끊긴 답을 잇는 글 · 예약 작업이 시킨 글 · Unity 컴파일 오류 (서버 RoomRelay의 머리글) — 사용자 말풍선으로 그리지 않는다. */
 export const relayName = (text: string | null | undefined) =>
   text?.startsWith("[하위 방 보고]") ? "하위 방 보고" : text?.startsWith("[총괄 방 전달]") ? "총괄 방 전달" : text?.startsWith("[이어서 하기]") ? "이어서 하기"
+  : text?.startsWith("[예약 작업]") ? "예약 작업"
   : text?.startsWith("[Unity 컴파일 오류]") ? "Unity 컴파일 오류" : null;
 
 /** 보이는 글: 끝의 [첨부] 줄은 파일 이름으로, '!' 명령은 명령과 출력 앞부분으로 (서버 Attachments.Split과 같은 규칙). */

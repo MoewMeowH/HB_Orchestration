@@ -64,10 +64,10 @@ public sealed partial class IndexModel
             [.. (limits.Alerts?.Active(now) ?? []).Select(a => new LimitAlertJson(a.Id, a.Title, a.Text, LimitText.Level(a.Level)))], Contexts()));
     }
 
-    /// <summary>방마다 컨텍스트. 휴지통 방과 값을 모르는 방(Codex · 아직 안 돈 방) · 빠른 질문은 뺀다.</summary>
+    /// <summary>방마다 컨텍스트. 휴지통 방과 값을 모르는 방(Codex · 아직 안 돈 방) · 빠른 질문 · 목록에 없는 예약 방은 뺀다.</summary>
     private IReadOnlyList<RoomContextJson> Contexts() =>
         [.. from r in store.All()
-            where r is { DeletedAt: null, Quick: false } && r.ContextTokens is > 0
+            where r is { DeletedAt: null, Quick: false, OffList: false } && r.ContextTokens is > 0
             let at = ContextUse.CompactAt(r, options.Value.AutoCompactWindow)
             where at is > 0
             let percent = r.ContextTokens!.Value * 100.0 / at.Value
@@ -109,7 +109,7 @@ public sealed partial class IndexModel
     {
         var from = lead is null ? new Room { Id = "", SessionId = "", Workspace = "", Level = level, Model = "", CreatedAt = default } : store.Get(lead);
         if (from is null) return NotFound();
-        return Json(store.All().Where(r => r is { DeletedAt: null, Quick: false } && r.Id != from.Id && r.Lead != from.Id)
+        return Json(store.All().Where(r => r is { DeletedAt: null, Quick: false, OffList: false } && r.Id != from.Id && r.Lead != from.Id)
             .Select(r => (Room: r, Why: hub.WhyNotLink(from, r)))
             .OrderBy(x => x.Why is not null).ThenByDescending(x => x.Room.LastRunAt ?? x.Room.CreatedAt)
             .Select(x => new SubPickJson(x.Room.Id, TitleOf(x.Room), x.Room.Workspace, RoomRules.LevelName(x.Room.Level), x.Why, from.AskRunMode && !x.Room.AskRunMode)).ToList());
