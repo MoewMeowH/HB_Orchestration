@@ -61,7 +61,7 @@ public sealed partial class AgyRelay
             if (WriteSettings(AskSettingsPath, AgyCheck.AskSettings(RequiredDeny(), RecommendedDeny(), [CurrentFolder, RunModeFolder], O.DataFolder)) is { } unwritten) return new(unwritten);
             lock (_askGate)
                 if (_asking == 1) ClearFolder(AskFolder); // 빈 폴더에서 묻는다
-            var line = JsonSerializer.Serialize(new { @event = "user", message = new { content = call.Thread is null ? OutsideAsks.Guide + "\n" + call.Text : call.Text } }) + "\n";
+            var line = JsonSerializer.Serialize(new { @event = "user", message = new { content = call.Thread is null ? OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now)) + "\n" + call.Text : call.Text } }) + "\n";
             var stream = new AgyAskStream(answer);
             var result = await (streamAgy ?? RunProcessAsync)(new AgyCall(Exe!, AskArguments(call), AskFolder), line, stream.Read, AskTimeout + TimeSpan.FromSeconds(30), ct);
             return stream.Result ?? new($"agy가 답을 마치기 전에 끝났어요 (종료 코드 {result.ExitCode}): {RoomList.Cut(result.Stderr.Trim(), 300)}");

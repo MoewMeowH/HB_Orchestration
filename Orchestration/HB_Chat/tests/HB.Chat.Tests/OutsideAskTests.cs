@@ -163,8 +163,10 @@ public sealed class OutsideAskTests : IDisposable
         const string sent = "<옮겨 온 글 1>\n$x_1 * x_2$\n</옮겨 온 글 1>\n\n이게 왜 성립해?";
         var server = _servers.Single();
         Assert.Equal(sent, (string?)Params(server, "turn/start")["input"]![0]!["text"]);
-        Assert.Equal(OutsideAsks.Guide, (string?)Params(server, "thread/start")["developerInstructions"]);
-        Assert.Equal(OutsideAsks.Guide + "\n" + sent, (string?)JsonNode.Parse(_calls.Single().Input)!["message"]!["content"]);
+        var guide = OutsideAsks.Guide(DateOnly.FromDateTime(ask.At.LocalDateTime));
+        Assert.Contains($"이 대화를 시작한 날은 {ask.At.LocalDateTime:yyyy-MM-dd}", guide);
+        Assert.Equal(guide, (string?)Params(server, "thread/start")["developerInstructions"]);
+        Assert.Equal(guide + "\n" + sent, (string?)JsonNode.Parse(_calls.Single().Input)!["message"]!["content"]);
 
         // 흘러온 글이 화면에도 차례로 갔고, 방은 도는 방이 아니다
         var said = "";
@@ -180,7 +182,9 @@ public sealed class OutsideAskTests : IDisposable
         var server = _servers.Single();
         var off = server.Args.Zip(server.Args.Skip(1)).Where(p => p.First == "--disable").Select(p => p.Second).ToHashSet();
         Assert.Superset(new HashSet<string> { "shell_tool", "unified_exec", "view_image", "image_generation", "multi_agent", "memories" }, off);
-        Assert.Contains("project_doc_max_bytes=0", server.Args);
+        // 고른 글 말고 이 PC의 것(지시 파일 · 스킬 목록 · 폴더 경로)도 붙이지 않는다
+        foreach (var o in new[] { "project_doc_max_bytes=0", "skills.include_instructions=false", "include_environment_context=false" })
+            Assert.Contains(("-c", o), server.Args.Zip(server.Args.Skip(1)));
         var thread = Params(server, "thread/start");
         Assert.Equal(("never", "read-only"), ((string?)thread["approvalPolicy"], (string?)thread["sandbox"]));
         Assert.Empty(Directory.EnumerateFileSystemEntries(_cwds.Single()));

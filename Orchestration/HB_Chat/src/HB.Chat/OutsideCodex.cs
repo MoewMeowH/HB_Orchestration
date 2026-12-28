@@ -12,8 +12,12 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
     /// </summary>
     public static readonly IReadOnlyList<string> Disable = ["shell_tool", "unified_exec", "image_generation", "multi_agent", "memories", "view_image", "goals", "sleep_tool"];
 
-    /// <summary>사용자의 AGENTS.md도 읽지 않는다 — 고른 글만 나가게.</summary>
-    private static readonly IReadOnlyList<string> Overrides = [.. CodexPolicy.Overrides, "project_doc_max_bytes=0"];
+    /// <summary>
+    /// 고른 글만 나가게 — 사용자의 AGENTS.md를 읽지 않고, Codex가 스스로 붙이는 스킬 목록(경로가 든다)과 환경(작업 폴더 경로 · 셸 · 날짜 · 시간대)을 뺀다 (0.180.0).
+    /// 같이 빠지는 날짜는 <see cref="OutsideAsks.Guide"/>가 알린다.
+    /// </summary>
+    private static readonly IReadOnlyList<string> Overrides =
+        [.. CodexPolicy.Overrides, "project_doc_max_bytes=0", "skills.include_instructions=false", "include_environment_context=false"];
 
     /// <summary>글을 주고받는 항목. 그 밖의 것은 도구다 (0.180.0의 ThreadItem).</summary>
     private static readonly HashSet<string> Allowed = ["agentMessage", "reasoning", "userMessage", "webSearch", "contextCompaction", "plan"];
@@ -32,7 +36,7 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
         Directory.CreateDirectory(folder);
         using var halt = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var host = new OutsideCodex(answer, halt);
-        var spec = new CodexTurnSpec(folder, call.Model, call.Effort, "never", "read-only", call.Thread, OutsideAsks.Guide, call.Text, Overrides, NoServers.Env) { Disable = Disable };
+        var spec = new CodexTurnSpec(folder, call.Model, call.Effort, "never", "read-only", call.Thread, OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now)), call.Text, Overrides, NoServers.Env) { Disable = Disable };
         var outcome = await CodexConductor.RunAsync(spec, host, start, halt.Token);
         ct.ThrowIfCancellationRequested();
         if (host._blocked is { } tool) return new($"Codex가 막아 둔 도구({tool})를 쓰려고 해 멈췄어요.");

@@ -131,6 +131,16 @@ public sealed class CodexRoomTests : IDisposable
         Assert.False(left);
     }
 
+    /// <summary>밖에 물을 때만 빼는 폴더 경로 · 스킬 목록을 Codex 방은 그대로 받는다.</summary>
+    [Fact]
+    public async Task Turn_KeepsEnvironmentAndSkills()
+    {
+        _setup = s => s.OnTurn = f => f.CompleteTurnAsync();
+        await RunToEnd(CodexRoom(), "안녕");
+        Assert.Contains("-c", Last().Args);
+        Assert.DoesNotContain(Last().Args, a => a.Contains("include_instructions") || a.Contains("include_environment_context"));
+    }
+
     /// <summary>Codex 방에는 끼어들 수 없다 — 넣으려던 말은 기다렸다가 답이 끝나면 간다.</summary>
     [Fact]
     public async Task Steer_WaitsForTheAnswerToEnd()

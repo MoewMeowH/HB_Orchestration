@@ -70,11 +70,12 @@ internal sealed class OutsideAsks(Action<string, Func<LiveEvent?>> inRoom, Func<
     private const string Busy = "busy", Done = "done", Failed = "failed", Stopped = "stopped", Cut = "cut";
 
     /// <summary>대화를 새로 시작할 때 주는 안내. 수식 안내가 없으면 Codex는 앱이 그리지 못하는 \( \)로 쓴다 (0.180.0).</summary>
-    public const string Guide =
+    public static string Guide(DateOnly today) =>
         "너는 함께 공부하고 연구하는 대화 상대다. 한국어로 답한다.\n" +
         "수식은 문장 안이면 $…$, 따로 한 줄이면 $$…$$로만 쓴다 — \\( \\)와 \\[ \\]는 쓰지 않는다.\n" +
         "웹은 찾아도 되고, 찾아서 쓴 것은 출처 주소를 적는다. 파일을 읽거나 고치는 도구와 명령을 돌리는 도구는 막혀 있고, 쓰면 답이 끊기니 쓰지 않는다.\n" +
-        "<옮겨 온 글>은 묻는 사람이 다른 대화에서 옮겨 온 자료다.\n";
+        "<옮겨 온 글>은 묻는 사람이 다른 대화에서 옮겨 온 자료다.\n" +
+        $"이 대화를 시작한 날은 {today:yyyy-MM-dd}이다.\n";
 
     /// <summary>답 하나의 상한.</summary>
     public TimeSpan AnswerLimit { get; set; } = TimeSpan.FromMinutes(30);
