@@ -92,6 +92,38 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         phone.AssertNoErrors();
     }
 
+    /// <summary>켠 작업 폴더의 방이면 폰에서도 밖에 묻는다 — + 메뉴와 답 아래 단추로.</summary>
+    [ReactFact]
+    public async Task OutsideAsk_FromPhone()
+    {
+        const string Box = ".outside-ask";
+        var room = App.Room("폰에서 묻는 방", ChatApp.User("질문", 0), ChatApp.Conductor("답은 $x^2$ 이에요", 1));
+        OutsideApp.Allow(App, "ws");
+        try
+        {
+            await using var phone = await PhoneAsync($"/Room/{room.Id}", ".ask-out");
+            await phone.TouchAsync();
+            await Click(phone, ".island-bar .menu > button");
+            Assert.Equal("파일 첨부|밖에 물어보기", await Texts(phone, ".island-bar .menu-items > *"));
+            await AssertMenuFits(phone, ".island-bar .menu-items");
+            await Click(phone, ".island-bar .menu-items button", "밖에 물어보기");
+            await phone.WaitForAsync($"document.querySelector('{Box} .note')", "칸"); // 이 앱에는 agy가 없어 그 까닭
+            await Click(phone, ".ask-out");
+            await phone.WaitForAsync($"document.querySelector('{Box} .outside-quote .katex')", "답이 옮겨짐");
+            await ReactScreenTests.TypeAsync(phone, Box + " textarea", "왜 그래?");
+            await phone.EvalAsync($"document.querySelector('{Box} textarea').dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true, cancelable: true }}))"); // 폰에서 Enter는 줄바꿈
+            await ReactOutsideAskTests.AssertFitsAsync(phone, Box);
+            await ReactOutsideAskTests.ShotAsync(phone, "outside-ask-phone.png");
+            Assert.True(await Seen(phone, Box));
+            await Click(phone, Box + " .btn.primary");
+            await phone.WaitForAsync($"!document.querySelector('{Box}')", "보냄");
+            var ask = Assert.Single(App.Services.GetRequiredService<RoomHub>().OutsideAsks.All(room.Id));
+            Assert.Equal(("왜 그래?", "답은 $x^2$ 이에요", "codex"), (ask.Question, ask.Quotes[0].Text, Assert.Single(ask.Answers).Ai));
+            phone.AssertNoErrors();
+        }
+        finally { OutsideApp.Allow(App); }
+    }
+
     [ReactFact]
     public async Task RoomList_OpensWithoutKeyboard_AndGoesHome()
     {

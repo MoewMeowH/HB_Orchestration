@@ -27,6 +27,8 @@ interface Props {
   ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: WaitingMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
   /** 옆 질문을 한다. 물음이 비면 칸만 연다. */
   onSideAsk: (question: string) => Promise<void>;
+  /** 밖에 묻는 칸을 연다. */
+  onOutsideAsk: () => void;
   askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void; onAttached: () => void;
 }
 
@@ -39,7 +41,7 @@ function postInOrder(room: string, handler: string, fields: Fields) {
   return sent;
 }
 
-export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached, onSideAsk }: Props) {
+export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached, onSideAsk, onOutsideAsk }: Props) {
   const { draft, uploading } = useBox(room);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -58,6 +60,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   const canAttach = !!chat && chat.trashDays == null;
   const canRequest = !!chat?.canModeRequest && !phone;
   const canSideAsk = canAttach && !chat.codex && !phone;
+  const canOutside = !!chat?.canAskOutside;
   const upload = async (files: File[]) => {
     setError(null);
     if (!chat) { if (files.length) setError("방 정보를 아직 받지 못해 첨부할 수 없어요. 잠시 뒤 다시 넣으세요."); return; }
@@ -204,10 +207,11 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
           {(canAttach || canRequest) && (
-            <Menu label={<Icon name="plus" />} title={phone ? "첨부" : `첨부 · 외부 에이전트 요청${canSideAsk ? " · 옆 질문" : ""}`} up>
+            <Menu label={<Icon name="plus" />} title={`${phone ? "첨부" : `첨부 · 외부 에이전트 요청${canSideAsk ? " · 옆 질문" : ""}`}${canOutside ? " · 밖에 물어보기" : ""}`} up>
               {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 돼요 (하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB, ${chat.maxAttachments}개까지)`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
               {canRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
               {canSideAsk && <button type="button" title="이 대화를 아는 채로 잠깐 물어요. 본 대화에는 남지 않아요 (/btw 물음)" onClick={() => void onSideAsk("")}>옆 질문</button>}
+              {canOutside && <button type="button" title="Codex · Gemini에 바로 물어요. 지휘자는 같이 보기를 누르기 전에는 읽지 않아요" onClick={onOutsideAsk}>밖에 물어보기</button>}
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />

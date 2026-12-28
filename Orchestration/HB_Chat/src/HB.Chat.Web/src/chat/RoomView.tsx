@@ -22,6 +22,7 @@ import { Find, type Spot } from "./Find";
 import { Header } from "./Header";
 import { MiniHeader } from "./MiniHeader";
 import { InsertContext } from "./insert";
+import { OutsideAsk, type OutsideAskHandle } from "./OutsideAsk";
 import { SideAsk, type SideAskHandle } from "./SideAsk";
 import { ChatStore } from "./store";
 import { Talk, useChat } from "./Talk";
@@ -49,6 +50,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
   const infoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const composer = useRef<ComposerHandle>(null);
   const sideAsk = useRef<SideAskHandle>(null);
+  const outsideAsk = useRef<OutsideAskHandle>(null);
   const [listeners] = useState(() => new Set<(ev: LiveEvent) => void>());
   const subscribe = useCallback<Subscribe>((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, [listeners]);
   const [spot, setSpot] = useState<{ from: typeof reveal; to: Spot | null }>({ from: reveal, to: reveal }); // 전체 검색과 방 안 찾기 중 나중에 고른 말
@@ -172,6 +174,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
     else composer.current?.focus(); // 넣을 글 없이 초점만 — 쓰던 글을 건드리지 않는다
   };
   const feed = useRef<HTMLDivElement>(null);
+  const toEnd = () => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; };
   const [dropping, setDropping] = useState(false);
   const drop = useEffectEvent((files: FileList) => composer.current?.upload([...files]));
   useEffect(() => { // 창 전체에서 받는다 — 곁칸 · 방 목록 위에 놓으면 브라우저가 그 파일을 열어 화면이 넘어간다
@@ -207,7 +210,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onSideAsk={(q) => sideAsk.current?.open(q)} onSay={(text) => composer.current!.say(text)} onPick={onPick} onFile={openFile} onRun={openRun} changed={answers.at(-1)} onChanged={openAnswer}>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onSideAsk={(q) => sideAsk.current?.open(q)} onOutsideAsk={(q) => outsideAsk.current?.open(q)} onSay={(text) => composer.current!.say(text)} onPick={onPick} onFile={openFile} onRun={openRun} changed={answers.at(-1)} onChanged={openAnswer}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
@@ -216,8 +219,9 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
             {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
             {mini && file && <div className="banner mini-file" role="status">파일은 큰 창에서 볼 수 있어요: {file.path} <button type="button" className="link" onClick={() => setFile(null)}>닫기</button></div>}
             <SideAsk ref={sideAsk} room={room} subscribe={subscribe} maxChars={chat?.maxPromptChars} onQuote={(q) => composer.current?.quote(q)} />
+            <OutsideAsk ref={outsideAsk} room={room} onSent={toEnd} />
             <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} unsent={unsent} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
-              onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} onAttached={reloadChat} onSideAsk={async (question) => (question || phone /* 폰에서는 서버가 막은 까닭을 입력칸에 */ ? sideAsk.current?.ask(question) : sideAsk.current?.open())} />
+              onSent={toEnd} onAttached={reloadChat} onOutsideAsk={() => outsideAsk.current?.open()} onSideAsk={async (question) => (question || phone /* 폰에서는 서버가 막은 까닭을 입력칸에 */ ? sideAsk.current?.ask(question) : sideAsk.current?.open())} />
           </>
         )}
       </main>

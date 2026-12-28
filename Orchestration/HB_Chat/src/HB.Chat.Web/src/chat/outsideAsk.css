@@ -1,0 +1,15 @@
+/* 밖에 묻는 칸: 입력칸 바로 위 */
+.outside-ask { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; width: calc(100% - 36px); max-width: 860px; max-height: 60vh; margin: 4px auto 6px; padding: 10px 12px; overflow-y: auto; border: 1px solid var(--ochre); border-radius: var(--radius-md); background: var(--bg-surface); font-size: 12.5px; }
+.outside-ask > * { flex: none; }
+.outside-ask-head { display: flex; align-items: center; gap: 8px; } .outside-ask-head b { margin-right: 4px; }
+.outside-ask-quotes { display: flex; flex-direction: column; gap: 4px; }
+.outside-ask > textarea { width: 100%; min-height: 36px; max-height: 20vh; resize: none; field-sizing: content; }
+.outside-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.outside-ask-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 3px 6px 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.outside-ask-ai label { display: flex; align-items: center; gap: 6px; } .outside-ask-ai select { padding: 3px 4px; }
+.outside-ask-acts { display: flex; gap: 8px; }
+/* 옮긴 글: 문단 · 수식을 한 줄로 이어 짧게. 길면 안에서 굴린다 */
+.outside-quote { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 4px 10px; border-left: 3px solid var(--ochre); background: var(--bg-elevated); color: var(--text-secondary); }
+.outside-quote-text { flex: 1; min-width: 0; max-height: 70px; padding-bottom: 4px; overflow-y: auto; overflow-wrap: anywhere; }
+.outside-quote .body { display: inline; font-size: inherit; line-height: inherit; } .outside-quote .body :is(p, .math, .katex-display, .katex-display > .katex, .katex-display > .katex > .katex-html) { display: inline; margin: 0; }
+.outside-quote .chip-x { flex: none; margin-top: 3px; }

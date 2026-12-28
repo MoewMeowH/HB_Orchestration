@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.AspNetCore.Hosting;
@@ -30,6 +31,8 @@ public sealed class ChatApp : IDisposable
     private string Trees => Dir + "-trees";
     /// <summary>저장소 추가가 쓰는 규칙 원본 · 대상 목록 자리 — 진짜 목록 대신. 쓰는 시험이 <see cref="OrchestrationCopy"/>로 채운다.</summary>
     public string Orchestration => Dir + "-orch";
+    /// <summary>가짜 agy의 중계 폴더 — 앱이 지키는 폴더(시험 폴더) 안이면 거절한다.</summary>
+    private string Relay => Dir + "-relay";
     public WebApplicationFactory<Program> Factory { get; }
     /// <summary>Kestrel 주소 (http://127.0.0.1:포트/).</summary>
     public Uri BaseAddress { get; } = null!;
@@ -46,6 +49,17 @@ public sealed class ChatApp : IDisposable
     /// <summary>밖에 물은 Codex가 하는 말 — 진짜 codex를 띄우지 않는다.</summary>
     internal Func<FakeAppServer, Task> CodexTurn { get; set; } = async s => { await s.AgentMessageAsync("m1", "코덱스 답"); await s.CompleteTurnAsync(); };
 
+    /// <summary>밖에 물은 Gemini가 흘리는 줄들 (<see cref="WithAgy"/>로 만든 앱에서만).</summary>
+    internal Func<Action<string>, CancellationToken, Task> AgyTurn { get; set; } = (line, _) => { AgySays(line, "제미나이 답"); AgyEnds(line, "제미나이 답"); return Task.CompletedTask; };
+
+    internal static void AgySays(Action<string> line, string text)
+    {
+        line("""{"event":"init","conversation_id":"c-1"}""");
+        line(new JsonObject { ["event"] = "step_update", ["step_update"] = new JsonObject { ["step_type"] = "agent_response", ["step_index"] = 1, ["text_delta"] = text } }.ToJsonString());
+    }
+    internal static void AgyEnds(Action<string> line, string text) =>
+        line(new JsonObject { ["event"] = "result", ["result"] = new JsonObject { ["status"] = "SUCCESS", ["response"] = text } }.ToJsonString());
+
     /// <summary>우클릭 메뉴가 열려 한 것 — 진짜 창을 띄우지 않는다. 터미널 · Rider가 이 PC에 있는지도 여기서 정한다.</summary>
     public ConcurrentQueue<Launcher.Call> Opened { get; } = new();
     public string? Terminal { get; set; } = @"C:\apps\wt.exe";
@@ -59,7 +73,15 @@ public sealed class ChatApp : IDisposable
     internal ChatApp(params (string Key, string Value)[] settings) : this(null, settings) { }
 
     /// <param name="prepare">앱이 켜지기 전의 데이터 폴더를 채운다.</param>
-    internal ChatApp(Action<string>? prepare, params (string Key, string Value)[] settings)
+    internal ChatApp(Action<string>? prepare, params (string Key, string Value)[] settings) : this(false, prepare, settings) { }
+
+    /// <summary>가짜 agy가 준비된 앱 — 밖에 물어보기에서 Gemini까지 쓴다.</summary>
+    internal static ChatApp WithAgy() => new(true, data => File.WriteAllText(Path.Combine(data, "agy.json"), JsonSerializer.Serialize(new AgyRelay.State
+    {
+        Enabled = true, TelemetryOffAt = DateTimeOffset.Now, VerifiedVersion = "1.6.4", VerifiedScheme = AgyRelay.Scheme, VerifiedExe = Environment.ProcessPath,
+    }, JsonSerializerOptions.Web)), [("Chat:AgyPath", Environment.ProcessPath!)]);
+
+    private ChatApp(bool agy, Action<string>? prepare, (string Key, string Value)[] settings)
     {
         if (prepare is not null) prepare(Directory.CreateDirectory(Path.Combine(Dir, "data")).FullName);
         Directory.CreateDirectory(Path.Combine(Dir, "ws"));
@@ -88,6 +110,14 @@ public sealed class ChatApp : IDisposable
             // 폰 입구는 앱을 만들기 전에 설정을 읽어, 아래에서 빼기 전의 appsettings.local.json이 보인다 — 비워서 사용자 포트를 열지 않게
             foreach (var key in new[] { "Port", "Address", "Login" }) b.UseSetting("Chat:Remote:" + key, "");
             foreach (var (key, value) in settings) b.UseSetting(key, value);
+            if (agy)
+            {
+                b.UseSetting("Chat:AgyRelayDir", Relay);
+                b.ConfigureTestServices(s => s.AddSingleton(sp => new AgyRelay(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value, () => Path.Combine(Dir, "agy-settings.json"),
+                    _ => Task.FromResult<string?>("1.6.4"), () => Path.Combine(Dir, "home"), () => [],
+                    runAgy: (_, _, _) => Task.FromResult(new AgyProcessResult(0, "gemini-4-neon-high\tGemini Neon (High)\ngemini-4-helium\tGemini Helium\n", "")),
+                    streamAgy: async (_, _, onLine, _, ct) => { await AgyTurn(onLine, ct); return new AgyProcessResult(0, "", ""); })));
+            }
             b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(new ErrorLog()));
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
             b.ConfigureTestServices(s => s.AddSingleton(Cli.Tools()));
@@ -110,6 +140,7 @@ public sealed class ChatApp : IDisposable
                     Queues = new RoomQueues(() => options.Value.DataFolder),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
                     Unity = new UnityCheck { Run = (call, _, _) => Task.FromResult(new AgyProcessResult(0, UnityCli?.Invoke(call) ?? UnityCheckTests.None, "")) },
+                    Agy = agy ? sp.GetRequiredService<AgyRelay>() : null,
                     CodexAppServerFactory = (args, _, env) => new FakeAppServer(args, env) { OnTurn = s => CodexTurn(s) },
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,
@@ -227,6 +258,7 @@ public sealed class ChatApp : IDisposable
     {
         Factory.Dispose();
         DeleteFolder(Dir);
+        DeleteFolder(Relay);
         TestGit.Delete(Trees);
     }
 

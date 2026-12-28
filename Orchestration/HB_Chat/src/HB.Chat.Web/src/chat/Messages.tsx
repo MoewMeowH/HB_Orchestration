@@ -103,7 +103,7 @@ export function Files({ id, who, at, note, files }: { id: string; who: PersonJso
 }
 
 /** 세션 기록의 한 줄. 누르기(답장 · 복사 · 되돌리기 · 다시 부탁하기 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
-export const Message = memo(function Message({ m, room, undo, ask, made }: { m: MessageJson; room: string; undo?: boolean; ask?: Asks; made?: string }) {
+export const Message = memo(function Message({ m, room, undo, ask, made, outside }: { m: MessageJson; room: string; undo?: boolean; ask?: Asks; made?: string; outside?: boolean }) {
   switch (m.kind) {
     case "tools": return <div className="tools"><Chips chips={m.chips ?? []} /></div>;
     case "stopped": return <div className="system" data-line={m.line}><span>중지된 턴</span>{m.at && <span className="when">{clock(m.at)}</span>}</div>;
@@ -128,6 +128,7 @@ export const Message = memo(function Message({ m, room, undo, ask, made }: { m: 
       );
     }
     case "files": return <Files id={m.key} who={m.who!} at={m.at} note={m.text} files={m.files ?? []} />;
+    case "outside-ask": return null;
     case "answer":
       return (
         <Bubble cls="user answer" id={m.key} who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
@@ -137,7 +138,7 @@ export const Message = memo(function Message({ m, room, undo, ask, made }: { m: 
       );
     case "run":
       return (
-        <Bubble cls={`${m.class}${m.failed ? " error" : ""}`} who={m.who!} note={<span className="detail">{m.detail}</span>} at={m.at} link={m.link} raw={m.raw}>
+        <Bubble cls={`${m.class}${m.failed ? " error" : ""}`} id={m.key} who={m.who!} note={<span className="detail">{m.detail}</span>} at={m.at} link={m.link} raw={m.raw}>
           <Long m={m} label="응답" />
           {m.sticker && <Html className="sticker-box" html={m.sticker} />}
         </Bubble>
@@ -160,7 +161,7 @@ export const Message = memo(function Message({ m, room, undo, ask, made }: { m: 
         <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply undo={undo} raw={m.raw}>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
           {m.kind === "conductor" && !m.narration ? <ConductorBody html={m.html ?? ""} /> : <Html className="body" html={m.html ?? ""} />}
-          {(ask || made) && <div className="answer-acts" data-ask={m.key}>{made && <button type="button" className="made" title="이 답이 바꾼 것을 곁칸에서 보기">{made}</button>}{ask && asks.map(([name, text], i) => <button key={name} type="button" data-say={i} title={`바로 보내요: ${text}`} disabled={ask === "sent"}>{name}</button>)}</div>}
+          {(ask || made || outside) && <div className="answer-acts" data-ask={m.key}>{made && <button type="button" className="made" title="이 답이 바꾼 것을 곁칸에서 보기">{made}</button>}{ask && asks.map(([name, text], i) => <button key={name} type="button" data-say={i} title={`바로 보내요: ${text}`} disabled={ask === "sent"}>{name}</button>)}{outside && <button type="button" className="ask-out" title="이 답을 옮겨 Codex · Gemini에 바로 물어요">밖에 물어보기</button>}</div>}
         </Bubble>
       );
     }
