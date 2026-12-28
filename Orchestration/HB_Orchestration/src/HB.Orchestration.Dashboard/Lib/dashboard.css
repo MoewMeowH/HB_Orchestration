@@ -128,7 +128,7 @@ details.fold[open] > summary { border-radius: var(--radius-md) var(--radius-md) 
 .meter { display: flex; gap: 2px; height: 7px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
 .meter > span { display: block; height: 100%; }
 .f-accent { background: var(--accent); } .f-ok { background: var(--sage); } .f-warn { background: var(--ochre); } .f-err { background: var(--rose); }
-.f-sky { background: var(--sky); } .f-violet { background: var(--violet); } .f-rest { background: var(--border-strong); }
+.f-sky { background: var(--sky); } .f-violet { background: var(--violet); } .f-warn-soft { background: color-mix(in srgb, var(--ochre) 60%, var(--panel)); } .f-rest { background: var(--border-strong); }
 .empty { padding: 40px 20px; text-align: center; color: var(--text-muted); }
 .notice { padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 12px; border: 1px solid var(--border); background: var(--bg-surface); }
 .notice.ok { border-color: var(--sage); color: inherit; } .notice.err { border-color: var(--rose); color: inherit; } .notice.warn { border-color: var(--ochre); }

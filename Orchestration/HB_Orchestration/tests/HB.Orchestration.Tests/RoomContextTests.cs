@@ -89,7 +89,8 @@ public sealed class RoomContextTests : IDisposable
         Assert.Contains("내장 도구 정의", Names(u, ContextKind.System));
         Assert.Contains("스킬 목록", Names(u, ContextKind.System));
         Assert.Equal(["docs 도구 정의", "idle 도구 정의"], Names(u, ContextKind.Mcp).Order());
-        Assert.Equal(["docs · find", "src/A.cs", "명령: git"], Names(u, ContextKind.Tools).Order(StringComparer.Ordinal));
+        Assert.Equal(["src/A.cs"], Names(u, ContextKind.Files));
+        Assert.Equal(["docs · find", "실행: git"], Names(u, ContextKind.Tools).Order(StringComparer.Ordinal));
         Assert.Equal(["백그라운드 알림", "서브에이전트: review it", "외부 에이전트: design_main"], Names(u, ContextKind.Agents).Order(StringComparer.Ordinal));
         Assert.Equal(["Claude 답", "사용자 글"], Names(u, ContextKind.Chat).Order(StringComparer.Ordinal));
         Assert.Equal(["idle"], u.UnusedServers);
@@ -123,11 +124,11 @@ public sealed class RoomContextTests : IDisposable
     public void What_came_after_the_last_measured_request_waits_for_the_next_one()
     {
         Write(User("hi"), Answer("m1", 500, Call("t1", "Read", new { file_path = "a.txt" })), User(new[] { Result("t1", "text") }));
-        Assert.Empty(Names(Read(), ContextKind.Tools));
+        Assert.Empty(Names(Read(), ContextKind.Files));
 
         // 한 답이 여러 줄로 남아도 (같은 id) 그 답의 내용은 다음 요청부터 들어간다
         Append(Answer("m2", 900, Say("a")) + Answer("m2", 900, Call("t2", "Read", new { file_path = "b.txt" })));
-        Assert.Equal(["a.txt"], Names(Read(), ContextKind.Tools));
+        Assert.Equal(["a.txt"], Names(Read(), ContextKind.Files));
     }
 
     [Fact]
@@ -161,19 +162,63 @@ public sealed class RoomContextTests : IDisposable
     }
 
     [Theory]
-    [InlineData("KEY=zzz \"C:/bin/curl.exe\" -H secretvalue", "명령: curl.exe")]
-    [InlineData("# note\ncd /c/w && X=1\ngit log | head", "명령: git")]
-    [InlineData("cd /c/w", "명령: 이름 없음")]
-    [InlineData("TOKEN=\"abc def\" curl x", "명령: curl")]
-    [InlineData("export PW='abc|hunter2'", "명령: 이름 없음")]
-    [InlineData("export PW='abc|hunter2' && git log", "명령: git")]
-    [InlineData("$env:PW=\"a;b\"; dotnet test", "명령: dotnet")]
-    [InlineData("export PW='abc|hunter2", "명령: 이름 없음")] // 짝이 없는 따옴표
-    [InlineData("\"C:/Program Files/x/run.exe\" a", "명령: run.exe")]
+    [InlineData("KEY=zzz \"C:/bin/curl.exe\" -H secretvalue", "실행: curl.exe")]
+    [InlineData("# note\ncd /c/w && X=1\ngit log | head", "실행: git")]
+    [InlineData("git status; TOKEN=abc cat a.cs", "읽기: cat")] // 실제로 읽은 프로그램
+    [InlineData("cd /c/w", "실행: 이름 없음")]
+    [InlineData("TOKEN=\"abc def\" curl x", "실행: curl")]
+    [InlineData("export PW='abc|hunter2'", "실행: 이름 없음")]
+    [InlineData("export PW='abc|hunter2' && git log", "실행: git")]
+    [InlineData("$env:PW=\"a;b\"; dotnet test", "실행: dotnet")]
+    [InlineData("export PW='abc|hunter2", "실행: 이름 없음")] // 짝이 없는 따옴표
+    [InlineData("\"C:/Program Files/x/run.exe\" a", "실행: run.exe")]
     public void A_command_without_a_description_shows_only_the_program(string command, string name)
     {
         Write(User("hi"), Answer("m1", 100, Call("t1", "Bash", new { command })), Answer("m2", 9000, Say("y")));
-        Assert.Equal([name], Names(Read(), ContextKind.Tools));
+        Assert.Equal([name], Names(Read(), name.StartsWith("읽기", StringComparison.Ordinal) ? ContextKind.Files : ContextKind.Tools));
+    }
+
+    [Theory]
+    [InlineData("cat a.cs", "읽기")]
+    [InlineData("cd /c/w && sed -n '1,80p' a.cs; echo ---; grep -n x b.cs | head -5", "읽기")] // 읽기와 찾기가 섞이면 읽기
+    [InlineData("git log --oneline -3; cat a.cs 2>/dev/null", "읽기")] // 출력이 작은 명령은 섞여도 읽기다
+    [InlineData("P=$(ls -d x | head -1); cat $P/a.cs", "읽기")]
+    [InlineData("for f in a b; do cat $f.cs; done", "읽기")]
+    [InlineData("Get-Content a.cs -TotalCount 5", "읽기")]
+    [InlineData("grep -rn \"a > b; rm c\" src 2>&1 | head", "찾기")] // 따옴표 안은 명령이 아니다
+    [InlineData("rg -n x \\\n  src", "찾기")]
+    [InlineData("ls src", "찾기")]
+    [InlineData("git diff", "실행")]
+    [InlineData("cat a.cs; dotnet test", "실행")]
+    [InlineData("cat > a.py <<'E'\nprint(1)\nE", "실행")]
+    [InlineData("sed -b -i 's/a/b/' a.cs", "실행")]
+    [InlineData("sed --in-place=.bak 's/a/b/' a.cs", "실행")]
+    [InlineData("X=1;cat a.cs --include=y", "읽기")]
+    [InlineData("find . -name x -delete", "실행")]
+    [InlineData("", "실행")]
+    public void Commands_are_split_into_reading_finding_and_running(string command, string sort)
+    {
+        Write(User("hi"), Answer("m1", 100, Call("t1", "Bash", new { command, description = "do it" })), User(new[] { Result("t1", "out") }), Answer("m2", 9000, Say("y")));
+        var u = Read();
+        Assert.Equal([$"{sort}: do it"], Names(u, sort == "실행" ? ContextKind.Tools : ContextKind.Files));
+        Assert.Empty(Names(u, sort == "실행" ? ContextKind.Files : ContextKind.Tools));
+    }
+
+    [Fact]
+    public void A_command_too_long_to_check_counts_as_running()
+    {
+        var command = "cat " + string.Join(' ', Enumerable.Repeat("a.cs", 1000)) + "; dotnet test";
+        Write(User("hi"), Answer("m1", 100, Call("t1", "Bash", new { command, description = "do it" })), Answer("m2", 9000, Say("y")));
+        Assert.Equal(["실행: do it"], Names(Read(), ContextKind.Tools));
+    }
+
+    [Fact]
+    public void Reading_a_file_and_editing_it_are_counted_apart()
+    {
+        Write(User("hi"), Answer("m1", 100, Call("t1", "Read", new { file_path = @"C:\w\a.cs" }), Call("t2", "Edit", new { file_path = @"C:\w\a.cs" }), Call("t3", "Grep", new { pattern = "x" })), Answer("m2", 9000, Say("y")));
+        var u = Read();
+        Assert.Equal(["a.cs", "파일 찾기"], Names(u, ContextKind.Files).Order(StringComparer.Ordinal));
+        Assert.Equal(["a.cs"], Names(u, ContextKind.Tools));
     }
 
     // ── 압축 · 이어 읽기 ────────────────────────────────────────────────────
@@ -192,7 +237,7 @@ public sealed class RoomContextTests : IDisposable
         var u = Read();
 
         Assert.False(u.Measured); // 압축 뒤 첫 답 전 — 어림의 합
-        Assert.Empty(Names(u, ContextKind.Tools));
+        Assert.Empty(Names(u, ContextKind.Files));
         Assert.Equal(["백그라운드 알림"], Names(u, ContextKind.Agents));
         Assert.Equal(["압축 요약"], Names(u, ContextKind.Chat));
         Assert.Contains("시스템 프롬프트", Names(u, ContextKind.System)); // 압축 앞에 한 번만 적힌 것도 계속 실린다

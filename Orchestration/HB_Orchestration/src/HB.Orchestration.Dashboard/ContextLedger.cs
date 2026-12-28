@@ -12,7 +12,9 @@ public enum ContextKind
     Mcp,
     /// <summary>사용자 글 · Claude 답과 생각 · 압축 요약.</summary>
     Chat,
-    /// <summary>도구를 부른 글과 그 결과 (파일 · 명령 · 찾기).</summary>
+    /// <summary>파일을 읽고 찾은 것 (Read · Grep · 셸의 cat · grep). 부른 글과 그 결과.</summary>
+    Files,
+    /// <summary>그 밖의 도구를 부른 글과 그 결과 (명령 실행 · 편집 · MCP · 스킬).</summary>
     Tools,
     /// <summary>서브에이전트 · 외부 에이전트가 돌려준 글.</summary>
     Agents,
@@ -244,7 +246,7 @@ public sealed partial class ContextLedger
                 ? (ContextKind.Agents, "백그라운드 알림") : (ContextKind.Chat, "사용자 글"),
             "deferred_tools_delta" => (ContextKind.Mcp, "나중에 불러올 도구 이름"),
             "mcp_instructions_delta" => (ContextKind.Mcp, "서버 설명"),
-            "edited_text_file" or "compact_file_reference" or "read_truncation_notice" => (ContextKind.Tools, "바뀐 파일 알림"),
+            "edited_text_file" or "compact_file_reference" or "read_truncation_notice" => (ContextKind.Files, "바뀐 파일 알림"),
             "nested_memory" => (ContextKind.System, "하위 폴더 지침"),
             "skill_listing" or "invoked_skills" => (ContextKind.System, "스킬 목록"),
             "agent_listing_delta" => (ContextKind.System, "서브에이전트 목록"),
@@ -296,15 +298,17 @@ public sealed partial class ContextLedger
         switch (tool)
         {
             case "Read" or "Edit" or "Write" or "NotebookEdit":
-                return (ContextKind.Tools, ShortPath(Str(input, "file_path") ?? Str(input, "notebook_path") ?? tool, cwd));
+                return (tool == "Read" ? ContextKind.Files : ContextKind.Tools, ShortPath(Str(input, "file_path") ?? Str(input, "notebook_path") ?? tool, cwd));
             case "Bash" or "PowerShell":
-                return (ContextKind.Tools, "명령: " + (Str(input, "description") is { Length: > 0 } d ? Clean(d) : Program(Str(input, "command"))));
+                var command = Str(input, "command");
+                var (kind, sort, reader) = SortOf(command);
+                return (kind, sort + ": " + (Str(input, "description") is { Length: > 0 } d ? Clean(d) : reader ?? Program(command)));
             case "Agent" or "Task":
                 return (ContextKind.Agents, "서브에이전트: " + Clean(Str(input, "description") ?? Str(input, "subagent_type") ?? "-"));
             case "Skill":
                 return (ContextKind.Tools, "스킬 " + Clean(Str(input, "skill") ?? "-"));
             case "Grep" or "Glob":
-                return (ContextKind.Tools, "파일 찾기");
+                return (ContextKind.Files, "파일 찾기");
         }
         if (ServerOf(tool) is not { } server) return (ContextKind.Tools, Clean(tool));
         var call = tool[(tool.LastIndexOf("__", StringComparison.Ordinal) + 2)..];
@@ -319,6 +323,38 @@ public sealed partial class ContextLedger
         if (tool is null || !tool.StartsWith("mcp__", StringComparison.Ordinal)) return null;
         var end = tool.IndexOf("__", 5, StringComparison.Ordinal);
         return end > 5 ? Clean(tool[5..end]) : null;
+    }
+
+    private static readonly HashSet<string> Reading = new(StringComparer.OrdinalIgnoreCase) { "cat", "sed", "head", "tail", "awk", "nl", "less", "cut", "tr", "Get-Content", "gc" };
+    private static readonly HashSet<string> Finding = new(StringComparer.OrdinalIgnoreCase) { "grep", "rg", "find", "ls", "wc", "tree", "stat", "du", "Select-String", "Get-ChildItem", "gci", "dir", "Test-Path" };
+    /// <summary>읽기에 섞여도 종류를 바꾸지 않는 것 — 대개 출력이 작다. 이것뿐이면 실행이다.</summary>
+    private static readonly HashSet<string> Minor = new(StringComparer.OrdinalIgnoreCase)
+        { "cd", "Set-Location", "echo", "printf", "pwd", "export", "set", "for", "done", "fi", "true", "}", "date", "mkdir", "cp", "mv", "rm", "sleep", "git" };
+
+    /// <summary>셸 명령이 파일을 읽은 것인가, 찾은 것인가, 그 밖의 실행인가. 문장마다 첫 프로그램으로 어림한다. 모르는 것이나 `>`로 파일에 쓰는 것이 있으면 실행이다.</summary>
+    /// <returns>Reader는 읽거나 찾은 첫 프로그램 (위 목록에 있는 이름뿐), 실행이면 null.</returns>
+    private static (ContextKind Kind, string Sort, string? Reader) SortOf(string? command)
+    {
+        var run = (ContextKind.Tools, "실행", (string?)null);
+        var text = command ?? "";
+        if (text.Length > 4000) return run; // 대개 스크립트를 쓰거나 돌리는 글이다
+        text = Quoted().Replace(text.Replace("\\\r\n", " ").Replace("\\\n", " "), "_");
+        text = Redirect().Replace(Substitution().Replace(text, "_"), " ");
+        if (text.Contains('>')) return run;
+        text = Setting().Replace(text, " ");
+        string? read = null, find = null;
+        foreach (var part in text.Split(["&&", "||", ";", "\n"], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var words = part.Split('|')[0].Split([' ', '\t', '\r', '(', ')'], StringSplitOptions.RemoveEmptyEntries)
+                .SkipWhile(w => w is "do" or "then" or "else" or "if" or "{" or "!").ToArray();
+            if (words.Length == 0 || words[0][0] == '#') continue;
+            var name = words[0].Replace('\\', '/').Split('/')[^1];
+            if (Minor.Contains(name)) continue;
+            if (Reading.Contains(name) && !(name == "sed" && words.Any(w => InPlace().IsMatch(w)))) read ??= name;
+            else if (Finding.Contains(name) && !(name == "find" && words.Any(w => w is "-delete" or "-exec" or "-execdir"))) find ??= name;
+            else return run;
+        }
+        return read is not null ? (ContextKind.Files, "읽기", read) : find is not null ? (ContextKind.Files, "찾기", find) : run;
     }
 
     /// <summary>설명이 없는 명령은 프로그램 이름만 보인다 — 인자에는 비밀 값이 들어 있을 수 있다.</summary>
@@ -374,6 +410,12 @@ public sealed partial class ContextLedger
     [GeneratedRegex(@"[$\w:]+=(?:""[^""]*""|'[^']*'|\S*)")] private static partial Regex Assignment();
     [GeneratedRegex(@"""[^""]*""|'[^']*'")] private static partial Regex Quoted();
     [GeneratedRegex(@"^[\w.\-]+$")] private static partial Regex ProgramName();
+    /// <summary>파일에 쓰지 않는 돌리기 (2&gt;&amp;1 · 버리기).</summary>
+    [GeneratedRegex(@"\d?>&\d|[\d&*]?>>?\s*(?:/dev/null|\$null)")] private static partial Regex Redirect();
+    /// <summary>따옴표를 치운 글의 변수 넣기. `--in-place=.bak` 같은 옵션의 뒷부분은 아니다.</summary>
+    [GeneratedRegex(@"(?<![\w$:\-])[$\w:]+=[^\s;&|]*")] private static partial Regex Setting();
+    [GeneratedRegex(@"\$\((?:[^()]|\([^()]*\))*\)")] private static partial Regex Substitution();
+    [GeneratedRegex(@"^(?:-[a-zA-Z]*i|--in-place)")] private static partial Regex InPlace();
     /// <summary>이름 뒤의 값 (`=` · `:` · is 뒤는 무엇이든 — 인증 방식 이름과 따옴표로 묶은 값까지, 그냥 띄어 쓴 것은 숫자가 든 낱말만).</summary>
     [GeneratedRegex(@"(?<k>(?:key|token|secret|passw(?:or)?d|pwd|authorization|비밀번호|암호)[""']?\s*(?:[=:]|\bis\b)\s*)(?:(?:bearer|basic|token)\s+)?(?:""[^""]*""?|'[^']*'?|\S+)|(?<k>(?:key|token|secret|passw(?:or)?d|pwd|bearer|basic|비밀번호|암호)\s+)(?=\S*\d)\S+", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
