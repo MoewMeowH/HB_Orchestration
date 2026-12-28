@@ -382,6 +382,48 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         page.AssertNoErrors();
     }
 
+    /// <summary>개인 지침에 글이 있고 Codex에 물을 때만 같이 나간다고 알린다. 묻기는 막지 않는다.</summary>
+    [ReactFact]
+    public async Task PersonalInstructions_AreMentioned_OnlyWhenTheyGoOut()
+    {
+        const string Note = "Codex에는 이 PC의 Codex에 적어 둔 개인 지침도 같이 나가요.";
+        var notes = $"[...document.querySelectorAll('{Box} .note')].map(e => e.textContent).join('|')";
+        var room = App.Room("개인 지침", ChatApp.User("질문", 1), ChatApp.Conductor("답", 2));
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(App.Dir, "codex")).FullName, "AGENTS.md");
+        try
+        {
+            File.WriteAllText(file, "\n");
+            await using (var none = await OpenAsync(room))
+            {
+                await none.WaitForAsync("document.querySelector('.ask-out')", "단추");
+                await ClickAsync(none, ".ask-out");
+                await ReadyAsync(none);
+                await ShotAsync(none, "outside-personal-none.png");
+            }
+            File.WriteAllText(file, "한국어로 답한다\n");
+            await using var page = await OpenAsync(room);
+            await page.WaitForAsync("document.querySelector('.ask-out')", "단추");
+            await ClickAsync(page, ".ask-out");
+            await page.WaitForAsync($"document.querySelector('{Box} [aria-label=\"Gemini 모델\"]')?.value.startsWith('gemini-')", "묻는 칸");
+            Assert.Equal(Note, await page.EvalAsync<string>(notes));
+            await ShotAsync(page, "outside-personal.png");
+            await page.EvalAsync($"document.querySelector('{Box} input').click()"); // Codex를 끈다
+            await page.WaitForAsync(notes + " === ''", "Codex를 끄면 사라짐");
+            await page.EvalAsync($"document.querySelector('{Box} input').click()");
+            await page.WaitForAsync(notes + " !== ''", "다시 켬");
+            await page.EvalAsync($"(() => {{ const e = document.querySelector('{Ask}'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, '물음'); e.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()");
+            await page.WaitForAsync($"document.querySelector('{Send}').disabled === false", "물을 수 있음");
+            page.AssertNoErrors();
+
+            await using var narrow = await OpenAsync(room, 390, 844);
+            await narrow.WaitForAsync("document.querySelector('.ask-out')", "단추");
+            await ClickAsync(narrow, ".ask-out");
+            await narrow.WaitForAsync(notes + $" === '{Note}'", "폰 폭에서도");
+            await ShotAsync(narrow, "outside-personal-narrow.png");
+        }
+        finally { File.Delete(file); }
+    }
+
     /// <summary>"새 대화로"를 켜 둔 칸에서 카드의 이어 묻기를 누르면 이어 묻는다.</summary>
     [ReactFact]
     public async Task FollowUp_TurnsOffNewConversation()

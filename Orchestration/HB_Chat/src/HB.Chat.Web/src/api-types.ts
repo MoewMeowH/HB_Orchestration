@@ -767,6 +767,7 @@ export interface OutsideAskJson {
 export interface OutsideChoicesJson {
   codex: OutsideModelJson[];
   codexOff?: string | null;
+  codexPersonal: boolean;
   geminiOff?: string | null;
   going: string[];
   maxQuotes: number;

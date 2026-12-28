@@ -13,7 +13,8 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
     public static readonly IReadOnlyList<string> Disable = ["shell_tool", "unified_exec", "image_generation", "multi_agent", "memories", "view_image", "goals", "sleep_tool"];
 
     /// <summary>
-    /// 고른 글만 나가게 — 사용자의 AGENTS.md를 읽지 않고, Codex가 스스로 붙이는 스킬 목록(경로가 든다)과 환경(작업 폴더 경로 · 셸 · 날짜 · 시간대)을 뺀다 (0.180.0).
+    /// Codex가 스스로 붙이는 것을 줄인다 — 작업 폴더의 AGENTS.md, 스킬 목록(경로가 든다), 환경(작업 폴더 경로 · 셸 · 날짜 · 시간대)을 뺀다 (0.180.0).
+    /// Codex 홈의 개인 지침은 이것으로 빠지지 않아 묻는 칸이 알린다 (<see cref="SendsPersonal"/>).
     /// 다른 AI를 띄우는 도구(spawn_agent)는 <see cref="Disable"/>의 multi_agent로는 빠지지 않아 agents.enabled로 끈다 (0.180.0).
     /// 같이 빠지는 날짜는 <see cref="OutsideAsks.Guide"/>가 알린다.
     /// </summary>
@@ -22,6 +23,17 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
 
     /// <summary>글을 주고받는 항목. 그 밖의 것은 도구다 (0.180.0의 ThreadItem).</summary>
     private static readonly HashSet<string> Allowed = ["agentMessage", "reasoning", "userMessage", "webSearch", "contextCompaction", "plan"];
+
+    /// <summary>
+    /// Codex 홈의 개인 지침이 같이 나가는지 — AGENTS.override.md에 글이 있으면 그것, 없으면 AGENTS.md가 나가고 빈칸뿐이면 나가지 않는다 (0.180.0).
+    /// 있는데 읽지 못하면 나간다고 본다.
+    /// </summary>
+    public static bool SendsPersonal(string codexHome) => new[] { "AGENTS.override.md", "AGENTS.md" }.Any(name =>
+    {
+        try { return File.ReadLines(Path.Combine(codexHome, name)).Any(line => !string.IsNullOrWhiteSpace(line)); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+    });
 
     private static readonly CodexMcp.ServerSet NoServers = CodexMcp.Build(PermissionLevel.Read, null, false, null, []);
 

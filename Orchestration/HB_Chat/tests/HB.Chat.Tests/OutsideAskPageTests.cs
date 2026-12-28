@@ -85,6 +85,30 @@ public sealed class OutsideAskPageTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync($"/Room/{room.Id}?handler=OutsideAskShare", ("ask", "없음"))).Code);
     }
 
+    /// <summary>Codex 홈의 개인 지침은 글이 있을 때만 나간다. 화면에는 나가는지만 알리고 내용과 경로는 보내지 않는다.</summary>
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData(null, "비밀 지침", true)]
+    [InlineData("\r\n\r\n비밀 지침", "", true)]
+    [InlineData(" \n", "비밀 지침", true)]
+    [InlineData("", " \r\n\t\r\n", false)]
+    public async Task Choices_TellWhetherPersonalInstructionsGoOut(string? over, string? agents, bool sent)
+    {
+        using var c = new AppClient(app);
+        var room = app.Room("개인 지침");
+        var home = Directory.CreateDirectory(Path.Combine(app.Dir, "codex")).FullName;
+        string first = Path.Combine(home, "AGENTS.override.md"), second = Path.Combine(home, "AGENTS.md");
+        try
+        {
+            if (over is not null) File.WriteAllText(first, over);
+            if (agents is not null) File.WriteAllText(second, agents);
+            var text = await c.Http.GetStringAsync($"/Room/{room.Id}?handler=OutsideChoices");
+            Assert.Equal(sent, (bool)JsonNode.Parse(text)!["codexPersonal"]!);
+            foreach (var secret in new[] { "비밀", "AGENTS", Path.GetFileName(app.Dir) }) Assert.DoesNotContain(secret, text);
+        }
+        finally { File.Delete(first); File.Delete(second); }
+    }
+
     [Theory]
     [InlineData("{깨짐")]
     [InlineData("[null]")]

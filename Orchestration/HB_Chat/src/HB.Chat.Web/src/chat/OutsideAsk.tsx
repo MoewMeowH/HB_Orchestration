@@ -143,6 +143,7 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
         </span>
       </div>
       {codexOff && <div className="muted note">Codex에는 지금 물을 수 없어요: {codexOff}</div>}
+      {toCodex && choices.codexPersonal && <div className="muted note">Codex에는 이 PC의 Codex에 적어 둔 개인 지침도 같이 나가요.</div>}
       {geminiOff && <div className="muted note">Gemini에는 지금 물을 수 없어요: {geminiOff}</div>}
       {(error ?? choicesError) && <div className="error-line" role="alert">{error ?? choicesError}</div>}
     </form>
