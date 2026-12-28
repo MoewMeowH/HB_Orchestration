@@ -1,5 +1,8 @@
+using System.Net;
 using HB.Chat;
 using HB.Orchestration.ChatUi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
 
@@ -153,6 +156,37 @@ public sealed class StickerPacksTests : IDisposable
         foreach (var name in new[] { "idle", "tail" }) File.WriteAllBytes(Path.Combine(drawn, name + ".png"), [3]);
         var file = new StickerPacks(_stickers, _profiles).FaceFile(pack, state);
         Assert.Equal(found ? (Path.Combine(drawn, "idle.png"), "image/png") : null, file);
+    }
+
+    /// <summary>같은 주소의 그림이 바뀌면 새 그림을 준다 — 새 파일의 고친 때가 더 앞이어도 (복사 · 압축 풀기는 옛 때를 남긴다).</summary>
+    [Theory]
+    [InlineData("/sticker/", "01-idle.png")]
+    [InlineData("/sticker-pack/cat/", "cat/01-idle.png")]
+    public async Task Picture_ReplacedByOlderFile_IsSentAgain(string at, string name)
+    {
+        var file = Path.Combine(_root, name);
+        File.WriteAllBytes(file, [1, 2]);
+        using var app = new ChatApp();
+        var options = app.Services.GetRequiredService<IOptionsMonitor<StickerOptions>>().CurrentValue;
+        (options.Dir, options.Files["idle"]) = (_root, "01-idle.png");
+        using var http = new HttpClient { BaseAddress = app.BaseAddress };
+        async Task<HttpResponseMessage> Again(HttpResponseMessage seen)
+        {
+            var ask = new HttpRequestMessage(HttpMethod.Get, at + "idle");
+            ask.Headers.IfModifiedSince = seen.Content.Headers.LastModified;
+            if (seen.Headers.ETag is { } tag) ask.Headers.IfNoneMatch.Add(tag);
+            return await http.SendAsync(ask);
+        }
+
+        var first = await http.GetAsync(at + "idle");
+        Assert.Equal([1, 2], await first.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NotModified, (await Again(first)).StatusCode);
+
+        File.WriteAllBytes(file, [3, 4]);
+        File.SetLastWriteTimeUtc(file, new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var second = await Again(first);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal([3, 4], await second.Content.ReadAsByteArrayAsync());
     }
 
     [Theory]

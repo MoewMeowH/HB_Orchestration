@@ -381,10 +381,8 @@ app.MapGet("/sticker-pack/{pack}/faces/{state}", (string pack, string state, Sti
 static IResult PackPicture((string Path, string ContentType)? found, HttpResponse response)
 {
     if (found is not { } file) return Results.NotFound();
-    // 같은 주소가 기본 그림 → 팩에 채운 그림으로 바뀐다 — 매번 바뀌었는지 묻는다 (Last-Modified, 안 바뀌면 304 — ef2c83416c C4)
-    response.Headers.CacheControl = "private, no-cache";
     response.Headers.XContentTypeOptions = "nosniff";
-    return TypedResults.PhysicalFile(file.Path, file.ContentType, lastModified: File.GetLastWriteTimeUtc(file.Path));
+    return StickerEndpoints.Picture(file, response); // 같은 주소가 기본 그림 → 팩에 채운 그림으로 바뀐다 (ef2c83416c C4)
 }
 // 프로필 그림 (3차 e): 앱이 정한 이름 모양만 · 프로필 폴더 안만, nosniff · 같은 출처만 쓰게
 app.MapGet("/profile-image/{file}", IResult (string file, ProfileStore profiles, HttpResponse response) =>

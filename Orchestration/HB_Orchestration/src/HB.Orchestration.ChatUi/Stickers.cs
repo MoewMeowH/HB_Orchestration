@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
@@ -214,13 +215,20 @@ public static class StickerEndpoints
 {
     /// <summary>
     /// 채팅방 스티커 그림 /sticker/{tag}. 설정 목록(Files)에 있는 태그만, 스티커 폴더 안의 파일만 내보낸다.
-    /// 같은 주소의 그림이 새 그림으로 바뀔 수 있어, 쓸 때마다 바뀌었는지 묻는다 (안 바뀌었으면 304).
     /// </summary>
     public static IEndpointConventionBuilder MapStickerImages(this IEndpointRouteBuilder app) =>
         app.MapGet("/sticker/{tag}", (string tag, StickerCatalog catalog, HttpResponse response) =>
-        {
-            if (catalog.FileFor(tag) is not { } file) return Results.NotFound();
-            response.Headers.CacheControl = "private, no-cache";
-            return Results.File(file.Path, file.ContentType, lastModified: File.GetLastWriteTimeUtc(file.Path));
-        });
+            catalog.FileFor(tag) is { } file ? Picture(file, response) : Results.NotFound());
+
+    /// <summary>
+    /// 같은 주소의 그림이 새 그림으로 바뀔 수 있어, 쓸 때마다 바뀌었는지 묻는다 (안 바뀌었으면 304).
+    /// 고친 때만 견주면 때가 더 앞인 파일로 바뀐 것을 놓친다 — 어느 파일인지 · 크기도 함께 견준다.
+    /// </summary>
+    public static IResult Picture((string Path, string ContentType) file, HttpResponse response)
+    {
+        var info = new FileInfo(file.Path);
+        var version = SHA256.HashData(Encoding.UTF8.GetBytes($"{file.Path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}"));
+        response.Headers.CacheControl = "private, no-cache";
+        return Results.File(file.Path, file.ContentType, lastModified: info.LastWriteTimeUtc, entityTag: new($"\"{Convert.ToHexString(version, 0, 8)}\""));
+    }
 }

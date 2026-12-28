@@ -1622,7 +1622,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // (강제 종료와 같은 길, 서버 재시작 실측 2026-10-30: 정상 종료면 중지로 적혀 아무 안내가 없었다)
         if (_disposed && result.Cancelled) return result;
         var size = transcripts.Size(room.SessionId);
-        var forkRead = forked ? ForkReadUpTo(room.SessionId) : null;
+        // 중지 · 실패한 첫 턴도 — 비워 두면 그 방을 열 때까지 새 답이 안 읽음에 세지지 않는다. 기록을 못 읽었으면 다음 턴에 다시
+        var forkRead = room.ReadUpTo is null && size is not null ? ForkReadUpTo(room.SessionId) : null;
         _rooms.TryGetValue(room.Id, out var live);
         try
         {

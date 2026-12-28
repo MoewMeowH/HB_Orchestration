@@ -414,7 +414,7 @@ public sealed class RoomStore
     public IReadOnlyList<string> StartOff(string workspace) => _startOff?.Invoke(workspace) ?? [];
 
     /// <summary>
-    /// 새 방. forkOf가 있으면 그 세션의 대화를 이어받는 갈래 방 — 읽음 위치는 null(이어받은 말은 읽은 것으로, 켤 때 마지막 줄로 옮겨짐).
+    /// 새 방. forkOf가 있으면 그 세션의 대화를 이어받는 갈래 방 — 읽음 위치는 null로 두고 첫 턴이 끝날 때 정한다 (이어받은 말은 읽은 것으로).
     /// </summary>
     /// <param name="shape">저장 전에 칸을 더 채운다 (엔진 · 워크트리 · 갈래가 이어받는 값).</param>
     /// <param name="id">미리 정한 방 ID (<see cref="NewId"/> — 워크트리 폴더 · 브랜치 이름을 방보다 먼저 만든다). 비우면 새로.</param>

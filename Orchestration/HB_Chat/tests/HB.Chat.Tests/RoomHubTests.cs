@@ -248,6 +248,30 @@ public sealed class RoomHubTests : IDisposable
     }
 
     [Fact]
+    public async Task ForkRoom_StoppedFirstRun_StillSetsReadUpTo()
+    {
+        // 첫 턴이 도는 중에 갈래 기록이 생기고 멈췄다: 이어받은 말까지 읽은 것으로 정한다 — 비워 두면 그 방을 열 때까지 새 답이 안 읽음에 세지지 않는다
+        var room = _store.Create("ws", PermissionLevel.Read, "opus", null, forkOf: "2ac92fd3-e819-408f-a834-c33490b7c038");
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "sleep please"));
+        await Until(ch, e => e.Kind == "delta");
+        var dir = Path.Combine(_dir, "projects", "ws");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, room.SessionId + ".jsonl"),
+            """
+            {"type":"user","timestamp":"2026-10-28T00:00:00Z","message":{"role":"user","content":"이어받은 질문"}}
+            {"type":"assistant","timestamp":"2026-10-28T00:00:01Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"이어받은 답"}]}}
+            {"type":"user","timestamp":"2026-10-28T00:01:00Z","message":{"role":"user","content":"sleep please"}}
+
+            """);
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        var saved = _store.Get(room.Id)!;
+        Assert.Null(saved.ForkOf);
+        Assert.Equal(2, saved.ReadUpTo);
+    }
+
+    [Fact]
     public async Task CancelQueued_RemovesOnlyThatMessage()
     {
         var room = NewRoom();
