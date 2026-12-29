@@ -2,10 +2,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
 
-/// <summary>부탁한 일 하나. State는 left · done · skipped, Ran은 명령을 돌렸지만 저절로 체크하지 않은 까닭.</summary>
-public sealed record UserTodoJson(int Id, string Text, string? Command, DateTimeOffset At, string State, DateTimeOffset? ClosedAt, string? Ran)
+/// <summary>부탁한 일 하나. State는 left · done · skipped, Ran은 명령을 돌렸지만 저절로 체크하지 않은 까닭, Moved는 작업 폴더가 다른 방에서 옮겨 온 명령.</summary>
+public sealed record UserTodoJson(int Id, string Text, string? Command, DateTimeOffset At, string State, DateTimeOffset? ClosedAt, string? Ran, bool Moved)
 {
-    internal static UserTodoJson Of(UserTodo t) => new(t.Id, t.Text, t.Command, t.At, t.State.ToString().ToLowerInvariant(), t.ClosedAt, t.Ran);
+    internal static UserTodoJson Of(UserTodo t) => new(t.Id, t.Text, t.Command, t.At, t.State.ToString().ToLowerInvariant(), t.ClosedAt, t.Ran, t.Moved);
 }
 
 /// <summary>한 방의 부탁한 일. Left는 오래된 것부터, Closed는 방금 끝난 것부터. ToTell은 다음 말에 함께 알릴 수, ShellBusy는 이 방에서 명령이 도는 중(하나씩만 돈다).</summary>

@@ -212,19 +212,23 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
         }
     }
 
-    /// <summary>끝을 저장하고, 볼 것이 있으면 방을 목록에 꺼내고 알린다. Quiet인데 지휘자가 남긴 글이 있으면 Alert다. 저장하지 못한 까닭, 되면 null.</summary>
+    /// <summary>끝을 저장하고, 볼 것이 있으면 방을 목록에 꺼내고 알린다. Quiet인데 지휘자가 남긴 글이나 부탁한 일이 있으면 Alert다. 저장하지 못한 까닭, 되면 null.</summary>
     private string? End(string runId, string name, string? roomId, ScheduleOutcome outcome, string? why, DateTimeOffset now)
     {
         if (schedules.All().SelectMany(s => s.Runs).FirstOrDefault(r => r.Id == runId) is not { } running) return null;
+        // 사용자에게 부탁한 것이 남았으면 볼 것이 있는 것이다 — 숨은 방과 함께 묻히거나 지워지지 않게
+        var asked = outcome == ScheduleOutcome.Quiet && roomId is not null ? hub.Todos?.Of(roomId).Count(t => t.State == TodoState.Left) ?? 0 : 0;
+        var said = running.Text ?? (asked > 0 ? $"부탁한 일 {asked}개를 남겼어요." : null);
         // 방을 먼저 꺼낸다 — 끝부터 적으면 꺼내지 못한 방이 숨은 채로 남는다
-        if (roomId is not null && (outcome == ScheduleOutcome.Failed || outcome == ScheduleOutcome.Quiet && running.Text is not null))
+        if (roomId is not null && (outcome == ScheduleOutcome.Failed || outcome == ScheduleOutcome.Quiet && said is not null))
             try { rooms.Update(roomId, r => r with { Schedule = r.Schedule is { } mark ? mark with { Shown = true } : null }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return "방을 목록에 꺼내지 못함: " + ex.Message; }
         ScheduleRun? ended = null;
         var error = schedules.Update(runId, r =>
         {
-            var kind = outcome == ScheduleOutcome.Quiet && r.Text is not null ? ScheduleOutcome.Alert : outcome;
-            var text = kind == ScheduleOutcome.Failed && r.Text is not null ? $"{why}\n끝나기 전에 남긴 알림: {r.Text}" : why ?? r.Text;
+            var left = r.Text ?? said;
+            var kind = outcome == ScheduleOutcome.Quiet && left is not null ? ScheduleOutcome.Alert : outcome;
+            var text = kind == ScheduleOutcome.Failed && r.Text is not null ? $"{why}\n끝나기 전에 남긴 알림: {r.Text}" : why ?? left;
             return ended = r with
             {
                 Outcome = kind, EndedAt = now, RoomId = roomId, Blocked = roomId is null ? 0 : hub.RefusedIn(roomId),

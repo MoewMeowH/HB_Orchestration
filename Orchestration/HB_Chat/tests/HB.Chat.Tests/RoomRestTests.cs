@@ -127,7 +127,7 @@ public sealed class RoomRestTests : IDisposable
     [Fact]
     public void ShellRun_KeepsHeadAndTail_AndSnapshotExcludesUnsent()
     {
-        var run = new ShellCommands.ShellRun("x");
+        var run = new ShellCommands.ShellRun("x", []);
         run.Keep(new string('a', ShellCommands.ShellKeepChars - 1) + "😀" + new string('b', 40_000) + "끝");
         var output = run.Output();
         Assert.StartsWith(new string('a', ShellCommands.ShellKeepChars - 1) + "\n… (가운데 ", output); // 😀 앞에서 잘림 (반쪽 없음)

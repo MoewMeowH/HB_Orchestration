@@ -39,7 +39,6 @@ interface ItemsProps { room: string; left: UserTodoJson[]; closed?: UserTodoJson
 /** 한 방의 항목들과 알리기 띠 — 곁칸과 모두 보기가 같이 쓴다. */
 export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText, onChanged }: ItemsProps) {
   const act = useAction(room);
-  const [full, setFull] = useState<number | null>(null); // 명령을 펴서 전문을 보는 것
   const [started, setStarted] = useState<number | null>(null); // 방금 ▶를 누른 것
   const send = async (handler: string, fields?: Record<string, string>) => {
     const ok = await act.run(handler, fields);
@@ -62,10 +61,11 @@ export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText
           <div className="todo-in">
             <div className="todo-text">{t.text}</div>
             {t.command && <div className="todo-cmd">
-              <button type="button" className="todo-code" aria-expanded={full === t.id} title={t.command} onClick={() => setFull(full === t.id ? null : t.id)}><code>{t.command}</code></button>
+              <code>{t.command}</code>
               {!phone && <button type="button" className={`btn${t.ran ? "" : " primary"}`} disabled={running} onClick={() => void run(t)}
                 title={running ? "이 방에서 명령이 돌고 있어요" : "승인 없이 바로 실행하고, 결과를 지휘자에게 보내요"}>{started === t.id ? "도는 중" : t.ran ? "▶ 다시" : "▶ 실행"}</button>}
             </div>}
+            {t.moved && <div className="muted">작업 폴더가 다른 방에서 옮겨 온 명령이에요 — 지금은 이 방 폴더에서 돌아요</div>}
             {t.ran && <div className="err todo-ran">{t.ran}</div>}
             <div className="todo-foot"><span className="muted">{dayTime(t.at)}</span><button type="button" className="link push" disabled={act.busy} onClick={() => set(t, "skipped")}>안 할래요</button></div>
           </div>

@@ -271,6 +271,7 @@ public sealed partial class RoomHub
             _undo.End(roomId);
             _undo.SetMarks(roomId, kept);
             Reloaded(live, session, null);
+            UntellTodos(live, cut.At);
             var (draft, lost) = Draft(prompt);
             var stuck = result is { Stuck.Count: > 0 } r2 ? $"CLI가 돌리지 못한 파일이 있어요 (잠겼거나 읽기 전용): {string.Join(", ", r2.Stuck.Select(f => ShortPath(room, f)))}." : "";
             var warning = $"{stuck}{RoomUndo.LeftText(result?.Left ?? [], "되돌리기 전 내용")} {lost}".Trim();

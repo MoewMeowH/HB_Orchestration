@@ -694,14 +694,17 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     public string? CancelQueued(string roomId, string queuedId)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방이에요.";
+        bool todos;
         lock (live.Gate)
         {
             var i = live.Pending.FindIndex(p => p.Id == queuedId);
             if (i < 0) return "이미 보냈거나 없는 말이에요.";
+            todos = live.Pending[i].Todos is not null;
             live.Pending.RemoveAt(i);
             SaveQueue(live, removing: true);
             Broadcast(live, QueueEvent("queued", live));
         }
+        if (todos) TodosChanged(roomId); // 실려 있던 것이 다시 알릴 것이 됐다
         return null;
     }
 
@@ -709,10 +712,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
     /// <param name="resume">끊긴 답을 잇는 말 (<see cref="Continue"/>).</param>
     /// <param name="steer">답하는 중이면 멈추지 않고 넣는다 (<see cref="Steer"/>).</param>
-    /// <param name="todos">"지금 알리기" 말이면 거기 담은 부탁한 일 (<see cref="TellTodos"/>).</param>
+    /// <param name="todos">이 말이 알리는 부탁한 일 — "지금 알리기"(<see cref="TellTodos"/>)나 명령 결과.</param>
+    /// <param name="shell">'!' 명령의 결과.</param>
     /// <param name="scheduled">예약 작업이 보낸 말 — 그 밖의 말이 들어오면 예약 방은 사용자가 이어받은 방이 된다.</param>
     private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false, bool resume = false,
-        bool steer = false, bool scheduled = false, IReadOnlyList<TodoTold>? todos = null)
+        bool steer = false, bool scheduled = false, IReadOnlyList<TodoTold>? todos = null, bool shell = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않아요.";
         if (text.Length > MaxPromptChars) return $"글이 너무 길어요 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
@@ -730,7 +734,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (_startsHeld) return StartsHeldError;
             if (reports is not null && live.Busy) return "총괄 방이 답하는 중이에요 — 끝난 뒤에 전해요.";
             if (!scheduled && room.Unattended && TakeOver(roomId) is { } notTaken) return notTaken;
-            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume, Todos = todos };
+            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume, Todos = todos, Shell = shell };
             if (live.Busy)
             {
                 if (interrupt)
@@ -795,6 +799,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     private void EndTurn(string roomId, bool keepQueue)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return;
+        var todos = false;
         lock (live.Gate)
         {
             live.Generation++;
@@ -802,6 +807,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (live.Busy || Resting(live)) live.ReportHold = true;
             if (!keepQueue && live.Pending.Count + live.Steered.Count > 0)
             {
+                todos = live.Pending.Any(p => p.Todos is not null);
                 live.Pending.Clear();
                 live.Steered.Clear();
                 SaveQueue(live, removing: true);
@@ -812,6 +818,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             // 쉬는 실행도 끝낸다 — 응답 중이면 위 취소가 이미 정리하고, 쉬는 중이면 남은 백그라운드 작업째 (중지 = 다 멈춤)
             live.Session?.Proc.Stop();
         }
+        if (todos) TodosChanged(roomId);
         KeepStopped(live);
     }
 
@@ -912,6 +919,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             string? text;
             IReadOnlyList<string>? reports = null;
             IReadOnlyList<TodoTold>? todos = null;
+            var shell = false;
             var (fromLead, resume) = (false, false);
             CancellationTokenSource cts;
             lock (live.Gate)
@@ -944,7 +952,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     text = live.Pending[0].Text;
                     live.CurrentPick = live.Pending[0].Pick;
                     reports = live.Pending[0].Reports;
-                    todos = live.Pending[0].Todos;
+                    (todos, shell) = (live.Pending[0].Todos, live.Pending[0].Shell);
                     (fromLead, resume) = (live.Pending[0].FromLead, live.Pending[0].Resume);
                     live.Running = live.Pending[0].Kept ? live.Pending[0] : null;
                     live.Pending.RemoveAt(0);
@@ -1043,7 +1051,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 {
                     Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window, Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
-                    Prompt = result.NotStarted && reports is null && todos is null && !fromLead && !resume ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
+                    Prompt = result.NotStarted && reports is null && (todos is null || shell) && !fromLead && !resume ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
@@ -1843,6 +1851,9 @@ public sealed record QueuedMessage(string Id, string Text)
     /// <summary>이 말이 알리는 부탁한 일 (<see cref="RoomHub.TellTodos"/>). 보통 말은 null — 끝에 붙는 줄은 보낼 때 정한다.</summary>
     internal IReadOnlyList<TodoTold>? Todos { get; init; }
 
+    /// <summary>'!' 명령의 결과 — 부탁한 일을 체크했어도 출력은 여기에만 있어 남긴다.</summary>
+    internal bool Shell { get; init; }
+
     /// <summary>큐 파일에서 읽은 말 가운데 앱이 꺼질 때 보내던 그 말 — 더 예전에 남은 <see cref="Unsure"/>와 가른다 (<see cref="RoomHub.MarkCuts"/>).</summary>
     internal bool Running { get; init; }
 
@@ -1859,7 +1870,7 @@ public sealed record QueuedMessage(string Id, string Text)
     public bool CanSteer => Pick is null && !FromLead && Kept && !Text.TrimStart().StartsWith('/');
 
     /// <summary>앱이 꺼져도 "보내지 못한 말"로 남길 말인지.</summary>
-    internal bool Kept => Reports is null && !Resume && Todos is null;
+    internal bool Kept => Reports is null && !Resume && (Todos is null || Shell);
 }
 
 /// <summary>방 목록에 보일 실행 상태.</summary>

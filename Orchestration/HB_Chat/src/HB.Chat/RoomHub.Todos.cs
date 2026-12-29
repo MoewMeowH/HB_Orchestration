@@ -61,7 +61,8 @@ public sealed partial class RoomHub
     public string HandOverTodos(string fromId, string toId)
     {
         if (Todos is null) return "";
-        var (count, error) = Todos.HandOver(fromId, toId);
+        string? Folder(string id) => store.Get(id) is { } room ? RoomPaths.WorkDir(options.Value, room) : null;
+        var (count, error) = Todos.HandOver(fromId, toId, !string.Equals(Folder(fromId), Folder(toId), StringComparison.OrdinalIgnoreCase));
         if (error is not null) return " 부탁한 일은 옮기지 못해 이 방에 남았습니다: " + error;
         if (count == 0) return "";
         TodosChanged(fromId);
@@ -69,11 +70,35 @@ public sealed partial class RoomHub
         return $" 남은 부탁한 일 {count}개도 그 방으로 옮겼습니다.";
     }
 
-    void IShellRooms.Ran(string roomId, string command, string? note)
+    IReadOnlyList<int> IShellRooms.TodosOf(string roomId, string command) =>
+        [.. Todos?.Of(roomId).Where(t => t.State == TodoState.Left && t.Command == command.Trim()).Select(t => t.Id) ?? []];
+
+    string? IShellRooms.Finish(string roomId, IReadOnlyList<int> started, string command, string? note, string result)
     {
-        if (Todos?.Ran(roomId, command, note, DateTimeOffset.Now) is not { Changed: true } ran) return;
-        if (ran.Error is not null) ((IShellRooms)this).Notice(roomId, "부탁한 일에 결과를 적지 못했어요: " + ran.Error);
-        else TodosChanged(roomId);
+        IReadOnlyList<UserTodo> changed = [];
+        if (Todos is not null)
+        {
+            (changed, var error) = Todos.Ran(roomId, started, command, note, DateTimeOffset.Now);
+            if (error is not null)
+            {
+                ((IShellRooms)this).Notice(roomId, "부탁한 일에 결과를 적지 못했어요: " + error);
+                changed = [];
+            }
+        }
+        // 체크한 것은 결과 말에 실어 그 말이 기록에 들어간 뒤에 알린 것으로 적는다 — 결과 말이 지워지면 다음 말이 알린다.
+        // 옮겨 간 방의 지휘자는 결과를 받지 않으니 거기서는 알릴 것으로 남는다
+        var done = note is null ? changed.Where(t => t.RoomId == roomId).Select(t => new TodoTold(t.Id, TodoState.Done)).ToList() : [];
+        var why = Enqueue(roomId, result, interrupt: false, todos: done.Count > 0 ? done : null, shell: true);
+        foreach (var id in changed.Select(t => t.RoomId).Distinct()) TodosChanged(id);
+        return why;
+    }
+
+    /// <summary>답을 되돌렸다 — 걷어낸 대화에서 알린 것을 다시 알릴 것으로 (되살리면 한 번 더 알리게 되지만 잃지는 않는다).</summary>
+    private void UntellTodos(Live live, DateTimeOffset since)
+    {
+        if (Todos?.Untell(live.Id, since) is not { Changed: true } lost) return;
+        if (lost.Error is not null) Notice(live, "부탁한 일에서 체크한 것을 다시 알리도록 적지 못했어요: " + lost.Error);
+        else TodosChanged(live.Id);
     }
 
     private static IReadOnlyList<TodoTold> Told(IEnumerable<UserTodo> items) => [.. items.Select(t => new TodoTold(t.Id, t.State))];
@@ -82,9 +107,13 @@ public sealed partial class RoomHub
     private string WithTodos(Live live, string text)
     {
         if (text.TrimStart().StartsWith('/') || RoomRelay.Speaker(text) is not null) return text;
-        var items = TodosToTell(live.Id).Take(UserTodos.MaxTold).ToList();
-        if (items.Count == 0) return text;
-        lock (live.Gate) live.Todos = Told(items);
+        List<UserTodo> items;
+        lock (_tellGate) // 고르고 싣는 사이 "지금 알리기"가 같은 것을 고르지 않게
+        {
+            items = [.. TodosToTell(live.Id).Take(UserTodos.MaxTold)];
+            if (items.Count == 0) return text;
+            lock (live.Gate) live.Todos = [.. live.Todos ?? [], .. Told(items)];
+        }
         return text.TrimEnd() + "\n\n" + UserTodos.Line(items);
     }
 
@@ -106,7 +135,7 @@ public sealed partial class RoomHub
 
     private void MarkTold(Live live, IReadOnlyList<TodoTold> told)
     {
-        if (Todos!.Told(live.Id, told) is { } error) Notice(live, "부탁한 일을 알린 것으로 적지 못했어요 — 같은 것을 다시 알릴 수 있어요: " + error);
+        if (Todos!.Told(live.Id, told, DateTimeOffset.Now) is { } error) Notice(live, "부탁한 일을 알린 것으로 적지 못했어요 — 같은 것을 다시 알릴 수 있어요: " + error);
         TodosChanged(live.Id);
     }
 }

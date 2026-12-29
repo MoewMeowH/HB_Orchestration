@@ -36,8 +36,9 @@ public sealed class RoomUndoTests : IDisposable
         _hub = NewHub();
     }
 
-    private RoomHub NewHub(Func<Room, string, ProcessSpec>? rewind = null) => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
+    private RoomHub NewHub(Func<Room, string, ProcessSpec>? rewind = null, UserTodos? todos = null) => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
     {
+        Todos = todos,
         Log = new ApprovalLog(() => _options.DataFolder),
         ProcessFactory = (_, spec, workspace) =>
         {
@@ -442,6 +443,33 @@ public sealed class RoomUndoTests : IDisposable
         await Undo(room);
         Assert.Equal("two", Text("a.txt"));
         Assert.Equal(1, Now(room).Undone![0].Restored);
+    }
+
+    /// <summary>걷어낸 답에서 알린 부탁한 일만 다시 알린다.</summary>
+    [Fact]
+    public async Task Undo_TellsAgainWhatTheAnswerWasTold()
+    {
+        var todos = new UserTodos(Path.Combine(_dir, "data", "user-todos.json"));
+        _hub.Dispose();
+        _hub = NewHub(todos: todos);
+        var room = await Talk("edit");
+        Assert.Null(todos.Apply(room.Id, [new("먼저"), new("나중")], [], DateTimeOffset.Now).Error);
+        var ids = todos.Of(room.Id).Select(t => t.Id).ToArray();
+        foreach (var id in ids)
+        {
+            Assert.Null(_hub.SetTodo(room.Id, id, TodoState.Done));
+            await Say(room, "edit");
+        }
+        await Settled(() => _hub.TodosToTell(room.Id).Count == 0);
+        await Undo(room);
+        Assert.Equal(ids[1], Assert.Single(_hub.TodosToTell(room.Id)).Id);
+        await Say(room, "edit");
+        Assert.Contains($"#{ids[1]} '나중' 됨", Said(room)[^1]);
+
+        async Task Settled(Func<bool> done)
+        {
+            for (var until = DateTime.UtcNow + Wait; !done(); await Task.Delay(20)) Assert.True(DateTime.UtcNow < until, "알린 것으로 적히지 않음");
+        }
     }
 
     [Fact]

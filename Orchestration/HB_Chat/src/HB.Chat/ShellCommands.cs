@@ -16,13 +16,15 @@ internal interface IShellRooms
     /// <summary>방 잠금 안에서 상태를 바꾸고 그 알림을 화면에 보낸다 — snapshot과 어긋나지 않게.</summary>
     void InRoom(string roomId, Func<LiveEvent> change);
 
-    /// <summary>결과를 지휘자에게 보낸다 (답하는 중이면 기다리는 말로). 오류 문구(null이면 받음).</summary>
-    string? Send(string roomId, string text);
-
     void Notice(string roomId, string text);
 
-    /// <summary>명령이 끝났다 — 같은 명령의 부탁한 일을 체크한다. note는 체크하지 않을 까닭 (<see cref="UserTodos.RanNote"/>).</summary>
-    void Ran(string roomId, string command, string? note);
+    /// <summary>이 명령이 딸린 남은 부탁한 일의 번호.</summary>
+    IReadOnlyList<int> TodosOf(string roomId, string command);
+
+    /// <summary>명령이 끝났다 — 같은 명령의 부탁한 일을 체크하고 결과를 지휘자에게 보낸다 (답하는 중이면 기다리는 말로). 오류 문구(null이면 받음).</summary>
+    /// <param name="started">시작할 때의 <see cref="TodosOf"/>.</param>
+    /// <param name="note">체크하지 않을 까닭 (<see cref="UserTodos.RanNote"/>).</param>
+    string? Finish(string roomId, IReadOnlyList<int> started, string command, string? note, string result);
 }
 
 /// <summary>
@@ -99,9 +101,10 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
     }
 
     /// <summary>도는 '!' 명령 하나. 출력 글은 <see cref="Sync"/> 안에서만 만진다 (snapshot과 pump가 같은 잠금 — /self-review 48e0bd8455 C3).</summary>
-    internal sealed class ShellRun(string command)
+    internal sealed class ShellRun(string command, IReadOnlyList<int> todos)
     {
         public readonly string Command = command;
+        public readonly IReadOnlyList<int> Todos = todos;
         public readonly Lock Sync = new();
         public readonly DateTimeOffset StartedAt = DateTimeOffset.Now;
         public readonly ShellStream[] Streams = [new(), new()]; // stdout · stderr 따로 (C4)
@@ -177,7 +180,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         if (_disposed) return "앱이 끝나는 중이에요."; // C6
         if (rooms.WhyNoShell(roomId) is { } why) return why;
         if (!Directory.Exists(workspace)) return "작업 폴더가 없어요.";
-        var run = new ShellRun(command);
+        var run = new ShellRun(command, rooms.TodosOf(roomId, command));
         if (!_runs.TryAdd(roomId, run)) return "앞 '!' 명령이 아직 돌아요 — 끝나거나 [중지]한 뒤 보내세요.";
         PipedProcess process;
         try { process = PipedProcess.Start(command, workspace, ShellEnv); }
@@ -280,8 +283,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         log()?.Note(roomId, ShellTool, $"! {run.Command} ({state})");
 
         if (_disposed) return; // 앱 종료 중이면 보내지 않는다 (O5)
-        rooms.Ran(roomId, run.Command, UserTodos.RanNote(run.Command, code, timedOut, run.Stopped));
-        if (rooms.Send(roomId, ShellPrompt(run.Command, output, ending)) is { } why)
+        if (rooms.Finish(roomId, run.Todos, run.Command, UserTodos.RanNote(run.Command, code, timedOut, run.Stopped), ShellPrompt(run.Command, output, ending)) is { } why)
             rooms.Notice(roomId, $"'!' 결과를 지휘자에게 보내지 못했어요: {why}");
     }
 

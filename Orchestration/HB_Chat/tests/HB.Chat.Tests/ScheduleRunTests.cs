@@ -14,6 +14,7 @@ public sealed class ScheduleRunTests : IDisposable
     private readonly ScheduleStore _store;
     private readonly List<RoomHub> _hubs = [];
     private readonly List<ScheduleRunner> _runners = [];
+    private readonly UserTodos _todos;
     private RoomHub _hub;
     private ScheduleRunner _runner;
 
@@ -34,6 +35,7 @@ public sealed class ScheduleRunTests : IDisposable
         _rooms = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
         _limits = new UsageLimits(() => Path.Combine(_dir, "data"));
         _store = new ScheduleStore(Path.Combine(_dir, "data", "schedules.json"));
+        _todos = new UserTodos(Path.Combine(_dir, "data", "user-todos.json"));
         (_hub, _runner) = Start();
     }
 
@@ -52,6 +54,7 @@ public sealed class ScheduleRunTests : IDisposable
         {
             Queues = new RoomQueues(() => Path.Combine(_dir, "data")),
             Limits = _limits,
+            Todos = _todos,
             Log = new ApprovalLog(() => Path.Combine(_dir, "data")),
             ProcessFactory = (_, spec, workspace) => new ProcessSpec("powershell.exe",
                 ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId, Path.Combine(_dir, "tasks"), TranscriptOf(spec.SessionId)], workspace),
@@ -121,6 +124,21 @@ public sealed class ScheduleRunTests : IDisposable
 
         _runner.Tick(Due.AddMinutes(1)); // 같은 때에 두 번 돌지 않는다
         Assert.Single(_store.Get(id)!.Runs);
+    }
+
+    /// <summary>알린 글이 없어도 사용자에게 부탁한 일이 남았으면 알리고 방을 꺼낸다.</summary>
+    [Fact]
+    public async Task Quiet_WithTodoLeft_Rings()
+    {
+        var id = Make("flow");
+        _runner.Tick(Due);
+        var room = await Opened(id);
+        Assert.Null(_todos.Apply(room.Id, [new("눈으로 확인하기")], [], DateTimeOffset.Now).Error);
+        EndFlow(room);
+        var run = await Ended(id);
+        Assert.Equal((ScheduleOutcome.Alert, "부탁한 일 1개를 남겼어요."), (run.Outcome, run.Text));
+        await Until(() => _runner.Alerts.Count == 1, "알리지 않음");
+        Assert.False(RoomOf(run).OffList);
     }
 
     [Fact]

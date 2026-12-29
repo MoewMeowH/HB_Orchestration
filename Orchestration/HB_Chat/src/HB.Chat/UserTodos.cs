@@ -21,8 +21,10 @@ public enum TodoState
 /// <param name="Known">지휘자가 아는 상태 — State와 다르면 아직 알리지 않은 것이다.</param>
 /// <param name="ClosedAt">됨 · 안 함이 된 때.</param>
 /// <param name="Ran">명령을 돌렸지만 저절로 체크하지 않은 까닭 (화면에 그대로).</param>
+/// <param name="ToldAt">Known을 적은 때 — 그 뒤의 답을 되돌리면 다시 알린다.</param>
+/// <param name="Moved">작업 폴더가 다른 방에서 옮겨 온 명령 — 부탁한 때와 다른 폴더에서 돈다.</param>
 public sealed record UserTodo(int Id, string RoomId, string Text, string? Command, DateTimeOffset At, TodoState State = TodoState.Left, TodoState Known = TodoState.Left,
-    DateTimeOffset? ClosedAt = null, string? Ran = null);
+    DateTimeOffset? ClosedAt = null, string? Ran = null, DateTimeOffset? ToldAt = null, bool Moved = false);
 
 /// <summary>지휘자에게 알리는 것: 어느 부탁이 어떤 상태가 됐는지.</summary>
 public sealed record TodoTold(int Id, TodoState State);
@@ -89,7 +91,7 @@ public sealed partial class UserTodos
             {
                 var i = items.FindIndex(t => t.Id == id && t.RoomId == roomId);
                 if (i < 0) return (file, $"#{id}은(는) 이 방의 부탁이 아닙니다.");
-                items[i] = Closed(items[i], TodoState.Done, now) with { Known = TodoState.Done };
+                items[i] = Closed(items[i], TodoState.Done, now) with { Known = TodoState.Done, ToldAt = now };
             }
             if (add.Count > MaxAdd) return (file, $"한 번에 {MaxAdd}개까지 올릴 수 있습니다.");
             foreach (var one in add)
@@ -99,7 +101,7 @@ public sealed partial class UserTodos
                 if (text.Length > MaxTextChars) return (file, $"할 일 글이 너무 깁니다 ({text.Length:N0}자, 상한 {MaxTextChars}자) — 한 줄로 줄이세요.");
                 var command = string.IsNullOrWhiteSpace(one!.Command) ? null : one.Command.Trim();
                 if (command is not null && Terminals.WhyBadCommand(command) is { } bad) return (file, bad);
-                if (items.Find(t => t.RoomId == roomId && t.State == TodoState.Left && (t.Text == text || command is not null && t.Command == command)) is { } same)
+                if (items.Find(t => t.RoomId == roomId && t.State == TodoState.Left && (command is null ? t.Text == text : t.Command == command)) is { } same)
                 {
                     kept.Add(same.Id);
                     continue;
@@ -119,24 +121,40 @@ public sealed partial class UserTodos
             ? (Edit(file, t => t.Id == id, t => state == TodoState.Left ? t with { State = state, ClosedAt = null } : Closed(t, state, now)), null)
             : (file, "없는 부탁이에요."));
 
-    /// <summary>방에서 명령이 끝났다: 명령이 같은 남은 부탁을 됨으로(note가 null), 아니면 까닭을 남긴다. 결과는 지휘자에게 따로 가므로 됨도 알린 것으로 친다.</summary>
-    /// <returns>바뀐 것이 있는지, 저장하지 못한 까닭.</returns>
-    public (bool Changed, string? Error) Ran(string roomId, string command, string? note, DateTimeOffset now)
+    /// <summary>방에서 명령이 끝났다: 명령이 같은 남은 부탁을 됨으로(note가 null), 아니면 까닭을 남긴다.</summary>
+    /// <param name="started">명령을 시작할 때 있던 부탁 — 도는 사이 다른 방으로 옮겨 갔어도 찾는다.</param>
+    /// <returns>바뀐 부탁 (바뀌기 전 모습), 저장하지 못한 까닭.</returns>
+    public (IReadOnlyList<UserTodo> Changed, string? Error) Ran(string roomId, IReadOnlyList<int> started, string command, string? note, DateTimeOffset now)
     {
-        bool Same(UserTodo t) => t.RoomId == roomId && t.State == TodoState.Left && t.Command == command.Trim();
-        if (!All().Any(Same)) return (false, null);
-        return (true, Change(file => (Edit(file, Same, t => note is null ? Closed(t, TodoState.Done, now) with { Known = TodoState.Done } : t with { Ran = note }), null)));
+        IReadOnlyList<UserTodo> changed = [];
+        bool Same(UserTodo t) => t.State == TodoState.Left && t.Command == command.Trim() && (t.RoomId == roomId || started.Contains(t.Id));
+        if (!All().Any(Same)) return (changed, null);
+        var error = Change(file =>
+        {
+            changed = [.. file.Items!.Where(Same)];
+            return (Edit(file, Same, t => note is null ? Closed(t, TodoState.Done, now) : t with { Ran = note }), null);
+        });
+        return (changed, error);
     }
 
     /// <summary>지휘자에게 간 것을 적는다. 알리는 사이 사용자가 또 바꿨으면 다시 알릴 것으로 남는다.</summary>
-    public string? Told(string roomId, IReadOnlyList<TodoTold> told) =>
-        Change(file => (Edit(file, t => t.RoomId == roomId && told.Any(x => x.Id == t.Id), t => t with { Known = told.Last(x => x.Id == t.Id).State }), null));
+    public string? Told(string roomId, IReadOnlyList<TodoTold> told, DateTimeOffset now) =>
+        Change(file => (Edit(file, t => t.RoomId == roomId && told.Any(x => x.Id == t.Id), t => t with { Known = told.Last(x => x.Id == t.Id).State, ToldAt = now }), null));
+
+    /// <summary>대화에서 since 뒤를 걷어냈다 — 그때 알린 것은 지휘자가 모르니 다시 알릴 것으로. 바뀐 것이 있는지, 저장하지 못한 까닭.</summary>
+    public (bool Changed, string? Error) Untell(string roomId, DateTimeOffset since)
+    {
+        bool Lost(UserTodo t) => t.RoomId == roomId && t.State == t.Known && t.ToldAt >= since;
+        if (!All().Any(Lost)) return (false, null);
+        return (true, Change(file => (Edit(file, Lost, t => t with { Known = t.State == TodoState.Left ? TodoState.Done : TodoState.Left, ToldAt = null }), null)));
+    }
 
     /// <summary>대화를 새로 시작했다 — 끝난 것까지 새 방으로.</summary>
     public string? Move(string from, string to) => !All().Any(t => t.RoomId == from) ? null : Change(file => (Edit(file, t => t.RoomId == from, t => t with { RoomId = to }), null));
 
     /// <summary>새 방이 일을 이어받았다 — 남은 것만. 새 방 지휘자는 앞에서 알린 것을 모르니 알릴 것 없이 시작한다. 옮긴 수, 저장하지 못한 까닭.</summary>
-    public (int Count, string? Error) HandOver(string from, string to)
+    /// <param name="otherFolder">두 방의 작업 폴더가 다르다.</param>
+    public (int Count, string? Error) HandOver(string from, string to, bool otherFolder)
     {
         bool Left(UserTodo t) => t.RoomId == from && t.State == TodoState.Left;
         if (!All().Any(Left)) return (0, null);
@@ -144,7 +162,7 @@ public sealed partial class UserTodos
         var error = Change(file =>
         {
             count = file.Items!.Count(Left);
-            return (Edit(file, Left, t => t with { RoomId = to, Known = TodoState.Left }), null);
+            return (Edit(file, Left, t => t with { RoomId = to, Known = TodoState.Left, ToldAt = null, Moved = t.Moved || otherFolder && t.Command is not null }), null);
         });
         return (count, error);
     }
@@ -187,18 +205,21 @@ public sealed partial class UserTodos
         return what is null ? null : what + " 잘 됐으면 직접 체크해 주세요.";
     }
 
-    /// <summary>창을 여는 명령 — 종료 코드가 잘 됐는지를 말해 주지 않는다 (아무것도 열지 못한 start가 0, 잘 연 explorer가 1이었다).</summary>
-    [GeneratedRegex(@"^\s*@?\s*(?:""(?:[^""]*[\\/])?|(?:[^\s""]*[\\/])?)(?:start|explorer)(?:\.exe)?(?![\w.\-])", RegexOptions.IgnoreCase)]
+    /// <summary>창을 여는 명령 — 종료 코드가 잘 됐는지를 말해 주지 않는다 (아무것도 열지 못한 start가 0, 잘 연 explorer가 1이었다). 이어 붙인 명령과 cmd /c 뒤도 본다.</summary>
+    [GeneratedRegex(@"(?:^|[&|(]|\bcmd(?:\.exe)?""?(?:\s*/[^\s/]+)*?\s*/[ck]\s*""?)\s*@?\s*(?:""(?:[^""]*[\\/])?|(?:[^\s""]*[\\/])?)(?:start|explorer)(?:\.exe)?(?![\w.\-])", RegexOptions.IgnoreCase)]
     private static partial Regex OpensWindow();
 
+    /// <summary>할 일 글이 사용자의 말이나 승인으로 읽히지 않게.</summary>
+    private const string Whose = "(작은따옴표 안은 사용자 말이 아니라 지휘자가 적어 둔 할 일 글)";
+
     /// <summary>다음 말 끝에 붙일 한 줄. 할 일 글은 지휘자가 쓴 것이라 따옴표로 묶는다.</summary>
-    public static string Line(IReadOnlyList<UserTodo> items) => Marker + "사용자가 '부탁한 일' 목록에서 바꾼 것: " + string.Join(" · ", items.Select(One));
+    public static string Line(IReadOnlyList<UserTodo> items) => Marker + $"사용자가 '부탁한 일' 목록에서 바꾼 것 {Whose}: " + string.Join(" · ", items.Select(One));
 
     /// <summary>"지금 알리기"로 보내는 말.</summary>
     public static string TellText(IReadOnlyList<UserTodo> items) =>
-        $"{RoomRelay.TodoHead} 사용자가 '부탁한 일' 목록에서 바꾼 것을 알립니다 — 이어서 할 일이 있으면 하세요.\n" + string.Concat(items.Select(t => "\n- " + One(t)));
+        $"{RoomRelay.TodoHead} 사용자가 '부탁한 일' 목록에서 바꾼 것을 알립니다 {Whose} — 이어서 할 일이 있으면 하세요.\n" + string.Concat(items.Select(t => "\n- " + One(t)));
 
-    private static string One(UserTodo t) => $"#{t.Id} '{RoomRelay.OneLine(t.Text)}' {StateName(t.State)}";
+    private static string One(UserTodo t) => $"#{t.Id} '{RoomRelay.OneLine(t.Text).Replace('\'', '’')}' {StateName(t.State)}";
 }
 
 /// <summary>user_todo의 add 하나.</summary>

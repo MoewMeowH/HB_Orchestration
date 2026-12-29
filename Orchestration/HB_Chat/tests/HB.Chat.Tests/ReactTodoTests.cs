@@ -47,11 +47,8 @@ public sealed class ReactTodoTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelectorAll('#panel-todos [data-todo]').length === 4", "네 가지");
         Assert.Equal("4", await TextAsync(page, "[data-tab=todos] .tab-count"));
 
-        var code = Js(Item(bad) + " .todo-code code");
-        Assert.True(await page.EvalAsync<bool>($"document.querySelector({code}).scrollWidth > document.querySelector({code}).clientWidth"));
-        await ClickAsync(page, $"{Item(bad)} .todo-code");
-        await page.WaitForAsync($"(c => c.scrollWidth <= c.clientWidth && c.offsetHeight > 20)(document.querySelector({code}))", "눌러서 명령 전문");
-        await ClickAsync(page, $"{Item(bad)} .todo-code");
+        var code = Js(Item(bad) + " .todo-cmd code");
+        await page.WaitForAsync($"(c => c.scrollWidth <= c.clientWidth && c.offsetHeight > 30)(document.querySelector({code}))", "자르지 않은 명령 전문");
         await ClickAsync(page, $"{Item(bad)} .todo-cmd .btn");
         await page.WaitForAsync($"document.querySelector({Js(Item(bad) + " .todo-ran")})?.textContent.includes('종료 코드 3')", "안 된 까닭", ChatPage.TurnWait);
         await page.WaitForAsync($"document.querySelector({Js(Item(bad) + " .todo-cmd .btn")}).textContent === '▶ 다시'", "다시 돌리기");
@@ -103,7 +100,13 @@ public sealed class ReactTodoTests(ChatApp app, ChatBrowser browser) : IClassFix
     [InlineData(384)]
     public async Task All_ListsRooms_ChecksAndOpens(int width)
     {
-        foreach (var old in Todos.All().Where(t => t.State == TodoState.Left)) Assert.Null(Todos.Set(old.RoomId, old.Id, TodoState.Skipped, DateTimeOffset.Now));
+        var hub = app.Services.GetRequiredService<RoomHub>(); // 앞 시험의 답이 끝나며 알린 것을 적은 뒤에 치운다
+        for (var until = DateTime.UtcNow + ChatPage.TurnWait; Todos.All().Any(t => hub.IsBusy(t.RoomId)); await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, "앞 시험의 답이 끝나지 않음");
+        foreach (var old in Todos.All()) // 앞 시험의 방은 남은 것도 알릴 것도 없게
+        {
+            Assert.Null(Todos.Set(old.RoomId, old.Id, TodoState.Skipped, DateTimeOffset.Now));
+            Assert.Null(Todos.Told(old.RoomId, [new(old.Id, TodoState.Skipped)], DateTimeOffset.Now));
+        }
         var one = Room("하나만 남은 방", new TodoAdd("고친 파일 복사하기", "echo all-ran"));
         var many = Room("이름이 아주 길어서 좁은 창에서는 한 줄에 다 들어가지 않는 부탁이 여럿 있는 방", new("트레이 메뉴에서 \"다시 빌드하고 켜기\""), new("설정에서 \"카나리 실행\""));
         await using var page = await browser.OpenAsync(app.NewUrl("/"), width, 900, ".hdr-title");
@@ -118,7 +121,10 @@ public sealed class ReactTodoTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ShotAsync(page, $"todos-all-{width}");
         await AssertFits(page, ".page");
         await ClickAsync(page, $"{Item(Todos.Of(one.Id)[0])} .todo-cmd .btn");
-        await page.WaitForAsync($"!document.querySelector(\"[data-todo-room='{one.Id}']\")", "명령이 끝나 저절로 체크", ChatPage.TurnWait);
+        await page.WaitForAsync($"!document.querySelector(\"[data-todo-room='{one.Id}']\")", "명령이 끝나 저절로 체크하고 결과를 알림", ChatPage.TurnWait);
+        await ClickAsync(page, $"{Item(Todos.Of(many.Id)[1])} .todo-box");
+        await page.WaitForAsync($"document.querySelectorAll(\"[data-todo-room='{many.Id}'] [data-todo]\").length === 0 && document.querySelector(\"[data-todo-room='{many.Id}'] .todo-tell .btn\")", "마지막 것을 체크해도 알릴 수 있다");
+        await AssertFits(page, ".page");
         await ClickAsync(page, ".todo-head a");
         await page.WaitForAsync($"location.pathname === '/Room/{many.Id}' && document.querySelector('#text')", "방 열기");
         page.AssertNoErrors();

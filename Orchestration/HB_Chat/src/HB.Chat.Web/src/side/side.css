@@ -154,8 +154,7 @@ button.f-row:hover { border-color: var(--accent); }
 .todo-in { flex: 1; min-width: 0; } .todo-in .muted { font-size: 12px; }
 .todo-text { overflow-wrap: anywhere; } .done .todo-text { color: var(--text-muted); text-decoration: line-through; }
 .todo-cmd { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 6px; padding: 4px 5px 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); }
-.todo-code { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-.todo-code code, .page-in .todo-code code { display: block; padding: 0; background: none; font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .todo-code[aria-expanded=true] code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.todo-cmd code, .page-in .todo-cmd code { flex: 1; min-width: 0; padding: 4px 0; background: none; font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } /* 자르지 않는다 — 보지 못한 뒷부분을 돌리지 않게 */
 .todo-ran { margin-top: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
 .todo-foot { display: flex; align-items: center; margin-top: 4px; } .todo-foot .link { color: var(--text-muted); font-size: 12px; text-decoration: none; } .todo-foot .link:hover { color: var(--text-primary); }
 .todo-tell { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sage-soft); font-size: 12.5px; }

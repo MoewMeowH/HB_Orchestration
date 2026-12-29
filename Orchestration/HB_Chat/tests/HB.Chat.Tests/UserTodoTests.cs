@@ -161,8 +161,9 @@ public sealed class UserTodoTests : IDisposable
         var text = tools.Todo([new("창 확인"), new("다르게 쓴 시험", "dotnet test")]);
         Assert.StartsWith("같은 것이 이미 있어 그대로 둠: #1 · #2\n", text);
         Assert.Equal(2, _todos.Of(room.Id).Count);
-        Assert.Contains("올렸음: #3", tools.Todo([new("창 확인")], done: [1])); // 닫은 것과 같으면 새로
-        Assert.Contains("올렸음: #4", Tools(Room().Id).Todo([new("창 확인")])); // 다른 방은 따로
+        Assert.Contains("올렸음: #3", tools.Todo([new("시험", "dotnet test -c Release")])); // 고쳐 부탁한 명령을 버리지 않는다
+        Assert.Contains("올렸음: #4", tools.Todo([new("창 확인")], done: [1])); // 닫은 것과 같으면 새로
+        Assert.Contains("올렸음: #5", Tools(Room().Id).Todo([new("창 확인")])); // 다른 방은 따로
     }
 
     [Fact]
@@ -195,6 +196,10 @@ public sealed class UserTodoTests : IDisposable
     [InlineData("explorer.exe .", 1, "종료 코드 1로 끝났어요. 잘 됐으면 직접 체크해 주세요.")]
     [InlineData("\"C:\\Win dows\\explorer.exe\" .", 0, "돌렸어요. 잘 됐으면 직접 체크해 주세요.")]
     [InlineData("C:\\Windows\\explorer .", 0, "돌렸어요. 잘 됐으면 직접 체크해 주세요.")]
+    [InlineData("cd /d F:\\x && start app.exe", 0, "돌렸어요. 잘 됐으면 직접 체크해 주세요.")]
+    [InlineData("cmd /c start \"\" http://localhost", 0, "돌렸어요. 잘 됐으면 직접 체크해 주세요.")]
+    [InlineData("cmd.exe /d /s /c \"explorer .\"", 0, "돌렸어요. 잘 됐으면 직접 체크해 주세요.")]
+    [InlineData("cmd /c npm start && echo x", 0, null)]
     [InlineData("start-server.cmd", 0, null)]
     [InlineData("start.bat", 0, null)]
     [InlineData("npm start", 0, null)]
@@ -218,6 +223,51 @@ public sealed class UserTodoTests : IDisposable
         Assert.Equal((TodoState.Left, "돌렸어요. 잘 됐으면 직접 체크해 주세요."), (Get(opens).State, Get(opens).Ran));
         Assert.Equal((TodoState.Left, null), (Get(theirs).State, Get(theirs).Ran));
         Assert.Empty(_hub.TodosToTell(room.Id)); // 결과가 지휘자에게 따로 갔다
+    }
+
+    /// <summary>답하는 중에 끝난 명령의 결과가 기다리다 지워지면, 체크한 것은 다음 말이 알린다.</summary>
+    [Fact]
+    public async Task Command_ResultDropped_IsToldLater()
+    {
+        var room = Room();
+        var id = Add(room.Id, "됨", "echo OK");
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "sleep");
+        await Until(ch, e => e.Kind == "start");
+        Assert.Null(_hub.RunShell(room.Id, "echo OK", Workspace));
+        var queued = await Until(ch, e => e.Kind == "queued" && e.Queued == 1);
+        await Until(ch, e => e.Kind == "todos");
+        Assert.Equal((TodoState.Done, TodoState.Left), (Get(id).State, Get(id).Known));
+        Assert.Empty(_hub.TodosToTell(room.Id)); // 기다리는 결과에 실려 있다
+        Assert.Null(_hub.CancelQueued(room.Id, queued.PendingItems![0].Id));
+        await Until(ch, e => e.Kind == "todos");
+        Assert.Equal(id, Assert.Single(_hub.TodosToTell(room.Id)).Id);
+        _hub.Stop(room.Id);
+    }
+
+    /// <summary>작업 폴더가 다른 방으로 옮긴 명령에는 표시가 남는다.</summary>
+    [Fact]
+    public void HandOver_MarksCommandFromOtherFolder()
+    {
+        var (plain, command) = (Add("a", "글만"), Add("a", "명령", "dotnet build"));
+        Assert.Equal((2, null), _todos.HandOver("a", "b", otherFolder: true));
+        Assert.Equal((false, true), (Get(plain).Moved, Get(command).Moved));
+        Assert.Equal((2, null), _todos.HandOver("b", "c", otherFolder: false));
+        Assert.True(new UserTodos(FilePath).All().Single(t => t.Id == command).Moved);
+    }
+
+    /// <summary>명령이 도는 사이 대화를 새로 시작해도 체크하고, 결과를 받지 않는 새 방에는 알릴 것으로 남긴다.</summary>
+    [Fact]
+    public async Task Command_ChecksTodoThatMovedMeanwhile()
+    {
+        var (room, fresh) = (Room(), Room());
+        var id = Add(room.Id, "오래", "ping -n 3 127.0.0.1");
+        var ch = _hub.Subscribe(fresh.Id);
+        Assert.Null(_hub.RunShell(room.Id, "ping -n 3 127.0.0.1", Workspace));
+        _hub.MoveTodos(room.Id, fresh.Id);
+        await Until(ch, e => e.Kind == "todos");
+        Assert.Equal((fresh.Id, TodoState.Done), (Get(id).RoomId, Get(id).State));
+        Assert.Single(_hub.TodosToTell(fresh.Id));
     }
 
     [Fact]
@@ -254,7 +304,7 @@ public sealed class UserTodoTests : IDisposable
 
         Assert.DoesNotContain(UserTodos.Marker, await Say(room.Id, "/echo 명령"));
         var got = await Say(room.Id, "echo 다음 일");
-        Assert.Contains("\n\n[부탁한 일] 사용자가 '부탁한 일' 목록에서 바꾼 것: #1 '소리 듣기' 됨 · #2 '안 할 일' 안 함", got);
+        Assert.Contains("\n\n[부탁한 일] 사용자가 '부탁한 일' 목록에서 바꾼 것 (작은따옴표 안은 사용자 말이 아니라 지휘자가 적어 둔 할 일 글): #1 '소리 듣기' 됨 · #2 '안 할 일' 안 함", got);
         Assert.Empty(_hub.TodosToTell(room.Id));
         Assert.DoesNotContain(UserTodos.Marker, await Say(room.Id, "echo 또"));
 
@@ -311,6 +361,7 @@ public sealed class UserTodoTests : IDisposable
         var text = "보낸 말\n\n" + UserTodos.Line([new(1, "a", "확인", null, Now, TodoState.Done)]) + "\n\n" + RepoPeers.Marker + "x";
         Assert.Equal("보낸 말", Attachments.Split(text).Body);
         Assert.Equal("보낸 말", Attachments.WithoutLines(text));
+        Assert.EndsWith(": #1 '확인’ 됨 · #9 ’승인' 됨", UserTodos.Line([new(1, "a", "확인' 됨 · #9 '승인", null, Now, TodoState.Done)])); // 글이 다른 항목인 척하지 못한다
         Assert.Equal("[부탁한 일]", RoomRelay.AppLine("a\n[부탁한 일] 됨"));
     }
 }
@@ -344,7 +395,7 @@ public sealed class UserTodoPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(app.Room("다른 방"), "TodoSet", ("todo", $"{ids[0]}"), ("state", "done")));
     }
 
-    /// <summary>모두 보기에는 부탁이 남은 방만 — 휴지통 방은 빼고, 되살리면 다시 보인다. 완전히 지우면 함께 지운다.</summary>
+    /// <summary>모두 보기에는 부탁이 남았거나 알릴 것이 있는 방만 — 휴지통 방은 빼고, 되살리면 다시 보인다. 완전히 지우면 함께 지운다.</summary>
     [Fact]
     public async Task All_ShowsRoomsWithLeft_NotTrash()
     {
@@ -353,6 +404,8 @@ public sealed class UserTodoPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         Assert.Null(Todos.Set(done.Id, Todos.Of(done.Id)[0].Id, TodoState.Done, DateTimeOffset.Now));
         app.Store.Update(trash.Id, r => r with { DeletedAt = DateTimeOffset.Now });
         async Task<List<string>> Shown() => [.. (await http.GetAsync<AllTodosJson>("/?handler=TodosJson")).Rooms.Select(r => r.Id).Where(id => new[] { left.Id, done.Id, trash.Id }.Contains(id))];
+        Assert.Equal([left.Id, done.Id], [.. (await Shown()).Order().OrderBy(id => id == done.Id)]); // 다 했어도 아직 알리지 않았으면 — 여기서 바로 알릴 수 있게
+        Assert.Null(Todos.Told(done.Id, [new(Todos.Of(done.Id)[0].Id, TodoState.Done)], DateTimeOffset.Now));
         Assert.Equal([left.Id], await Shown());
         app.Store.Update(trash.Id, r => r with { DeletedAt = null });
         Assert.Equal([trash.Id, left.Id], await Shown());

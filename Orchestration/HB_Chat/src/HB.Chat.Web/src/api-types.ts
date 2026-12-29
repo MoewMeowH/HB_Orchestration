@@ -1428,6 +1428,7 @@ export interface UserTodoJson {
   state: string;
   closedAt?: string | null;
   ran?: string | null;
+  moved: boolean;
 }
 
 export interface VisitView {
