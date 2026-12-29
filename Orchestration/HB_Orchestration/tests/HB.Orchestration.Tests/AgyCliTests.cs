@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Providers;
 using Microsoft.Extensions.AI;
@@ -40,7 +41,7 @@ public sealed class AgyCliTests : IDisposable
                 VersionCalls++;
                 return Task.FromResult(new CliProcessResult(0, version + "\n", ""));
             }
-            var file = inv.Arguments[2].Split('를')[0];
+            var file = Regex.Match(inv.Arguments[2], "request-[0-9a-f]+\\.md").Value;
             Seen.Add((inv, File.ReadAllText(Path.Combine(inv.WorkingDirectory, file))));
             return Task.FromResult(answer(inv));
         }
@@ -157,7 +158,7 @@ public sealed class AgyCliTests : IDisposable
         Assert.Equal(_exe, inv.Executable); // HB_Chat이 카나리로 확인한 실행 파일
         Assert.Equal(_dir, inv.WorkingDirectory);
         Assert.Equal([$"--gemini_dir={_home}", "-p"], inv.Arguments.Take(2)); // 사용자의 ~/.gemini가 아니라 전용 폴더
-        Assert.Matches("^request-[0-9a-f]{32}\\.md를 읽고 그대로 해줘$", inv.Arguments[2]);
+        Assert.Matches("^파일 읽기 도구로 request-[0-9a-f]{32}\\.md부터 읽고, 거기 적힌 대로 해줘\\. 그 파일을 읽기 전에는 다른 도구를 쓰지 마\\.$", inv.Arguments[2]);
         Assert.Contains("--sandbox", inv.Arguments);
         Assert.Equal(_settings, inv.Arguments[inv.Arguments.ToList().IndexOf("--settings") + 1]);
         Assert.Equal("json", inv.Arguments[inv.Arguments.ToList().IndexOf("--output-format") + 1]);

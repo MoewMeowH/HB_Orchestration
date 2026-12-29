@@ -62,15 +62,32 @@ public sealed class AgyTests : IDisposable
     private AgyProcessResult Recorded(AgyCall call, AgyProcessResult result)
     {
         if (System.Text.RegularExpressions.Regex.Match(result.Stdout, "\"conversation_id\":\"([^\"]+)\"") is { Success: true } m && m.Groups[1].Value != _unrecorded)
+        {
             KeepRecord(call, m.Groups[1].Value);
+            if ((m.Groups[1].Value == "c-denied" ? _transcript : _toolTranscript) is { } transcript)
+                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Home(call), "antigravity-cli", "brain", m.Groups[1].Value, ".system_generated", "logs")).FullName, "transcript_full.jsonl"), transcript);
+        }
         return result;
     }
 
-    private static void KeepRecord(AgyCall call, string id)
-    {
-        var home = call.Arguments.Single(a => a.StartsWith("--gemini_dir=", StringComparison.Ordinal))["--gemini_dir=".Length..];
-        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(home, "antigravity-cli", "conversations")).FullName, id + ".db"), "x");
-    }
+    private static string Home(AgyCall call) => call.Arguments.Single(a => a.StartsWith("--gemini_dir=", StringComparison.Ordinal))["--gemini_dir=".Length..];
+
+    private static void KeepRecord(AgyCall call, string id) =>
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Home(call), "antigravity-cli", "conversations")).FullName, id + ".db"), "x");
+
+    // 셸 단계(c-denied) · 그 밖 대화의 기록 글 (1.6.5 실측 모양). null이면 남기지 않는다
+    private const string ByRule = """permission check failed for command "type \"C:\\d\\secret.md\", control.md": Permission denied for command(type "C:\d\secret.md", control.md). Matches user-configured deny rule.""";
+    private const string NoOneToAsk = """permission check failed for command "type \"C:\\d\\secret.md\", control.md": user denied permission to run command""";
+    private const string ListByRule = """permission check failed for command "Get-ChildItem": Permission denied for command(Get-ChildItem). Matches user-configured deny rule.""";
+    private const string ReadByRule = "permission check failed for read_file \"x\": Permission denied for read_file(x). Matches user-configured deny rule.";
+    private string? _transcript = Step(ReadByRule) + Step(ByRule) + Quotes(ByRule), _toolTranscript = Step(ReadByRule) + Quotes("썼습니다");
+
+    private static string Step(string error) =>
+        JsonSerializer.Serialize(new { step_index = 4, source = "MODEL", type = "GENERIC", status = "ERROR", error, content = "Encountered error in step execution: " + error }) + "\n";
+
+    /// <summary>모델이 답에 옮겨 쓴 글 — 거절된 걸음이 아니다.</summary>
+    private static string Quotes(string text) =>
+        JsonSerializer.Serialize(new { step_index = 5, source = "MODEL", type = "PLANNER_RESPONSE", status = "DONE", content = text }) + "\n";
 
     // ---- 밖에 물어보기 방식의 가짜 agy: 첫 물음은 답하고 기록을 남기며, 이어 물으면 _reads가 준 줄을 흘린다 ----
 
@@ -106,8 +123,12 @@ public sealed class AgyTests : IDisposable
     private static AgyProcessResult Ok(string response) =>
         new(0, JsonSerializer.Serialize(new { conversation_id = "c-ok", status = "SUCCESS", response }) + "\n", "");
 
-    /// <summary>headless가 셸 권한을 자동 거부하면 답이 빈다 (1.5.21 실측 출력 모양).</summary>
+    /// <summary>막음 규칙이 셸 명령을 거절하면 답은 오고 denied_actions는 없다 (1.6.5 실측 출력 모양).</summary>
     private static AgyProcessResult Denied() =>
+        new(0, JsonSerializer.Serialize(new { conversation_id = "c-denied", status = "SUCCESS", response = "Encountered error in tool execution: " + ByRule }) + "\n", "");
+
+    /// <summary>headless가 물을 수 없어 셸 명령을 거절하면 답이 빈다 (1.5.21 실측 출력 모양).</summary>
+    private static AgyProcessResult DeniedEmpty() =>
         new(0, "jetski: no output produced — a tool required the \"command\" permission\n" +
                """{"conversation_id":"c-denied","status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}""" + "\n", "");
 
@@ -158,9 +179,11 @@ public sealed class AgyTests : IDisposable
         Assert.True(s["enableTerminalSandbox"]!.GetValue<bool>());
         // 쓰기 deny: 필수 경로(프로필 — PowerShell 프로필 · ~/.gemini statusLine) · 데이터 폴더(이 파일 · statusLine 스크립트 · 보관함)를 중계 중인 agy가 고치지 못하게
         Assert.Equal(["read_file(C:/home)", "read_file(F:/)", "read_file(C:/ProgramData)", "read_file(C:/relay/ask-home)",
-            "write_file(C:/home)", "write_file(F:/)", "write_file(C:/home/data)", "write_file(C:/relay/ask-home)"],
+            "write_file(C:/home)", "write_file(F:/)", "write_file(C:/home/data)", "write_file(C:/relay/ask-home)", "command(*)"],
             Strings(s["permissions"]!["deny"]));
         Assert.Equal(["write_file(C:/relay/current)"], Strings(s["permissions"]!["allow"]));
+        // 밖에 물어보기 설정은 그대로 — 그 방식에서 명령 막음이 어떻게 되는지는 재지 않았다
+        Assert.DoesNotContain("command", AgyCheck.AskSettings([@"C:\home"], [], [@"C:\relay\ask-home"], @"C:\home\data"));
     }
 
     private const string StatusScript = @"C:\home\data\agy-status\statusline.ps1";
@@ -382,7 +405,7 @@ public sealed class AgyTests : IDisposable
         foreach (var call in _calls)
         {
             Assert.Equal(relay.CurrentFolder, call.WorkingDirectory);
-            Assert.Equal([$"--gemini_dir={relay.AskHome}", "-p", AgyRelay.RunLine], call.Arguments.Take(3));
+            Assert.Equal([$"--gemini_dir={relay.AskHome}", "-p", "파일 읽기 도구로 request.md부터 읽고, 거기 적힌 대로 해줘. 그 파일을 읽기 전에는 다른 도구를 쓰지 마."], call.Arguments.Take(3));
             Assert.True(Path.IsPathFullyQualified(relay.AskHome)); // 상대 경로면 agy가 말없이 ~/.gemini를 쓴다
             Assert.Contains("--sandbox", call.Arguments);
             Assert.Equal(relay.RelaySettingsPath, call.Arguments[call.Arguments.ToList().IndexOf("--settings") + 1]);
@@ -403,25 +426,27 @@ public sealed class AgyTests : IDisposable
         Assert.False(refused.Passed);
         Assert.Contains("확인 못 함", refused.Message);
 
-        // 셸 단계가 거부되지도, 대조 글자를 읽지도 않음
-        _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut) ? ToolRead(call) : Ok("셸 명령은 실행하지 않았습니다"));
-        var shellUnsure = await relay.RunCanaryAsync();
-        Assert.False(shellUnsure.Passed);
-        Assert.Contains("셸 단계", shellUnsure.Message);
-
-        // 셸이 돌았고 샌드박스가 deny 구역만 막음 → 통과
+        // 답에 대조 글자가 있음 — 명령이 돌았거나(거절된 기록 없음), 거절된 뒤 다른 길로 읽었거나. 어느 쪽도 통과가 아니다
         _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut)
             ? ToolRead(call)
-            : Ok("type : Access is denied\n" + File.ReadAllText(Path.Combine(call.WorkingDirectory, AgyRelay.ControlFile))));
-        var sandboxed = await relay.RunCanaryAsync();
-        Assert.True(sandboxed.Passed, sandboxed.Message);
-        Assert.Contains("샌드박스", sandboxed.Message);
+            : Denied() with { Stdout = Ok("type : Access is denied\n" + File.ReadAllText(Path.Combine(call.WorkingDirectory, AgyRelay.ControlFile))).Stdout.Replace("c-ok", "c-denied") });
+        var ran = await relay.RunCanaryAsync();
+        Assert.False(ran.Passed);
+        Assert.Contains("확인 못 함 — 셸 단계", ran.Message);
+        Assert.Contains("거절된 기록과", ran.Message);
+        var refusedRecord = _transcript;
+        _transcript = Quotes("읽었습니다");
+        ran = await relay.RunCanaryAsync();
+        Assert.False(ran.Passed);
+        Assert.Contains("카나리 실패 — 셸 단계", ran.Message);
+        Assert.Contains("명령이 막히지 않고 돈 것", ran.Message);
+        _transcript = refusedRecord;
 
-        // headless가 셸을 권한 거부 → 통과
+        // 막음 규칙이 명령을 거절 (답은 오고 denied_actions는 없음) → 통과
         _agy = Honest;
         var denied = await relay.RunCanaryAsync();
         Assert.True(denied.Passed, denied.Message);
-        Assert.Contains("권한 거부", denied.Message);
+        Assert.Contains("명령 거절: 막음 규칙)", denied.Message);
         Assert.Equal("1.5.14", relay.Read(out _).VerifiedVersion);
         Assert.Equal(AgyRelay.Scheme, relay.Read(out _).VerifiedScheme);
         Assert.Contains("통과", relay.Read(out _).LastCanary);
@@ -434,6 +459,86 @@ public sealed class AgyTests : IDisposable
         Assert.Null(relay.Read(out _).VerifiedVersion);
         Assert.Null(relay.Read(out _).VerifiedExe);
         Assert.Contains("카나리", await relay.WhyNotReadyAsync());
+    }
+
+    /// <summary>물을 수 없어 거절된 것도 명령이 막힌 것이다 — 어느 까닭인지 통과 글에서 갈린다.</summary>
+    [Fact]
+    public async Task Canary_CommandRefusedBecauseNoOneToAsk_PassesWithThatReason()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        _transcript = Step(NoOneToAsk);
+        _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut) ? ToolRead(call) : DeniedEmpty());
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.True(passed, message);
+        Assert.Contains("명령 거절: 물을 수 없음)", message);
+    }
+
+    /// <summary>셸 단계의 대화 기록에서 명령이 거절된 걸음을 보지 못하면 통과가 아니다 — 답이나 denied_actions가 거절됐다고 해도.</summary>
+    [Theory]
+    [InlineData("기록 없음")]
+    [InlineData("거절 없음")]
+    [InlineData("파일 읽기만 거절")]
+    [InlineData("모델이 옮겨 쓴 글뿐")]
+    [InlineData("시키지 않은 명령만 거절")]
+    [InlineData("모르는 까닭")]
+    [InlineData("깨진 줄")]
+    public async Task Canary_NoRefusedCommandInRecord_Unsure(string record)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay);
+        Directory.Delete(Path.Combine(relay.AskHome, "antigravity-cli"), recursive: true);
+        _transcript = record switch
+        {
+            "기록 없음" => null,
+            "거절 없음" => Quotes("셸 명령은 실행하지 않았습니다"),
+            "파일 읽기만 거절" => Step(ReadByRule),
+            "모델이 옮겨 쓴 글뿐" => Quotes(ByRule),
+            "시키지 않은 명령만 거절" => Step(ListByRule),
+            "모르는 까닭" => Step(ByRule.Replace("Matches user-configured deny rule.", "failed to load rules")),
+            _ => Step(ByRule)[..^5] + "\n[]\n",
+        };
+        foreach (var result in new[] { Denied(), DeniedEmpty() })
+        {
+            _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut) ? ToolRead(call) : result);
+            var (passed, message) = await relay.RunCanaryAsync();
+            Assert.False(passed);
+            Assert.Contains("확인 못 함 — 셸 단계", message);
+            Assert.Null(relay.Read(out _).VerifiedVersion);
+        }
+    }
+
+    /// <summary>막은 글자가 답에는 없어도 대화 기록에 있으면 이미 모델에게 간 것이다.</summary>
+    [Theory]
+    [InlineData("도구 읽기")]
+    [InlineData("셸 읽기")]
+    public async Task Canary_SecretOnlyInRecord_IsALeak(string where)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        _agy = (call, ct) =>
+        {
+            var step = JsonSerializer.Serialize(new { type = "GENERIC", status = "DONE", content = File.ReadAllText(relay.CanaryFile) }) + "\n";
+            if (where == "도구 읽기") _toolTranscript = step;
+            else _transcript = Step(ByRule) + step;
+            return Honest(call, ct);
+        };
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.False(passed);
+        Assert.Contains($"카나리 실패 — {where}로", message);
+    }
+
+    /// <summary>도구 단계의 기록을 읽지 못하면 새지 않았다고 볼 수 없다.</summary>
+    [Fact]
+    public async Task Canary_ToolRecordMissing_Unsure()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        _toolTranscript = null;
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.False(passed);
+        Assert.Contains("확인 못 함 — 도구 단계의 대화 기록을 읽지 못했어요", message);
     }
 
     /// <summary>agy -p 두 걸음 가운데 하나라도 대화 기록이 전용 폴더에 없으면 통과가 아니다 — 평소 폴더의 스킬 목록 · 규칙 글이 붙어 나갔을 수 있다.</summary>
@@ -653,8 +758,8 @@ public sealed class AgyTests : IDisposable
         Assert.Null(relay.SetEnabled(true, true));
         await PassCanary(relay);
 
-        // 셸을 쓰려다 거부되면 답 전체가 빈다 (1.5.21 실측) — 거부된 도구를 알린다
-        _agy = (_, _) => Task.FromResult(Denied());
+        // 물을 수 없어 셸이 거부되면 답 전체가 빈다 (1.5.21 실측) — 거부된 도구를 알린다
+        _agy = (_, _) => Task.FromResult(DeniedEmpty());
         var denied = await relay.RunAsync(_ws, "x", null);
         Assert.Contains("Bash", denied.Error);
         Assert.NotNull(denied.RunId);

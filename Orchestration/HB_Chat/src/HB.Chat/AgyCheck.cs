@@ -54,21 +54,23 @@ public static partial class AgyCheck
 
     /// <summary>
     /// 중계 설정 파일 전문 (<c>agy --settings</c>): Default 모드 · 터미널 샌드박스 · deny(필수 + 권장 read_file, 필수 경로 · 데이터 폴더 write_file, agy의 전용 폴더는 둘 다 —
-    /// 이 파일 · statusLine 스크립트(agy가 샌드박스 밖에서 돌림) · PowerShell 프로필 · 보관함을 중계 중인 agy가 고치지 못하게) · allow(current write_file — 없으면 쓸 때마다 승인창).
+    /// 이 파일 · statusLine 스크립트(agy가 샌드박스 밖에서 돌림) · PowerShell 프로필 · 보관함을 중계 중인 agy가 고치지 못하게 · 셸 명령 모두) · allow(current write_file — 없으면 쓸 때마다 승인창).
+    /// 셸 명령은 deny가 없어도 물을 수 없어 거절되지만, 그때는 agy가 함께 부른 도구까지 취소하고 빈 답을 준다. deny로 거절하면 그 명령만 막히고 답은 이어진다 (1.6.5 실측).
     /// </summary>
     /// <param name="required">deny가 덮어야 하는 경로 (<see cref="RequiredPaths"/>).</param>
     /// <param name="recommended">중계 폴더가 있는 드라이브의 다른 폴더 (없으면 읽을 때 승인창만 지킴).</param>
     public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder, string askHome) =>
-        Settings([.. required, .. recommended, askHome], [.. required, dataFolder, askHome], $"write_file({RulePath(relayCurrent)})");
+        Settings([.. required, .. recommended, askHome], [.. required, dataFolder, askHome], ["command(*)"], $"write_file({RulePath(relayCurrent)})");
 
     /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음에 옆 폴더(agy_run · run_mode 자리 · 전용 폴더)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
     public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder) =>
-        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings]);
+        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings], []);
 
-    private static string Settings(IEnumerable<string> noRead, IEnumerable<string> noWrite, params string[] allow)
+    private static string Settings(IEnumerable<string> noRead, IEnumerable<string> noWrite, IEnumerable<string> alsoDeny, params string[] allow)
     {
         var deny = noRead.Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"read_file({p})")
-            .Concat(noWrite.Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"write_file({p})"));
+            .Concat(noWrite.Select(RulePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => $"write_file({p})"))
+            .Concat(alsoDeny);
         var root = new JsonObject
         {
             ["agentMode"] = "",

@@ -11,8 +11,8 @@ namespace HB.Orchestration.Agents.Providers;
 /// agy(Antigravity CLI) 헤드리스(<c>agy -p</c>)로 한 번 묻고 답을 받는다.
 /// Antigravity 약관 6절(2026-12-01 개정)은 수정하지 않은 agy를 headless로 · 다른 하네스의 도구로 부르는 것을 허용하고,
 /// agy 자격 증명을 런타임 밖에서 쓰거나 agy를 raw model proxy로 쓰는 것을 막는다 — 여기서는 agy 프로세스를 그대로 띄우고 최종 답만 받는다.
-/// 샌드박스: HB_Chat이 만든 설정 파일(deny 경로 · 터미널 샌드박스)을 <c>--settings</c>로, <c>--sandbox</c>를 함께 준다.
-/// headless는 권한을 물을 수 없어 허용 목록 밖 도구를 자동 거부하고, 셸 명령이 거부되면 응답이 비어 온다 (1.5.21 실측).
+/// 샌드박스: HB_Chat이 만든 설정 파일(deny 경로 · 셸 명령, 터미널 샌드박스)을 <c>--settings</c>로, <c>--sandbox</c>를 함께 준다.
+/// headless는 권한을 물을 수 없어 허용 목록 밖 도구를 자동 거부하고 응답을 비워 보낸다 (1.5.21 실측). deny에 걸린 셸 명령은 그것만 거절되고 응답은 이어진다 (1.6.5 실측).
 /// 프롬프트는 인자로만 받으므로(stdin 불가, 1.5.21) 긴 글은 작업 폴더의 파일에 쓰고 그 파일을 읽으라고 한다.
 /// 전용 폴더(<c>--gemini_dir</c>)로 띄운다 — 사용자의 ~/.gemini를 쓰면 agy가 그 스킬 목록 · 다른 저장소의 규칙 글을 스스로 붙여 보낸다.
 /// HB_Chat은 agy를 켜고 카나리를 통과한 방의 실행에만 설정 파일 · 작업 폴더 · 전용 폴더 · 카나리로 확인한 실행 파일 · 판을 환경 변수로 넘긴다 —
@@ -37,8 +37,8 @@ public sealed class AgyCliProvider : IChatClientProvider
 /// <param name="Timeout">프로세스 전체 시간 상한.</param>
 public sealed record AgyCliSettings(string Model, TimeSpan Timeout)
 {
-    /// <summary>agy에 인자로 주는 한 줄. 요청 본문은 같은 폴더의 파일에 있다.</summary>
-    public static string ReadLine(string fileName) => $"{fileName}를 읽고 그대로 해줘";
+    /// <summary>agy에 인자로 주는 한 줄. 요청 본문은 같은 폴더의 파일에 있다. 파일부터 읽으라고 하지 않으면 agy가 폴더 목록을 보는 셸 명령을 함께 부른다 (1.6.5 실측).</summary>
+    public static string ReadLine(string fileName) => $"파일 읽기 도구로 {fileName}부터 읽고, 거기 적힌 대로 해줘. 그 파일을 읽기 전에는 다른 도구를 쓰지 마.";
 }
 
 /// <summary>HB_Chat이 넘긴 샌드박스 값 (환경 변수 그대로 — 검사는 공급자가).</summary>
@@ -179,8 +179,8 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
         return new StringBuilder().Append("# 지시\n\n").Append(system).Append("\n\n# 요청\n\n").Append(user).ToString();
     }
 
-    /// <summary>셸이 거부되면 답 전체가 비므로 셸을 쓰지 말라고 하고, 답은 파일이 아니라 마지막 응답으로 달라고 한다.</summary>
-    internal const string Footer = "\n\n---\n셸 · 터미널 명령은 쓰지 않는다 (이 실행에서는 막혀 있고, 쓰면 답 전체가 사라진다). 파일을 만들지 말고, 위 지시가 정한 형식 그대로 마지막 응답에 답한다.\n";
+    /// <summary>셸은 막혀 있으니 쓰지 말라고 하고, 답은 파일이 아니라 마지막 응답으로 달라고 한다.</summary>
+    internal const string Footer = "\n\n---\n셸 · 터미널 명령은 쓰지 않는다 (이 실행에서는 막혀 있다). 파일을 만들지 말고, 위 지시가 정한 형식 그대로 마지막 응답에 답한다.\n";
 
     /// <summary>agy --output-format json 결과에서 최종 답만. 실패 · 빈 답은 이유를 붙여 실패로.</summary>
     internal static string Parse(CliProcessResult result)

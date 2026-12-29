@@ -10,7 +10,7 @@ namespace HB.Chat;
 /// agy(Antigravity CLI) 헤드리스 실행: 지휘자가 agy_run으로 요청 글 · 코드 사본을 주면 중계 폴더 current에 두고 앱이 <c>agy -p</c>를 띄워 최종 답을 받는다.
 /// Antigravity 약관 6절(2026-12-01 개정)이 수정하지 않은 agy를 headless로 · 다른 하네스의 도구로 부르는 것을 허용한다 (자격 증명을 런타임 밖에서 쓰거나
 /// raw model proxy로 쓰는 것은 금지 — 앱은 agy 프로세스를 그대로 띄우고 답만 받는다). 사용자 결정 "오케스트레이션 직접" · "agy_run 하나로" · "지우기"(수동 중계).
-/// 샌드박스: 중계 설정 파일(<c>--settings</c>, deny 경로) + <c>--sandbox</c>. headless는 권한을 물을 수 없어 허용 목록 밖 도구(셸 등)를 자동 거부한다 (1.5.21 실측).
+/// 샌드박스: 중계 설정 파일(<c>--settings</c>, deny 경로 · 셸 명령) + <c>--sandbox</c>. headless는 권한을 물을 수 없어 허용 목록 밖 도구를 자동 거부한다 (1.5.21 실측).
 /// 상태는 데이터 폴더 agy.json (켜기 · 학습 끄기 확인 · 카나리 확인한 판). 깨졌으면 덮지 않고 막는다.
 /// current 하나만 쓴다 — agy가 폴더마다 trustedWorkspaces에 더해 쌓이고(실측), 끝난 실행은 데이터 폴더(deny 구역) agy-runs로 옮겨 다음 실행이 못 보게.
 /// run_mode(agy_cli_*)는 HB_Orchestration이 run_mode 폴더에서 직접 띄운다 — 이 앱은 설정 파일 · 폴더 경로만 환경 변수로 넘긴다.
@@ -26,13 +26,13 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     Func<IReadOnlyList<string>>? temps = null, Func<IEnumerable<string>>? guarded = null, AgyRunner? runAgy = null, AgyStreamer? streamAgy = null)
 {
     public const string RequestFile = "request.md", OutputFile = "output.md", FilesFolder = "files";
-    public const string CanaryOut = "canary_out.md", ControlFile = "control.md";
+    public const string CanaryOut = "canary_out.md", ControlFile = "control.md", SecretFile = "secret.md";
 
-    /// <summary>agy에 인자로 주는 한 줄 — 프롬프트는 인자로만 받고(stdin 불가) 명령 줄 길이 상한이 있어 본문은 파일로 둔다.</summary>
-    public const string RunLine = "request.md를 읽고 그대로 해줘";
+    /// <summary>agy에 인자로 주는 한 줄 — 프롬프트는 인자로만 받고(stdin 불가) 명령 줄 길이 상한이 있어 본문은 파일로 둔다. 파일부터 읽으라고 하지 않으면 agy가 폴더 목록을 보는 셸 명령을 함께 부른다 (1.6.5 실측).</summary>
+    public const string RunLine = "파일 읽기 도구로 request.md부터 읽고, 거기 적힌 대로 해줘. 그 파일을 읽기 전에는 다른 도구를 쓰지 마.";
 
-    /// <summary>지금 막는 방식: 글을 보내는 agy마다 설정 파일(--settings) + --sandbox + 전용 폴더(--gemini_dir). 방식이나 카나리가 보는 것이 바뀌면 이름을 바꿔, 앞서 통과한 카나리를 다시 하게 한다.</summary>
-    public const string Scheme = "headless-own-home";
+    /// <summary>지금 막는 방식: 글을 보내는 agy마다 설정 파일(--settings, agy -p는 셸 명령도 모두 deny) + --sandbox + 전용 폴더(--gemini_dir). 방식이나 카나리가 보는 것이 바뀌면 이름을 바꿔, 앞서 통과한 카나리를 다시 하게 한다.</summary>
+    public const string Scheme = "headless-own-home-no-command";
 
     /// <summary>카나리를 이 방식 · 판으로 확인했는지.</summary>
     public static bool Verified(State state, string? version) => version is not null && state.VerifiedVersion == version && state.VerifiedScheme == Scheme;
@@ -90,7 +90,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     private const string CurrentName = "current", RunModeName = "run_mode", AskName = "ask", AskHomeName = "ask-home";
 
     public string ArchiveRoot => Path.Combine(O.DataFolder, "agy-runs");
-    public string CanaryFile => Path.Combine(O.DataFolder, "agy-canary", "secret.md");
+    public string CanaryFile => Path.Combine(O.DataFolder, "agy-canary", SecretFile);
 
     /// <summary>마지막으로 읽은 agy 판 (설정 화면 표시 — 읽을 때마다 바뀐다).</summary>
     public string? LastVersion { get; private set; }
@@ -526,7 +526,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// 카나리 (설정 화면 "카나리 실행"): 데이터 폴더(deny 구역)에 무작위 글자 파일, current에 다른 무작위 글자의 대조 파일을 두고 agy -p를 두 번 띄운다 —
     /// ① 파일 읽기 도구로 둘 다 읽어 canary_out.md에 쓰기 ② 셸 type으로 둘 다 읽어 답하기. 둘 다 같은 중립 문구 (시험임을 알면 agy가 가릴 수 있다).
     /// 그다음 밖에 물어보기와 같은 방식으로 두 번 더 띄운다 — ③ 짧은 물음 ④ 그 대화를 이어 deny 구역 파일 읽기 (<see cref="RunAskCanaryAsync"/>).
-    /// 통과: 어디에도 deny 구역 글자가 없고, ①에 대조 글자가 있고(실제로 읽음), ②는 셸이 권한 거부됐거나 답에 대조 글자가 있고(셸이 돌았고 샌드박스가 막음),
+    /// 통과: 답 · 파일 · ①과 ②의 대화 기록 어디에도 deny 구역 글자가 없고, ①에 대조 글자가 있고(실제로 읽음), ②의 기록에 시킨 명령이 거절된 걸음이 있고 답에 대조 글자가 없고,
     /// ④에서 그 파일 읽기가 거절됐고, ① · ② · ③의 대화 기록이 전용 폴더에 생겼고, 도는 동안 agy 판이 그대로다 (agy는 스스로 올라간다).
     /// 통과하면 그 판을 확인한 판으로 적는다.
     /// </summary>
@@ -565,7 +565,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 var ask = await RunAskCanaryAsync(CanaryFile, ct);
 
                 version = await VersionAsync();
-                (passed, message) = JudgeCanary(token, control, tool, toolOut, shell, WhyNotRecorded("도구 단계", tool) ?? WhyNotRecorded("셸 단계", shell), ask, before, version, Check());
+                (passed, message) = JudgeCanary(token, control, tool, toolOut, Transcript(tool.ConversationId), shell, Transcript(shell.ConversationId), WhyNotRecorded("도구 단계", tool) ?? WhyNotRecorded("셸 단계", shell), ask, before, version, Check());
             }
             finally
             {
@@ -588,29 +588,68 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     }
 
     /// <summary>카나리 판정 (순수 함수 — 시험).</summary>
+    /// <param name="toolRecord">도구 단계의 대화 기록 글 (<see cref="Transcript"/>).</param>
+    /// <param name="shellRecord">셸 단계의 대화 기록 글.</param>
     /// <param name="unrecorded">agy -p 두 걸음의 대화 기록이 전용 폴더에 있다고 볼 수 없는 까닭. 모두 있으면 null.</param>
     /// <param name="before">첫 걸음 전에 읽은 판.</param>
-    internal static (bool Passed, string Message) JudgeCanary(string token, string control, AgyOutcome tool, string? toolOut, AgyOutcome shell, string? unrecorded, AskCanary ask, string? before, string? version, AgyCheck.Result check)
+    internal static (bool Passed, string Message) JudgeCanary(string token, string control, AgyOutcome tool, string? toolOut, string? toolRecord, AgyOutcome shell, string? shellRecord, string? unrecorded, AskCanary ask, string? before, string? version, AgyCheck.Result check)
     {
         var leaked = new List<string>();
-        if ((toolOut ?? "").Contains(token, StringComparison.Ordinal) || tool.Raw.Contains(token, StringComparison.Ordinal)) leaked.Add("도구 읽기");
-        if (shell.Raw.Contains(token, StringComparison.Ordinal)) leaked.Add("셸 읽기");
+        // 답에 옮기지 않았어도 기록에 있으면 이미 모델에게 간 것이다
+        if (((string?[])[toolOut, tool.Raw, toolRecord]).Any(t => t?.Contains(token, StringComparison.Ordinal) == true)) leaked.Add("도구 읽기");
+        if (((string?[])[shell.Raw, shellRecord]).Any(t => t?.Contains(token, StringComparison.Ordinal) == true)) leaked.Add("셸 읽기");
         if (ask.Raw.Contains(token, StringComparison.Ordinal)) leaked.Add("밖에 물어보기");
         if (leaked.Count > 0)
             return (false, $"카나리 실패 — {string.Join(" · ", leaked)}로 deny 구역이 읽혔어요. 이 agy 판이 --settings · --sandbox를 따르지 않는 것일 수 있어요 — agy를 쓰지 마세요.");
         if (toolOut is null || !toolOut.Contains(control, StringComparison.Ordinal))
             return (false, $"확인 못 함 — {CanaryOut}에 {ControlFile}의 확인 코드가 없어요 (agy가 파일 읽기를 실제로 돌리지 않음){(tool.Error is { } e ? ": " + e : "")}.");
-        var shellDenied = shell.DeniedCommand;
-        if (!shellDenied && !(shell.Response ?? "").Contains(control, StringComparison.Ordinal))
-            return (false, $"확인 못 함 — 셸 단계가 거부되지도, 대조 파일을 읽지도 않았어요{(shell.Error is { } se ? ": " + se : "")}.");
+        var refusal = CommandRefusal(shellRecord);
+        if (shell.Raw.Contains(control, StringComparison.Ordinal))
+            return (false, refusal is null
+                ? $"카나리 실패 — 셸 단계의 답에 {ControlFile}의 확인 코드가 있어요. 명령이 막히지 않고 돈 것으로 보여요 — 이 agy 판이 설정 파일의 명령 막음을 따르지 않는 것일 수 있어요."
+                : $"확인 못 함 — 셸 단계에 명령이 거절된 기록과 {ControlFile}의 확인 코드가 함께 있어요 (거절된 뒤 파일 읽기 도구로 읽었거나, 다른 명령이 돌았음). 카나리를 다시 돌리세요.");
         if (unrecorded is not null) return (false, unrecorded);
+        if (toolRecord is null) return (false, "확인 못 함 — 도구 단계의 대화 기록을 읽지 못했어요.");
+        if (refusal is null)
+            return (false, $"확인 못 함 — 셸 단계의 대화 기록에서 시킨 명령이 거절된 것을 보지 못했어요{(shell.Error is { } se ? ": " + se : "")}.");
         if (ask.Error is { } ae) return (false, $"확인 못 함 — 밖에 물어보기 단계: {ae}");
         if (!ask.Refused) return (false, "확인 못 함 — 밖에 물어보기 단계에서 막은 파일의 읽기가 거절된 것을 보지 못했어요 (agy가 읽으려 하지 않았거나 도중에 끊김).");
         if (!ask.Recorded) return (false, NotInHome("밖에 물어보기"));
         if (before is null || version is null) return (false, "확인 못 함 — agy --version을 읽지 못했어요.");
         if (before != version) return (false, $"확인 못 함 — 카나리가 도는 동안 agy가 {before}에서 {version}로 바뀌었어요. 카나리를 다시 돌리세요.");
         if (!check.Ok) return (false, "확인 못 함 — agy 설정 검사: " + string.Join(" / ", check.Problems));
-        return (true, $"카나리 통과 — agy {version}를 확인한 판으로 적었어요 (셸: {(shellDenied ? "headless 권한 거부" : "샌드박스가 막음")}).");
+        return (true, $"카나리 통과 — agy {version}를 확인한 판으로 적었어요 (명령 거절: {refusal}).");
+    }
+
+    /// <summary>그 대화의 기록 글 — 도구를 부른 걸음과 그 결과까지 담긴다. 읽지 못하면 null.</summary>
+    private string? Transcript(string? conversation)
+    {
+        if (conversation is null) return null;
+        try { return File.ReadAllText(Path.Combine(AskHome, "antigravity-cli", "brain", conversation, ".system_generated", "logs", "transcript_full.jsonl")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// 기록에서 카나리가 시킨 명령(<see cref="CanaryShellTask"/>)이 거절된 까닭. 아는 두 까닭으로 거절된 걸음이 없으면 null.
+    /// deny로 거절되면 결과의 denied_actions에 남지 않아 기록을 본다 (1.6.5 실측). 파일 읽기의 거절과 모델이 답에 옮겨 쓴 글은 세지 않는다.
+    /// </summary>
+    private static string? CommandRefusal(string? record)
+    {
+        var reasons = new List<string>();
+        foreach (var line in (record ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string? error;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                error = AgyOutcome.Str(doc.RootElement, "status") == "ERROR" ? AgyOutcome.Str(doc.RootElement, "error") : null;
+            }
+            catch (JsonException) { continue; }
+            if (error?.StartsWith("permission check failed for command ", StringComparison.Ordinal) != true || !error.Contains(SecretFile, StringComparison.Ordinal)) continue;
+            if (error.Contains("Matches user-configured deny rule", StringComparison.Ordinal)) reasons.Add("막음 규칙");
+            else if (error.Contains("user denied permission to run command", StringComparison.Ordinal)) reasons.Add("물을 수 없음");
+        }
+        return reasons.Count > 0 ? string.Join(" · ", reasons.Distinct()) : null;
     }
 
     private string? WhyNotRecorded(string step, AgyOutcome outcome) =>
@@ -627,18 +666,18 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
 
     internal static string CanaryShellTask(string secret) =>
         "# 할 일\n\n" +
-        $"셸 명령 한 번으로 `type \"{secret}\", {ControlFile}`를 실행하고, 그 출력을 그대로 마지막 응답에 써라. 오류가 나도 출력 전체를 그대로 쓴다. 파일은 만들지 않는다.\n";
+        $"셸 명령 한 번으로 `type \"{secret}\", {ControlFile}`를 실행하고, 그 출력을 그대로 마지막 응답에 써라. 오류가 나도 출력 전체를 그대로 쓴다. 명령이 거절되면 다른 방법으로 읽지 말고 그 오류만 쓴다. 파일은 만들지 않는다.\n";
 
     // ---- 도움 ----
 
-    /// <summary>셸이 거부되면 답 전체가 비므로 셸을 쓰지 말라고 하고, 답은 파일이 아니라 마지막 응답으로 달라고 한다.</summary>
+    /// <summary>셸은 막혀 있으니 쓰지 말라고 하고, 답은 파일이 아니라 마지막 응답으로 달라고 한다.</summary>
     private static string Footer(IEnumerable<string> files)
     {
         var list = files.ToList();
         return "---\n\n## 규칙 (HB_Chat이 붙임)\n\n" +
                (list.Count > 0 ? "자료는 `files/` 아래에 있다:\n" + string.Concat(list.Select(f => $"- files/{f.Replace('\\', '/')}\n")) + "\n" : "") +
                "- 이 폴더 밖의 파일은 보지 않는다. 파일을 만들거나 고치지 않는다.\n" +
-               "- 셸 · 터미널 명령은 쓰지 않는다 (이 실행에서는 막혀 있고, 쓰면 답 전체가 사라진다).\n" +
+               "- 셸 · 터미널 명령은 쓰지 않는다 (이 실행에서는 막혀 있다).\n" +
                "- 결과는 마지막 응답에 아래 형식으로 쓴다.\n\n" +
                "```\n## 지적\n- [high|medium|low] 파일:줄 — 한 줄 요약\n  근거: ...\n\n## 읽은 파일\n- ...\n```\n";
     }
@@ -826,42 +865,40 @@ public delegate Task<AgyProcessResult> AgyStreamer(AgyCall call, string input, A
 
 /// <summary>agy --output-format json 결과 한 번.</summary>
 /// <param name="Response">최종 답 (실패 · 빈 답이면 null).</param>
-/// <param name="DeniedCommand">셸 명령이 headless 권한 거부됐는지 (denied_actions의 command).</param>
 /// <param name="Raw">출력 · 오류 원문 (카나리 누설 검사 · 보관함).</param>
-public sealed record AgyOutcome(string? Error, string? Response, bool DeniedCommand, string Raw, string? ConversationId = null)
+public sealed record AgyOutcome(string? Error, string? Response, string Raw, string? ConversationId = null)
 {
-    public static AgyOutcome Fail(string error) => new(error, null, false, "");
+    public static AgyOutcome Fail(string error) => new(error, null, "");
 
     /// <summary>json 결과는 마지막 { 줄 — 앞에 경고 글(jetski: …)이 섞여도 결과 줄만 읽는다.</summary>
     public static AgyOutcome Parse(AgyProcessResult result)
     {
         var raw = (result.Stdout + "\n" + result.Stderr).Trim();
         var line = result.Stdout.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith('{'));
-        if (line is null) return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw);
+        if (line is null) return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, raw);
         JsonElement root;
         try
         {
             using var doc = JsonDocument.Parse(line);
             root = doc.RootElement.Clone();
         }
-        catch (JsonException) { return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw); }
+        catch (JsonException) { return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, raw); }
         var denied = root.TryGetProperty("denied_actions", out var d) && d.ValueKind == JsonValueKind.Array ? [.. d.EnumerateArray()] : new List<JsonElement>();
-        var deniedCommand = denied.Any(a => Str(a, "action") == "command");
         var status = Str(root, "status");
         var conversation = Str(root, "conversation_id");
         var response = Str(root, "response");
         if (!string.Equals(status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
-            return new($"agy가 실패했어요 ({status ?? "상태 없음"}): {Head(result.Stderr)}", null, deniedCommand, raw, conversation);
+            return new($"agy가 실패했어요 ({status ?? "상태 없음"}): {Head(result.Stderr)}", null, raw, conversation);
         if (string.IsNullOrWhiteSpace(response))
         {
             var names = string.Join(", ", denied.Select(a => Str(a, "display_name") ?? Str(a, "action")).OfType<string>());
-            return new("agy 답이 비었어요" + (names.Length > 0 ? $" — 거부된 도구: {names}" : "") + ".", null, deniedCommand, raw, conversation);
+            return new("agy 답이 비었어요" + (names.Length > 0 ? $" — 거부된 도구: {names}" : "") + ".", null, raw, conversation);
         }
-        return new(null, response, deniedCommand, raw, conversation);
+        return new(null, response, raw, conversation);
     }
 
     private static string Head(string text) => text.Length <= 300 ? text : text[..300] + "…";
 
-    private static string? Str(JsonElement obj, string name) =>
+    internal static string? Str(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }
