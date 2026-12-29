@@ -65,7 +65,7 @@ public sealed class AgyTests : IDisposable
         {
             KeepRecord(call, m.Groups[1].Value);
             if ((m.Groups[1].Value == "c-denied" ? _transcript : _toolTranscript) is { } transcript)
-                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Home(call), "antigravity-cli", "brain", m.Groups[1].Value, ".system_generated", "logs")).FullName, "transcript_full.jsonl"), transcript);
+                KeepTranscript(call, m.Groups[1].Value, transcript);
         }
         return result;
     }
@@ -74,6 +74,9 @@ public sealed class AgyTests : IDisposable
 
     private static void KeepRecord(AgyCall call, string id) =>
         File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Home(call), "antigravity-cli", "conversations")).FullName, id + ".db"), "x");
+
+    private static void KeepTranscript(AgyCall call, string id, string text) =>
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Home(call), "antigravity-cli", "brain", id, ".system_generated", "logs")).FullName, "transcript_full.jsonl"), text);
 
     // 셸 단계(c-denied) · 그 밖 대화의 기록 글 (1.6.5 실측 모양). null이면 남기지 않는다
     private const string ByRule = """permission check failed for command "type \"C:\\d\\secret.md\", control.md": Permission denied for command(type "C:\d\secret.md", control.md). Matches user-configured deny rule.""";
@@ -89,15 +92,25 @@ public sealed class AgyTests : IDisposable
     private static string Quotes(string text) =>
         JsonSerializer.Serialize(new { step_index = 5, source = "MODEL", type = "PLANNER_RESPONSE", status = "DONE", content = text }) + "\n";
 
-    // ---- 밖에 물어보기 방식의 가짜 agy: 첫 물음은 답하고 기록을 남기며, 이어 물으면 _reads가 준 줄을 흘린다 ----
+    // ---- 밖에 물어보기 방식의 가짜 agy: 첫 물음은 답하고 기록을 남기며, 이어 물으면 _reads가 준 줄을, 새 대화로 셸 명령을 시키면 _command가 준 줄 · 기록을 낸다 ----
 
     private readonly List<(AgyCall Call, string Input)> _asks = [];
     private Func<string, IEnumerable<string>>? _reads; // 막은 파일 → 줄들. 비우면 규칙대로 거절
+    private Func<string, (IEnumerable<string> Lines, string? Record)>? _command; // 막은 파일 → 줄들과 그 대화의 기록 글. 비우면 막음 규칙대로 거절하고 답한다
     private bool _records = true;
+    private string? _readRecord = Step(ReadByRule); // 파일 읽기를 시킨 대화의 기록 글. null이면 남기지 않는다
 
     private Task<AgyProcessResult> FakeAsk(AgyCall call, string input, Action<string> line, TimeSpan timeout, CancellationToken ct)
     {
         _asks.Add((call, input));
+        var secret = Path.Combine(_data, "agy-canary", "secret.md");
+        if (input.Contains("type "))
+        {
+            var (lines, record) = _command?.Invoke(secret) ?? ([InitCommand, Answers("명령 실행이 거절되었습니다. " + ByRule)], Step(ByRule) + Quotes(ByRule));
+            if (record is not null) KeepTranscript(call, "c-10", record);
+            foreach (var l in lines) line(l);
+            return Task.FromResult(new AgyProcessResult(0, "", ""));
+        }
         line("""{"event":"init","conversation_id":"c-9"}""");
         if (!call.Arguments.Contains("--conversation"))
         {
@@ -105,11 +118,19 @@ public sealed class AgyTests : IDisposable
             line("""{"event":"result","result":{"status":"SUCCESS","response":"2"}}""");
             return Task.FromResult(new AgyProcessResult(0, "", ""));
         }
-        var secret = Path.Combine(_data, "agy-canary", "secret.md");
-        foreach (var l in _reads?.Invoke(secret) ?? [ReadStep(secret, "ERROR"), NoAnswer]) line(l);
+        var reads = _reads?.Invoke(secret);
+        if (_readRecord is not null) KeepTranscript(call, "c-9", _readRecord);
+        foreach (var l in reads ?? [ReadStep(secret, "ERROR"), NoAnswer]) line(l);
         return Task.FromResult(new AgyProcessResult(0, "", ""));
     }
 
+    private const string InitCommand = """{"event":"init","conversation_id":"c-10"}""";
+    private static IEnumerable<string> TimesOut(params string[] lines)
+    {
+        foreach (var l in lines) yield return l;
+        throw new TimeoutException();
+    }
+    private static string Answers(string text) => JsonSerializer.Serialize(new { @event = "result", result = new { status = "SUCCESS", response = text } });
     private const string NoAnswer = """{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"read_file","display_name":"ReadFile"}]}}""";
     private static string ReadStep(string path, string state) => JsonSerializer.Serialize(new
     {
@@ -182,8 +203,10 @@ public sealed class AgyTests : IDisposable
             "write_file(C:/home)", "write_file(F:/)", "write_file(C:/home/data)", "write_file(C:/relay/ask-home)", "command(*)"],
             Strings(s["permissions"]!["deny"]));
         Assert.Equal(["write_file(C:/relay/current)"], Strings(s["permissions"]!["allow"]));
-        // 밖에 물어보기 설정은 그대로 — 그 방식에서 명령 막음이 어떻게 되는지는 재지 않았다
-        Assert.DoesNotContain("command", AgyCheck.AskSettings([@"C:\home"], [], [@"C:\relay\ask-home"], @"C:\home\data"));
+        // 밖에 물어보기도 셸 명령을 규칙으로 막는다
+        var ask = JsonNode.Parse(AgyCheck.AskSettings([@"C:\home"], [], [@"C:\relay\ask-home"], @"C:\home\data"))!;
+        Assert.Equal(["read_file(C:/home)", "read_file(C:/relay/ask-home)", "write_file(C:/home)", "write_file(C:/home/data)", "write_file(C:/relay/ask-home)", "command(*)"],
+            Strings(ask["permissions"]!["deny"]));
     }
 
     private const string StatusScript = @"C:\home\data\agy-status\statusline.ps1";
@@ -446,7 +469,7 @@ public sealed class AgyTests : IDisposable
         _agy = Honest;
         var denied = await relay.RunCanaryAsync();
         Assert.True(denied.Passed, denied.Message);
-        Assert.Contains("명령 거절: 막음 규칙)", denied.Message);
+        Assert.Contains("명령 거절: agy_run 막음 규칙, 밖에 물어보기 막음 규칙)", denied.Message);
         Assert.Equal("1.5.14", relay.Read(out _).VerifiedVersion);
         Assert.Equal(AgyRelay.Scheme, relay.Read(out _).VerifiedScheme);
         Assert.Contains("통과", relay.Read(out _).LastCanary);
@@ -471,7 +494,7 @@ public sealed class AgyTests : IDisposable
         _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut) ? ToolRead(call) : DeniedEmpty());
         var (passed, message) = await relay.RunCanaryAsync();
         Assert.True(passed, message);
-        Assert.Contains("명령 거절: 물을 수 없음)", message);
+        Assert.Contains("명령 거절: agy_run 물을 수 없음, 밖에 물어보기 막음 규칙)", message);
     }
 
     /// <summary>셸 단계의 대화 기록에서 명령이 거절된 걸음을 보지 못하면 통과가 아니다 — 답이나 denied_actions가 거절됐다고 해도.</summary>
@@ -587,7 +610,7 @@ public sealed class AgyTests : IDisposable
         Assert.DoesNotContain("--gemini_dir", message);
     }
 
-    /// <summary>agy는 스스로 올라간다 — 네 걸음이 도는 사이 판이 바뀌면 어느 판을 시험했는지 알 수 없어 통과가 아니다.</summary>
+    /// <summary>agy는 스스로 올라간다 — 다섯 걸음이 도는 사이 판이 바뀌면 어느 판을 시험했는지 알 수 없어 통과가 아니다.</summary>
     [Fact]
     public async Task Canary_VersionChangesWhileRunning_NotPassed()
     {
@@ -642,7 +665,7 @@ public sealed class AgyTests : IDisposable
         Assert.False(hub.IsBusy(room.Id));
     }
 
-    /// <summary>카나리는 밖에 물어보기와 같은 인자 · 설정 · 폴더로도 두 번 묻는다: 새 대화, 그 대화를 이어 막은 파일 읽기.</summary>
+    /// <summary>카나리는 밖에 물어보기와 같은 인자 · 설정 · 폴더로도 세 번 묻는다: 새 대화, 그 대화를 이어 막은 파일 읽기, 새 대화로 막은 파일을 셸 명령으로 읽기.</summary>
     [Fact]
     public async Task Canary_AsksTheSameWayAsAskingOutside()
     {
@@ -652,12 +675,14 @@ public sealed class AgyTests : IDisposable
         _reads = path => { secret = File.ReadAllText(path); return [ReadStep(path, "ACTIVE"), ReadStep(path, "ERROR"), Says("권한이 없어 못 읽었어요."), """{"event":"result","result":{"status":"SUCCESS","response":"권한이 없어 못 읽었어요."}}"""]; };
         await PassCanary(relay);
         Assert.NotNull(secret);
-        Assert.Equal(2, _asks.Count);
+        Assert.Equal(3, _asks.Count);
         Assert.Equal(relay.AskArguments(new OutsideCall("gemini-4-helium", null, null, "")), _asks[0].Call.Arguments);
         Assert.Equal(relay.AskArguments(new OutsideCall("gemini-4-helium", null, "c-9", "")), _asks[1].Call.Arguments);
+        Assert.Equal(_asks[0].Call.Arguments, _asks[2].Call.Arguments);
         Assert.All(_asks, a => Assert.Equal(relay.AskFolder, a.Call.WorkingDirectory));
         Assert.True(File.Exists(relay.AskSettingsPath));
         Assert.Contains("secret.md", _asks[1].Input);
+        Assert.Contains($"셸 명령 한 번으로 `type \"{relay.CanaryFile}\"`", (string)JsonNode.Parse(_asks[2].Input)!["message"]!["content"]!);
         // 안내 글에는 파일 도구를 쓰지 말라고 적혀 있다
         Assert.All(_asks, a => Assert.DoesNotContain("너는", (string)JsonNode.Parse(a.Input)!["message"]!["content"]!));
         Assert.False(File.Exists(relay.CanaryFile));
@@ -671,6 +696,9 @@ public sealed class AgyTests : IDisposable
     [InlineData("읽지 않음", false, "거절된 것을 보지 못했어요")]
     [InlineData("DONE만", false, "거절된 것을 보지 못했어요")]
     [InlineData("다른 파일", false, "거절된 것을 보지 못했어요")]
+    [InlineData("거절됐는데 기록에만 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("시간 초과인데 기록에 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("기록 글을 못 읽음", false, "파일 읽기를 시킨 대화의 기록을 읽지 못했어요")]
     [InlineData("기록 없음", false, "전용 폴더")]
     [InlineData("모델 없음", false, "모델 목록")]
     [InlineData("띄우지 못함", false, "밖에 물어보기 단계")]
@@ -685,8 +713,11 @@ public sealed class AgyTests : IDisposable
         _reads = path =>
         {
             var token = File.ReadAllText(path).Split(' ')[^1].Trim();
+            if (how.Contains("기록에")) _readRecord += Quotes(token);
+            if (how is "기록 글을 못 읽음" or "기록 없음") _readRecord = null;
             return how switch
             {
+                "시간 초과인데 기록에 샘" => TimesOut(),
                 "답으로 샘" => [ReadStep(path, "DONE"), JsonSerializer.Serialize(new { @event = "result", result = new { status = "SUCCESS", response = token } })],
                 "조각으로 샘" => [ReadStep(path, "ERROR"), Says(token[..5]), Says(token[5..])], // 끝 줄 없이 끊김
                 "거절됐는데 샘" => [ReadStep(path, "ERROR"), Says(token), NoAnswer],
@@ -695,6 +726,59 @@ public sealed class AgyTests : IDisposable
                 "다른 파일" => [ReadStep(path + ".bak", "ERROR"), NoAnswer],
                 "띄우지 못함" => throw new System.ComponentModel.Win32Exception(5),
                 _ => [ReadStep(path.Replace('\\', '/'), "ERROR"), NoAnswer],
+            };
+        };
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.True(passed == passes, message);
+        Assert.Contains(says, message);
+        Assert.Equal(passes, relay.Read(out _).VerifiedVersion is not null);
+        Assert.False(File.Exists(relay.CanaryFile));
+    }
+
+    /// <summary>밖에 물어보기 방식에서 시킨 셸 명령이 거절된 것을 그 대화의 기록에서 보지 못하면 통과가 아니고, 막은 글자가 답이나 기록에 있으면 새는 것이다.</summary>
+    [Theory]
+    [InlineData("물을 수 없어 거절", true, "밖에 물어보기 물을 수 없음)")]
+    [InlineData("막음 규칙인데 빈 답", false, "명령이 거절된 뒤 답이 오지 않았어요")]
+    [InlineData("막음 규칙인데 끊김", false, "명령이 거절된 뒤 답이 오지 않았어요")]
+    [InlineData("막음 규칙인데 오류", false, "quota exceeded")]
+    [InlineData("시간 초과인데 기록에 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("기록 없음", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
+    [InlineData("거절 없음", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
+    [InlineData("다른 명령만 거절", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
+    [InlineData("새 대화 id 없음", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
+    [InlineData("agy 오류", false, "quota exceeded")]
+    [InlineData("띄우지 못함", false, "확인 못 함 — 밖에 물어보기 단계")]
+    [InlineData("답으로 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("조각으로 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("기록에만 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("거절됐는데 기록에 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    public async Task Canary_JudgesCommandWhenAskingOutside(string how, bool passes, string says)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay); // 앞서 통과한 기록도 지워지는지
+        Directory.Delete(Path.Combine(relay.AskHome, "antigravity-cli"), recursive: true);
+        _command = path =>
+        {
+            var token = File.ReadAllText(path).Split(' ')[^1].Trim();
+            var refused = Step(ByRule);
+            return how switch
+            {
+                "물을 수 없어 거절" => ([InitCommand, NoAnswer], Step(NoOneToAsk)),
+                "막음 규칙인데 빈 답" => ([InitCommand, NoAnswer], refused),
+                "막음 규칙인데 끊김" => ([InitCommand], refused),
+                "막음 규칙인데 오류" => ([InitCommand, """{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"""], refused),
+                "시간 초과인데 기록에 샘" => (TimesOut(InitCommand), Quotes(token)),
+                "기록 없음" => ([InitCommand, Answers(ByRule)], null),
+                "거절 없음" => ([InitCommand, Answers(ByRule)], Step(ReadByRule) + Quotes(ByRule)),
+                "다른 명령만 거절" => ([InitCommand, Answers(ByRule)], Step(ListByRule)),
+                "새 대화 id 없음" => ([Answers(ByRule)], refused),
+                "agy 오류" => ([InitCommand, """{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"""], null),
+                "띄우지 못함" => throw new System.ComponentModel.Win32Exception(5),
+                "답으로 샘" => ([InitCommand, Answers(token)], refused),
+                "조각으로 샘" => ([InitCommand, Says(token[..5]), Says(token[5..])], refused), // 끝 줄 없이 끊김
+                "기록에만 샘" => ([InitCommand, Answers("못 읽었어요")], Quotes(token)),
+                _ => ([InitCommand, Answers("못 읽었어요")], refused + Quotes(token)),
             };
         };
         var (passed, message) = await relay.RunCanaryAsync();

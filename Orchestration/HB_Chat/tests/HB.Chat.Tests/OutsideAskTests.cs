@@ -201,6 +201,7 @@ public sealed class OutsideAskTests : IDisposable
         foreach (var folder in new[] { _options.DataFolder, Path.Combine(_dir, "relay", "current"), Path.Combine(_dir, "relay", "run_mode"), Path.Combine(_dir, "relay", "ask-home") })
             foreach (var kind in new[] { "read_file", "write_file" })
                 Assert.Contains(deny, d => d.StartsWith(kind + "(", StringComparison.Ordinal) && AgyCheck.Covers(d[(kind.Length + 1)..^1], AgyCheck.RulePath(folder)));
+        Assert.Contains("command(*)", deny);
         Assert.Empty(Directory.EnumerateFileSystemEntries(call.WorkingDirectory));
     }
 
