@@ -267,13 +267,26 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
 
     private static async Task<BrowserPickJson> Pick(Session s, double x, double y, bool press, CancellationToken ct)
     {
+        var page = s.Page;
         var view = (await s.Cdp.CallAsync("Page.getLayoutMetrics", ct: ct))["cssVisualViewport"]!;
         var (width, height, scrollX, scrollY) = (s.Width, s.Height, (double)view["pageX"]!, (double)view["pageY"]!);
         // 사용자가 보고 누른 그림이 지금 화면과 다르면 엉뚱한 것이 잡힌다 (크기와 굴린 자리는 같고 페이지 안의 내용만 막 바뀐 것은 모른다)
         if (s.Shown is not { } shown || shown.Width != width || shown.Height != height || Math.Abs(shown.ScrollX - scrollX) > 1 || Math.Abs(shown.ScrollY - scrollY) > 1)
         {
             FreshenOnce(s);
-            return NoPick("화면이 바뀌었어요. 다시 눌러 주세요.");
+            return NoPick(ViewChanged);
+        }
+        // 앞 페이지의 그림이 옮긴 뒤에 늦게 오면 Shown이 다시 찬다 — 새 페이지가 한 번이라도 그려졌는지 페이지에 묻는다 (그릴 것이 없는 페이지는 다 열리면 된 것으로)
+        if (s.PaintedPage != page)
+        {
+            var main = await s.Cdp.CallAsync("Page.createIsolatedWorld", new JsonObject { ["frameId"] = s.MainTarget, ["worldName"] = "hbchat-pick" }, ct);
+            var painted = await s.Cdp.CallAsync("Runtime.evaluate", new JsonObject
+            {
+                ["contextId"] = (int)main["executionContextId"]!, ["returnByValue"] = true,
+                ["expression"] = "performance.getEntriesByName('first-paint').length > 0 || document.readyState === 'complete'",
+            }, ct);
+            if ((bool?)painted["result"]?["value"] is not true) return NoPick(ViewChanged);
+            s.PaintedPage = page;
         }
         // 굴린 만큼 더한다 — 이 명령은 화면이 아니라 문서에서의 자리를 받는다
         var at = await s.Cdp.CallAsync("DOM.getNodeForLocation", new JsonObject
@@ -306,12 +319,16 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                 var points = quads["quads"]!.AsArray().SelectMany(q => q!.AsArray()).Select(v => (double)v!).ToList();
                 if (points.Count > 0) (left, top) = (points.Where((_, i) => i % 2 == 0).Min() - read.Base[0], points.Where((_, i) => i % 2 == 1).Min() - read.Base[1]);
             }
+            var url = s.Url;
+            if (s.Page != page) return NoPick(ViewChanged); // 읽는 사이 옮겨 갔다 — 새 페이지의 것이거나, 앞 페이지의 것에 새 주소가 붙는다
             return new(null, [.. read.Items.Select(e => new PickedJson(PickedElement.Label(e),
                 (left + e.Rect[0]) / width, (top + e.Rect[1]) / height, e.Rect[2] / width, e.Rect[3] / height,
-                press ? PickedElement.Text(e, left + e.Rect[0], top + e.Rect[1], width, height, s.Url, inFrame ? read.Url : null) : null))]);
+                press ? PickedElement.Text(e, left + e.Rect[0], top + e.Rect[1], width, height, url, inFrame ? read.Url : null) : null))]);
         }
         finally { _ = Safe(s.Cdp.CallAsync("Runtime.releaseObjectGroup", new JsonObject { ["objectGroup"] = group })); }
     }
+
+    private const string ViewChanged = "화면이 바뀌었어요. 다시 눌러 주세요.";
 
     private static BrowserPickJson NoPick(string why) => new(why, []);
 
@@ -508,6 +525,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                     catch (FormatException) { }
                     break;
                 case "Page.frameNavigated" when p is not null && p["frame"] is JsonObject main && main["parentId"] is null:
+                    s.Page++; // 주소보다 먼저 — 새 주소를 읽은 쪽은 번호도 바뀐 것을 본다
                     s.Url = main["url"]?.GetValue<string>();
                     s.Shown = null; // 새 페이지를 그리기 전까지 곁칸에는 앞 페이지가 보인다
                     _ = UpdateTitle(s);
@@ -671,6 +689,10 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         public volatile byte[]? LastFrame;
         /// <summary><see cref="LastFrame"/>을 그린 때의 화면 크기와 굴린 자리. 다른 페이지로 옮긴 뒤 새 그림이 오기 전이면 null.</summary>
         public volatile ShownView? Shown;
+        /// <summary>다른 페이지로 옮길 때마다 느는 번호.</summary>
+        public volatile int Page;
+        /// <summary>화면에 그려진 것을 확인한 페이지의 <see cref="Page"/> — 페이지마다 한 번만 묻는다.</summary>
+        public volatile int PaintedPage = -1;
         public volatile Task? Fresh;
         public string? Dialog;
         private TaskCompletionSource _load = new(TaskCreationOptions.RunContinuationsAsynchronously);

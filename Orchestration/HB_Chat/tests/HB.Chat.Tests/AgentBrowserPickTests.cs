@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 
 namespace HB.Chat.Tests;
@@ -125,6 +127,7 @@ public sealed class AgentBrowserPickTests : IDisposable
                 : path.StartsWith("/first", StringComparison.Ordinal) ? FirstPage
                 : path.StartsWith("/held", StringComparison.Ordinal) ? HeldPage
                 : path.StartsWith("/loading", StringComparison.Ordinal) ? LoadingPage
+                : path.StartsWith("/empty", StringComparison.Ordinal) ? "<!doctype html><meta charset=utf-8>"
                 : MainPage.Replace("PORT", Port.ToString());
             if (path.StartsWith("/slow", StringComparison.Ordinal)) await _slow.Task.WaitAsync(_stop.Token);
             var body = Encoding.UTF8.GetBytes(page);
@@ -266,6 +269,40 @@ public sealed class AgentBrowserPickTests : IDisposable
         _slow.SetResult();
         await open;
         Assert.StartsWith("button#second", (await PickAsync(50, 50)).Picks[0].Label);
+    }
+
+    /// <summary>앞 페이지의 그림이 옮긴 뒤에 늦게 와도 마찬가지다. 저절로는 드물게만 그렇게 되어, 그 그림이 남기는 값을 손으로 넣는다.</summary>
+    [Fact]
+    public async Task Pick_WhenOldPictureComesLate_NeverPicksNewPage()
+    {
+        if (AgentBrowser.FindInstalled() is null) return;
+        await OpenAsync("/first");
+        Assert.StartsWith("button#first", (await PickAsync(50, 50)).Picks[0].Label);
+        var session = ((IDictionary)typeof(AgentBrowser).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_browser)!)[Room]!;
+        var (shown, page) = (session.GetType().GetField("Shown")!, session.GetType().GetField("Page")!);
+        var (old, first) = (shown.GetValue(session)!, (int)page.GetValue(session)!);
+        var open = OpenAsync("/held");
+        for (var i = 0; i < 400 && (int)page.GetValue(session)! == first; i++) await Task.Delay(50);
+        for (var sw = Stopwatch.StartNew(); sw.Elapsed < TimeSpan.FromSeconds(1); await Task.Delay(30))
+        {
+            shown.SetValue(session, old);
+            Assert.Empty((await _browser.PickAsync(Room, 0.03, 0.06, false, default)).Picks);
+        }
+        Assert.False(open.IsCompleted);
+        _slow.SetResult();
+        await open;
+        Assert.StartsWith("button#second", (await PickAsync(50, 50)).Picks[0].Label);
+    }
+
+    /// <summary>그릴 것이 없는 페이지도 다 열리면 짚을 수 있다.</summary>
+    [Fact]
+    public async Task Pick_OnEmptyPage_Works()
+    {
+        if (AgentBrowser.FindInstalled() is null) return;
+        await OpenAsync("/first");
+        Assert.StartsWith("button#first", (await PickAsync(50, 50)).Picks[0].Label);
+        await OpenAsync("/empty");
+        Assert.Null((await PickAsync(50, 50)).Why);
     }
 
     /// <summary>굴리거나 크기를 바꾼 뒤: 옛 그림을 보고 누른 것은 거절하고 새 그림을 오게 한다. 새 그림이 오면 굴린 만큼 맞춰 잡는다.</summary>
