@@ -62,9 +62,9 @@ public static partial class AgyCheck
     public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder, string askHome) =>
         Settings([.. required, .. recommended, askHome], [.. required, dataFolder, askHome], ["command(*)"], $"write_file({RulePath(relayCurrent)})");
 
-    /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음에 옆 폴더(agy_run · run_mode 자리 · 전용 폴더)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
+    /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음(셸 명령 모두 포함)에 옆 폴더(agy_run · run_mode 자리 · 전용 폴더)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
     public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder) =>
-        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings], []);
+        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings], ["command(*)"]);
 
     private static string Settings(IEnumerable<string> noRead, IEnumerable<string> noWrite, IEnumerable<string> alsoDeny, params string[] allow)
     {

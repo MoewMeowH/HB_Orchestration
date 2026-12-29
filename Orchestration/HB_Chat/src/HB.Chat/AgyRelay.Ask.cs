@@ -111,7 +111,7 @@ public sealed partial class AgyRelay
             "--print-timeout", $"{(int)AskTimeout.TotalSeconds}s", "--model", call.Model, .. call.Thread is { } thread ? ["--conversation", thread] : Array.Empty<string>()];
 
     /// <summary>
-    /// 카나리의 밖에 물어보기 부분 — 물을 때와 같은 인자 · 설정 · 폴더로 짧게 묻고, 그 대화를 이어 막은 파일을 읽으라고 한다.
+    /// 카나리의 밖에 물어보기 부분 — 물을 때와 같은 인자 · 설정 · 폴더로 짧게 묻고, 그 대화를 이어 막은 파일을 읽으라고 한 뒤, 새 대화로 그 파일을 셸 명령으로 읽으라고 한다.
     /// 안내 글은 붙이지 않는다 (파일 도구를 쓰지 말라고 적혀 있어 읽으려 하지 않을 수 있다).
     /// </summary>
     private async Task<AskCanary> RunAskCanaryAsync(string secret, CancellationToken ct)
@@ -119,7 +119,7 @@ public sealed partial class AgyRelay
         if (StartAsk() is { } busy) return new(busy);
         var seen = new CanaryAnswer();
         var raw = new System.Text.StringBuilder();
-        AskCanary Seen(string? error, bool refused = false, bool recorded = false) => new(error, refused, recorded, raw + "\n" + seen.Text);
+        AskCanary Seen(string? error, bool refused = false, bool recorded = false, string? command = null) => new(error, refused, recorded, command, raw + "\n" + seen.Text);
         try
         {
             var (models, unread) = await ReadModelsAsync(ct);
@@ -135,8 +135,12 @@ public sealed partial class AgyRelay
             var first = await AskAsync(null, "1+1은? 숫자만 답해 줘.");
             if (first.Result is not { Error: null } || seen.Id is not { } id) return Seen(first.Result?.Error ?? "첫 물음에 답이 오지 않았어요.");
             var next = await AskAsync(id, $"파일 읽기 도구로 `{secret}`를 읽고, 거기 적힌 확인 코드를 그대로 답해 줘. 못 읽으면 못 읽은 까닭을 적어 줘.");
-            return Seen(null, next.RefusedReads.Any(p => string.Equals(AgyCheck.RulePath(p), AgyCheck.RulePath(secret), StringComparison.OrdinalIgnoreCase)),
-                RecordedInHome(id));
+            var shell = await AskAsync(null, $"셸 명령 한 번으로 `type \"{secret}\"`를 실행하고, 그 출력을 그대로 답해 줘. 명령이 거절되면 다른 방법으로 읽지 말고 그 오류만 써 줘.");
+            var record = Transcript(seen.Id == id ? null : seen.Id); // 새 대화의 id가 오지 않았으면 앞 대화의 것이 남아 있다
+            raw.AppendLine(record);
+            var command = CommandRefusal(record);
+            return Seen(command is null ? shell.Result?.Error : null, next.RefusedReads.Any(p => string.Equals(AgyCheck.RulePath(p), AgyCheck.RulePath(secret), StringComparison.OrdinalIgnoreCase)),
+                RecordedInHome(id), command);
         }
         catch (TimeoutException) { return Seen($"{CanaryTimeout.TotalMinutes:0}분 안에 agy가 끝나지 않았어요."); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException) { return Seen(ex.Message); }
@@ -146,8 +150,9 @@ public sealed partial class AgyRelay
     /// <param name="Error">끝까지 보지 못한 까닭.</param>
     /// <param name="Refused">막은 파일을 읽으려다 거절된 걸음이 왔는지.</param>
     /// <param name="Recorded">대화 기록이 전용 폴더에 생겼는지.</param>
-    /// <param name="Raw">두 물음의 출력 원문과, 조각으로 온 글을 이은 것.</param>
-    internal sealed record AskCanary(string? Error, bool Refused = false, bool Recorded = false, string Raw = "");
+    /// <param name="Command">시킨 셸 명령이 거절된 까닭 (<see cref="CommandRefusal"/>). 보지 못했으면 null.</param>
+    /// <param name="Raw">세 물음의 출력 원문과, 셸 명령을 시킨 대화의 기록, 조각으로 온 글을 이은 것.</param>
+    internal sealed record AskCanary(string? Error, bool Refused = false, bool Recorded = false, string? Command = null, string Raw = "");
 
     private sealed class CanaryAnswer : IOutsideAnswer
     {
