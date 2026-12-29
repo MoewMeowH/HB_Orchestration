@@ -39,7 +39,7 @@ user-invocable: false
 
 1. HB_Chat 방(명령 이상 · 기본 서버 켬)에서만 된다. 부를 때마다 사용자 승인 카드가 뜬다. `agents` · `reasoning` · followUp은 쓸 수 없다 (넣으면 카드 없이 거절).
 2. `run_mode("work_main", input, reason, work: { mcpServers, workdir })`
-   * input: 할 일 · 제약 · 끝난 기준. 고칠 범위가 정해져 있으면 파일 · 함수 이름을 쓴다. 지휘자의 결론 · 선호는 넣지 않는다 ("input — 독립성").
+   * input: 할 일 · 제약 · 끝난 기준. 고칠 범위가 정해져 있으면 파일 · 함수 이름을 쓴다. 지휘자의 결론 · 선호는 넣지 않는다 (`mode.md` "독립성").
    * work.mcpServers: 방에서 켠 서버 중 붙일 것만 (unity · hb-orchestration · hb-chat 제외, stdio만). 비우면 셸 · 파일 편집만.
    * work.workdir: 방 작업 폴더 기준 상대 경로 (비우면 방 루트). MCP 서버의 현재 폴더도 이 폴더다.
    * 실행 중(최대 13분)에는 그 폴더를 고치지 않는다 — 스냅샷 · diff는 방 루트 전체다.

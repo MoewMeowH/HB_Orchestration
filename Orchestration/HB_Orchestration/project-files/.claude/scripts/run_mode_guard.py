@@ -269,13 +269,13 @@ def check(data: dict, today: datetime.date | None = None) -> None:
     origin = []
     if defects:
         if DIFF_BODY.search(text):
-            deny('input에 diff 본문이 있다 — CLAUDE.md "diff는 파일로": python -I .claude/scripts/review_prep.py <주제>로 만들고 그 출력의 항목을 context 맨 앞에 넣는다.')
+            deny('input에 diff 본문이 있다 — mode.md "diff는 파일로": python -I .claude/scripts/review_prep.py <주제>로 만들고 그 출력의 항목을 context 맨 앞에 넣는다.')
         ctx = by_key.get('context') or []
         if isinstance(ctx, str):
             ctx = json.loads(ctx)
         paths = [str(c.get('path') or '') for c in ctx if isinstance(c, dict)]
         if any(p.lower().endswith('.diff') for p in paths) and not paths[0].lower().endswith('.diff'):
-            deny('context에 .diff 파일이 있는데 첫 항목이 아니다 — diff 파일을 context 첫 항목으로 둔다 (CLAUDE.md "diff는 파일로").')
+            deny('context에 .diff 파일이 있는데 첫 항목이 아니다 — diff 파일을 context 첫 항목으로 둔다 (mode.md "diff는 파일로").')
         origin = [p for p in paths if ORIGIN_PATH.search(p.replace('\\', '/'))]
 
     if new_review:
@@ -295,7 +295,7 @@ def check(data: dict, today: datetime.date | None = None) -> None:
     if origin:
         try:  # 경고만 한다 — 알리다 실패해도(UTF-8로 못 쓰는 경로 등) 막지 않는다
             warn('H3', 'review-origin-context', f"결함 리뷰 {mode}({kind})의 context에 요청 · 계획서 · 작업 로그가 있다: {', '.join(origin[:3])} — "
-                 'CLAUDE.md "input — 독립성": 결함 리뷰에는 요청 · 계획서 원문을 넣지 않는다 (원문 자료는 방향 리뷰에만). '
+                 'mode.md "독립성": 결함 리뷰에는 요청 · 계획서 원문을 넣지 않는다 (원문 자료는 방향 리뷰에만). '
                  '꼭 함께 줘야 하면 input 첫 줄에 "코드 결함 찾기가 먼저, 원문은 결함인가 의도인가를 가를 때만 참고"를 쓴다.', 'PreToolUse')
         except Exception:
             pass

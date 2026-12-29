@@ -12,7 +12,7 @@
   - 못 여는 폴더는 예외 → 막는다.
 - 경로 해석은 '이 프로젝트 subagent_in/ 밖' 검사에만 쓴다 (다른 프로젝트 · ..): 밖이면 막는다.
 - 실패하면 막는다: 통과 판정일 때만 exit 0, 그 밖(예외 포함)은 exit 2. python이 없거나 스크립트를 못 찾으면 훅 명령의 `|| exit 2`가 막는다.
-- 검사 뒤에 생긴 파일은 못 막는다 — 부르기 전에 복사를 끝내고, 도는 동안 subagent_in/에 복사하지 않는다 (CLAUDE.md 서브에이전트 입력 규칙).
+- 검사 뒤에 생긴 파일은 못 막는다 — 부르기 전에 복사를 끝내고, 도는 동안 subagent_in/에 복사하지 않는다 (subagent-rules.md "입력").
 - 입력 준비물 (Agent · Task의 subagent_type, SendMessage는 보지 않음 — 폴더는 처음 부를 때 봤다):
   - self · security-reviewer: 위임 메시지에 실제로 있는 subagent_in/<폴더>가 있어야 하고, 그 폴더에 REVIEW_GUIDELINES.md가 있어야 한다.
 - web-searcher 위임 메시지(밖으로 나가는 검색어의 원천)와 모든 SendMessage 글(받는 쪽 종류를 알 수 없음): 비밀 · 개인 값 · 프로젝트 패턴 ·
