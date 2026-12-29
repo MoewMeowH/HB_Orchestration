@@ -234,6 +234,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>대화를 요약하는 중인지 · 이 턴이 마지막으로 움직인 때 (<see cref="MoveKinds"/>, Environment.TickCount64).</summary>
         public bool Compacting;
         public long MovedAt;
+
+        /// <summary>앱이 쉬는 동안 스스로 건 압축 턴인지 · 압축을 걸어 본 답의 끝 (<see cref="RoomHub.CompactWhenIdle"/>). 잠금 안에서.</summary>
+        public bool Quiet;
+        public DateTimeOffset? CompactTried;
+
         /// <summary>이 턴의 경고 — 여럿이면 줄바꿈으로 이어 다 보인다 (화면 칸은 하나).</summary>
         public string? Notice;
         public readonly List<Channel<LiveEvent>> Subscribers = [];
@@ -587,7 +592,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <summary>실행 중 · 방금 끝난 턴의 표정 (방 잠금 안에서 부른다). 쉬는 방이면 null.</summary>
     private static Face? LiveFace(Live live, bool transient)
     {
-        if (live.Busy)
+        if (live is { Busy: true, Quiet: false })
             return live.Cards.WaitingFace ?? live.Phase;
         if (transient && live.LastEnd is { } end && DateTimeOffset.Now - end.At < EndFaceFor) return EndFace(end.Outcome);
         return null;
@@ -603,7 +608,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <summary>표정이 바뀌면 방 화면에 face 알림 (잠금 안에서 부른다). 도구는 이름이 바뀔 때마다 (Text = 도구 이름).</summary>
     private void SetFace(Live live, Face face, string? tool = null)
     {
-        if (live.Phase == face && tool is null) return;
+        if (live.Quiet || live.Phase == face && tool is null) return;
         live.Phase = face;
         Broadcast(live, new LiveEvent("face") { Face = face.ToString(), Text = tool });
     }
@@ -920,7 +925,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             IReadOnlyList<string>? reports = null;
             IReadOnlyList<TodoTold>? todos = null;
             var shell = false;
-            var (fromLead, resume) = (false, false);
+            var (fromLead, resume, quiet) = (false, false, false);
             CancellationTokenSource cts;
             lock (live.Gate)
             {
@@ -930,7 +935,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 if (auto is null && !_disposed && live.Generation == generation) auto = TakeAutoTurn(live, generation);
                 if (auto is null && (live.Generation != generation || live.Pending.Count == 0 || _disposed))
                 {
-                    live.Busy = false;
+                    (live.Busy, live.Quiet) = (false, false);
                     live.Current = null;
                     live.Cts = null;
                     live.Tool = null;
@@ -944,6 +949,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     }
                     Broadcast(live, new LiveEvent("idle") { Busy = false });
                     CheckUnityWhenIdle(live);
+                    CompactWhenIdle(live);
                     if (!_disposed) _ = Task.Run(() => DeliverFor(roomId));
                     return;
                 }
@@ -953,7 +959,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     live.CurrentPick = live.Pending[0].Pick;
                     reports = live.Pending[0].Reports;
                     (todos, shell) = (live.Pending[0].Todos, live.Pending[0].Shell);
-                    (fromLead, resume) = (live.Pending[0].FromLead, live.Pending[0].Resume);
+                    (fromLead, resume, quiet) = (live.Pending[0].FromLead, live.Pending[0].Resume, live.Pending[0].Quiet);
                     live.Running = live.Pending[0].Kept ? live.Pending[0] : null;
                     live.Pending.RemoveAt(0);
                 }
@@ -964,8 +970,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 }
                 live.PickUsed = false;
                 live.Heard = text is null;
-                live.Current = text;
-                (live.Said, live.Resuming, live.CutSaved) = (text is not null && reports is null, text is not null && resume, false);
+                live.Quiet = quiet;
+                live.Current = quiet ? null : text; // 사용자가 쓴 말이 아니다
+                (live.Said, live.Resuming, live.CutSaved) = (text is not null && reports is null && !quiet, text is not null && resume, false);
                 live.StartedAt = DateTimeOffset.Now;
                 live.Reports = reports;
                 live.Todos = todos;
@@ -973,8 +980,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.Tool = null;
                 live.Compacting = false;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
-                live.Notice = null;
-                (live.Unity, live.UnityRun) = (null, null); // 화면은 답하는 동안 줄을 숨긴다 — 여기서 알리면 start가 기록 받기를 기다린다
+                // 앱이 건 요약은 지우지 않는다 — 앞 답의 것이고 아직 보지 못했을 수 있다
+                if (!quiet) (live.Notice, live.Unity, live.UnityRun) = (null, null, null); // Unity 줄: 화면은 답하는 동안 줄을 숨긴다 — 여기서 알리면 start가 기록 받기를 기다린다
                 if (text is not null) SaveQueue(live);
                 cts = live.Cts = new CancellationTokenSource();
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
@@ -983,12 +990,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     live.BgTasks = [];
                     live.Subagents.Clear();
                 }
-                Broadcast(live, QueueEvent("start", live) with { Prompt = text });
+                Broadcast(live, QueueEvent("start", live) with { Prompt = live.Current });
+                if (quiet && live.Notice is { } left) Broadcast(live, new LiveEvent("notice") { Text = left }); // 화면은 start에서 숨긴다
                 RestLine(live); // 화면은 턴 시작에 진행 칸을 비운다 — 쉬는 실행의 작업 줄을 다시 보인다
                 SubagentLines(live);
                 SetFace(live, Face.Thinking);
             }
 
+            var tokens = store.Get(roomId)?.ContextTokens;
             DeleteWorkApproval(roomId); // 쓰이지 않은 작업 승인은 턴을 넘기지 않는다 (앱이 죽었다 켜진 뒤 남은 것도)
             RunResult result;
             var crashed = false;
@@ -1027,6 +1036,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
             EndRedo(roomId);
             SettleCut(live, result);
+            if (quiet) NoteCompacted(live, result, tokens);
 
             // live.Cts를 잠금 안에서 먼저 비운 뒤 Dispose한다: Stop · Dispose가 해제된 CTS에 Cancel하지 않게.
             lock (live.Gate)
@@ -1043,15 +1053,16 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 }
                 else KeepRunningSubagents(live);
                 EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
-                live.LastEnd = new(result.Ok ? TurnOutcome.Ok : result.Cancelled ? TurnOutcome.Stopped : TurnOutcome.Failed, DateTimeOffset.Now);
+                // 앱이 건 압축은 답이 아니다 — 앞 답의 끝을 그대로 둬 알림 · 표정이 다시 나가지 않게
+                if (!quiet) live.LastEnd = new(result.Ok ? TurnOutcome.Ok : result.Cancelled ? TurnOutcome.Stopped : TurnOutcome.Failed, DateTimeOffset.Now);
                 live.Phase = Face.Idle; // 다음 턴의 start가 생각 중으로 바꾼다
-                var endText = result.Cancelled && live.Interrupted ? "멈추고 보내기로 멈춤" : result.Error;
+                var endText = result.Cancelled && live.Interrupted ? "멈추고 보내기로 멈춤" : quiet && result is { Ok: false, Cancelled: false } ? "쉬는 동안 대화를 요약하지 못했어요: " + result.Error : result.Error;
                 live.Interrupted = false;
                 Broadcast(live, new LiveEvent("end")
                 {
-                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
+                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = quiet ? null : EndFace(live.LastEnd!.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window, Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
-                    Prompt = result.NotStarted && reports is null && (todos is null || shell) && !fromLead && !resume ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
+                    Prompt = result.NotStarted && reports is null && (todos is null || shell) && !fromLead && !resume && !quiet ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
@@ -1684,26 +1695,28 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // 중지 · 실패한 첫 턴도 — 비워 두면 그 방을 열 때까지 새 답이 안 읽음에 세지지 않는다. 기록을 못 읽었으면 다음 턴에 다시
         var forkRead = room.ReadUpTo is null && size is not null ? ForkReadUpTo(room.SessionId) : null;
         _rooms.TryGetValue(room.Id, out var live);
+        var quiet = live is { Quiet: true }; // 앱이 건 압축 — 크기만 새로 적고 앞 답의 때 · 결과는 그대로
         try
         {
             store.Update(room.Id, r => r with
             {
-                LastRunAt = DateTimeOffset.Now,
+                LastRunAt = quiet ? r.LastRunAt : DateTimeOffset.Now,
                 // 갈래는 한 번만: 성공했거나 이 방의 세션 기록이 생겼으면(중지돼도 CLI가 이미 갈라 썼다) 다음부터는 resume이다
                 ForkOf = forked || size is not null ? null : r.ForkOf,
                 // 갈래가 끝나면 이어받은 말은 읽은 것으로 — 이번 턴의 답만 안 읽음에 세진다
                 ReadUpTo = forkRead is { } f && r.ReadUpTo is null ? f : r.ReadUpTo,
                 // 사용자가 멈춘 실행은 실패가 아니다 — 목록의 "실패" 표시 · 방의 "마지막 실행 실패" 줄에 남기지 않는다 (2-2 a 실제 확인에서 발견).
-                LastError = result.Ok || result.Cancelled ? null : result.Error,
+                LastError = quiet ? r.LastError : result.Ok || result.Cancelled ? null : result.Error,
                 TotalCostUsd = result.CostUsd ?? r.TotalCostUsd,
                 ContextTokens = result.ContextTokens is 0 ? null : result.ContextTokens ?? r.ContextTokens,
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
-                Cut = live is null ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
+                RunCompacts = false,
+                Cut = live is null || quiet ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
                 RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)
-                Status = result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,
+                Status = !quiet && result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,
             });
             if (live is not null) live.CutSaved = true;
         }
@@ -1863,6 +1876,9 @@ public sealed record QueuedMessage(string Id, string Text)
     /// <summary>끊긴 답을 잇는 말 (<see cref="RoomHub.Continue"/>).</summary>
     internal bool Resume { get; init; }
 
+    /// <summary>앱이 쉬는 동안 건 압축 (<see cref="RoomHub.CompactWhenIdle"/>) — 사용자 말이 아니다.</summary>
+    internal bool Quiet { get; init; }
+
     /// <summary>지휘자가 지금 턴의 말을 받으면 그 답에 넣을 말 (<see cref="RoomHub.Steer"/>).</summary>
     internal bool SteerSoon { get; init; }
 
@@ -1870,7 +1886,7 @@ public sealed record QueuedMessage(string Id, string Text)
     public bool CanSteer => Pick is null && !FromLead && Kept && !Text.TrimStart().StartsWith('/');
 
     /// <summary>앱이 꺼져도 "보내지 못한 말"로 남길 말인지.</summary>
-    internal bool Kept => Reports is null && !Resume && (Todos is null || Shell);
+    internal bool Kept => Reports is null && !Resume && !Quiet && (Todos is null || Shell);
 }
 
 /// <summary>방 목록에 보일 실행 상태.</summary>

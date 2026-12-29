@@ -399,7 +399,8 @@ public sealed partial class RoomHub
     /// <summary>방 색인에 턴 시작 시각을 적는다 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
     private void MarkRunStarted(Room room)
     {
-        try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
+        var compacts = _rooms.TryGetValue(room.Id, out var live) && live.Quiet;
+        try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now, RunCompacts = compacts }); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
     }
 

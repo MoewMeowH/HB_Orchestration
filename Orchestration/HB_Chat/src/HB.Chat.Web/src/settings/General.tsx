@@ -15,6 +15,7 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
   const { data, error, setData, reload } = useJson<GeneralJson>("/Settings?handler=GeneralJson", active, 0);
   const theme = useSave(reload);
   const notify = useSave(reload);
+  const compact = useSave(reload);
   const pickTheme = usePick(theme, (value) => { if (data) void saveShown(theme, setData, { theme: data.theme }, { theme: value }, "Theme", { theme: value }).then((ok) => { if (ok) onTheme(); }); });
   if (!data) return <Loading error={error} onRetry={reload} />;
   const nameOf = (value: string) => themeNames[value] ?? data.themes.find((t) => t.value === value)?.label ?? value;
@@ -35,6 +36,11 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
       <Section title="데스크톱 알림" desc="Windows 알림 센터에 어디까지 보일지 정해요." save={notify}>
         <SwitchRow title="알림에 답 앞부분 보이기" badge={<Badge kind="warn">회사에서는 끄기</Badge>} sub="'답 끝' · '실패' 알림에 답 앞 80자가 보이고 알림 센터에 남아요. 승인 · 질문 알림은 늘 방 제목만 보여요."
           name="notifyBody" checked={data.notifyBody} onChange={(on) => void saveShown(notify, setData, { notifyBody: !on }, { notifyBody: on }, "Notify", { notifyBody: String(on) })} />
+      </Section>
+      <Section title="긴 대화" desc="대화가 길어지면 앞 내용을 요약해 이어 가요." warn={!!data.idleCompactError} save={compact} also="압축 컨텍스트 요약 compact">
+        <SwitchRow title="쉬는 동안 미리 요약하기" sub="Claude 방의 대화가 15만 토큰을 넘으면, 답이 끝나고 1분 동안 새 말이 없을 때 미리 요약해요. 답하는 도중에 멈추는 일이 줄어요."
+          checked={data.idleCompact} disabled={!!data.idleCompactError} onChange={(on) => void saveShown(compact, setData, { idleCompact: !on }, { idleCompact: on }, "IdleCompact", { on: String(on) })} />
+        {data.idleCompactError && <Warn>idle-compact.json을 읽지 못해 미리 요약하지 않아요 (덮어쓰지 않음): {data.idleCompactError}</Warn>}
       </Section>
       <Profiles data={data} setData={setData} reload={reload} />
       <SnippetList data={data} setData={setData} reload={reload} />

@@ -1,5 +1,6 @@
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using static HB.Chat.Tests.ReactPagesTests;
 using static HB.Chat.Tests.ReactScreenTests;
 
@@ -57,7 +58,7 @@ public sealed class ReactSettingsTests(ChatApp app, ChatBrowser browser) : IClas
         Assert.Equal("", await page.EvalAsync<string>($"document.querySelector('{Find}').value"));
         Assert.True(await page.EvalAsync<bool>($"document.activeElement === document.querySelector('{Find}')"));
         Assert.Equal("다른 글", await page.EvalAsync<string>("document.querySelector('form.add-form [name=text]').value"));
-        Assert.StartsWith("화면 테마|데스크톱 알림|프로필", await page.EvalAsync<string>(Titles));
+        Assert.StartsWith("화면 테마|데스크톱 알림|긴 대화|프로필", await page.EvalAsync<string>(Titles));
 
         // 검색하는 중에 주소로 옮기거나 분류를 누르면 검색이 끝난다
         await TypeAsync(page, Find, "테마");
@@ -102,6 +103,23 @@ public sealed class ReactSettingsTests(ChatApp app, ChatBrowser browser) : IClas
         await ClickAsync(page, "[name=theme][value=system]");
         await page.WaitForAsync("document.querySelector('[name=theme][value=system]').checked && document.querySelector('#tab-general .ok.note')", "마지막 것");
         Assert.Equal("system", app.Services.GetRequiredService<ProfileStore>().Theme());
+    }
+
+    [ReactFact]
+    public async Task IdleCompact_IsOn_AndTurnsOff()
+    {
+        var compact = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.IdleCompact!;
+        Assert.True(compact.On);
+        const string toggle = "[...document.querySelectorAll('label.toggle')].find(l => l.textContent.includes('미리 요약하기'))?.querySelector('input')";
+        await using var page = await OpenAsync("tab-general");
+        await page.WaitForAsync($"{toggle}?.checked === true", "켜져 있음", ChatPage.TurnWait);
+        await page.EvalAsync<bool>($"{toggle}.scrollIntoView({{ block: 'center' }}), true");
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "idle-compact-setting.png"));
+        await page.EvalAsync<bool>($"{toggle}.click(), true");
+        var until = DateTime.UtcNow + ChatPage.TurnWait;
+        while (compact.On && DateTime.UtcNow < until) await Task.Delay(50);
+        Assert.False(compact.On);
+        Assert.Null(compact.Set(true));
     }
 
     /// <summary>한 탭을 받지 못했으면 '없다'고만 하지 않는다. 요약을 못 받으면 짐작한 상태 대신 무엇이 있는지만 보인다.</summary>

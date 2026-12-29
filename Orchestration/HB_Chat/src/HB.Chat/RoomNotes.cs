@@ -45,6 +45,9 @@ public sealed class RoomNotes(Func<string> dataFolder)
     /// <summary>정리 표시를 쓸 때의 도구 이름 (승인 기록 tool 칸).</summary>
     public const string BackgroundTool = "백그라운드";
 
+    /// <summary>쉬는 동안 앱이 대화를 요약한 줄 — 요약 칸 없이 글 그대로.</summary>
+    public const string CompactTool = "쉬는 동안 요약";
+
     /// <summary>터미널 시작 · 끝 줄의 도구 이름. 시작 카드 결과는 "터미널"로 따로 남는다.</summary>
     public const string TerminalTool = "터미널 상태";
 
@@ -154,12 +157,12 @@ public sealed class RoomNotes(Func<string> dataFolder)
                 return (room, new RoomNote(at, decision, false) { Room = Str(e, "summary") is { } opened && RoomStore.IsRoomId(opened) ? opened : null });
             var text = tool switch
             {
-                BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool => decision,
+                BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool or CompactTool => decision,
                 ApprovalRequest.PlanTool => "계획 " + (decision == "허용" ? "승인" : decision),
                 _ => summary.Length > 0 ? $"승인 {decision} — {tool}: {summary}" : $"승인 {decision} — {tool}",
             };
             // "항상 허용"은 없앤 단추의 옛 기록. 고쳐 허용한 카드(모델 선택 · 새 방)는 "허용 (…)"로 남는다
-            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomCards.TurnAllowLabel)
+            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool or CompactTool) && decision is not ("허용" or "항상 허용" or RoomCards.TurnAllowLabel)
                 && !decision.StartsWith("허용 (", StringComparison.Ordinal);
             return (room, new RoomNote(at, text, denied));
         }

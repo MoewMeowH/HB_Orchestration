@@ -39,6 +39,7 @@
 #   use <tokens>          answer 'used' with that context size in the assistant usage
 #   compact [<tokens>]    compact the talk (2.1.358 probe: a manual /compact has no usage after the boundary); with <tokens> the turn goes on like after an auto compact
 #   compactfile <file>    compact the talk; the compacting lasts until <file> exists (2.1.358 probe: status compacting, then status null with compact_result, then the boundary)
+#   /compact              compact the talk like the real command. Files in the working folder decide how: 'compact-fail' -> a failed result; 'compact-hold' -> lasts until 'compact-go' exists
 #   lateanswer <file> <word>  write one JSON line and exit at once; a program we leave behind answers <word> on our stdout once <file> exists
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
@@ -217,6 +218,14 @@ function StartUserTurn {
         'compactfile' {
             Emit '{"type":"system","subtype":"status","status":"compacting"}'
             $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Compact = $true; $script:turn.Text = 'compacted'
+        }
+        '/compact' {
+            if (Test-Path -LiteralPath 'compact-fail') { $script:turn.Fail = $true; $script:turn.Text = 'Not enough messages to compact.' }
+            else {
+                Emit '{"type":"system","subtype":"status","status":"compacting"}'
+                $script:turn.Compact = $true; $script:turn.Text = ''
+                if (Test-Path -LiteralPath 'compact-hold') { $script:turn.End = [long]::MaxValue; $script:turn.EndFile = 'compact-go' }
+            }
         }
         'die' { [Console]::Error.WriteLine('fake died'); exit 3 }
         default { $script:turn.Text = 'echo ' + $body }

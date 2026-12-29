@@ -28,6 +28,9 @@ public sealed record Room
     /// </summary>
     public DateTimeOffset? RunStartedAt { get; init; }
 
+    /// <summary>그 실행이 앱이 쉬는 동안 건 압축인지 — 앱이 꺼져 끊겨도 끊긴 답이 아니다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RunCompacts { get; init; }
 
     /// <summary>
     /// 사용자가 본 마지막 말의 세션 기록 줄 번호 (<see cref="HB.Orchestration.Shared.ChatEntry.Line"/>). 안 읽은 수 = 이 줄 뒤의 지휘자 말 수.

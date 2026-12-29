@@ -10,7 +10,7 @@ public sealed record ProfileRowJson(string Key, string Label, string DefaultName
 public sealed record SnippetJson(string Name, string Text);
 
 /// <summary>설정 "일반" 탭.</summary>
-public sealed record GeneralJson(string Theme, IReadOnlyList<OptionJson> Themes, bool NotifyBody, string? ProfilesError, IReadOnlyList<ProfileRowJson> Profiles,
+public sealed record GeneralJson(string Theme, IReadOnlyList<OptionJson> Themes, bool NotifyBody, bool IdleCompact, string? IdleCompactError, string? ProfilesError, IReadOnlyList<ProfileRowJson> Profiles,
     int MaxProfileName, int MaxImageKb, IReadOnlyList<SnippetJson> Snippets, int MaxSnippetName, int MaxSnippetText, int MaxSnippets);
 
 /// <param name="Mcp">그 폴더 .mcp.json의 서버 항목 (<see cref="RepoAdder.McpState"/>).</param>
@@ -110,7 +110,7 @@ public sealed partial class SettingsModel
         }
         return Json(new SettingsSummaryJson(saved.Theme(), saved.NotifyBody(), packs.Name(saved.StickerPack()), o.AllWorkspaces.Count(), o.AllUnityProjects.Count(), AppWrites?.Ask ?? true,
             o.AppMcp?.All().Count ?? 0, PhoneAddress is null ? null : remoteDevices.All().Count,
-            Count(saved.LoadError is not null),
+            Count(saved.LoadError is not null, o.IdleCompact?.LoadError is not null),
             Count(WorkspaceLoadError is not null, UnityLoadError is not null, o.UnityCheck?.LoadError is not null, AppWrites?.LoadError is not null),
             Count(entrance.Closed is not null, remoteDevices.LoadError is not null, McpLoadError is not null, o.AppPaths?.LoadError is not null, codexSettings.LoadError is not null, outsideSettings.LoadError is not null,
                 AgyLoadError is not null || state.Enabled && agy.LastVersion is { } v && !AgyRelay.Verified(state, v))));
@@ -120,7 +120,7 @@ public sealed partial class SettingsModel
     {
         FillProfiles();
         var saved = profiles.Store;
-        return Json(new GeneralJson(saved.Theme(), [.. ProfileStore.Themes.Select(t => new OptionJson(t, ThemeName(t)))], saved.NotifyBody(), saved.LoadError,
+        return Json(new GeneralJson(saved.Theme(), [.. ProfileStore.Themes.Select(t => new OptionJson(t, ThemeName(t)))], saved.NotifyBody(), options.Value.IdleCompact?.On ?? false, options.Value.IdleCompact?.LoadError, saved.LoadError,
             [.. ProfileRows.Select(r =>
             {
                 var p = saved.Get(r.Key);

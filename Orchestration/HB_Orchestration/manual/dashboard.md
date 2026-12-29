@@ -217,7 +217,7 @@ appsettings.json을 메모장으로 직접 고쳐서 modes.json이 없는 이름
 | `Dashboard:McpConfigDir` | MCP publish 폴더 |
 | `Dashboard:ChatAppRoomsPath` | 채팅 앱의 방 목록 파일. 어느 세션이 앱의 방인지 봅니다 |
 | `Dashboard:ChatAppUrl` | 채팅 앱 주소 (앱에서 열기 링크). 기본 `http://localhost:5290` |
-| `Dashboard:ChatAutoCompactWindow` | 채팅 앱의 자동 압축 창(앱 설정 `Chat:AutoCompactWindow`)과 같은 값. 기본 283000. 앱 값을 바꾸면 같이 바꿉니다. 0이면 CLI 기본값(400000) |
+| `Dashboard:ChatAutoCompactWindow` | 채팅 앱의 자동 압축 창(앱 설정 `Chat:AutoCompactWindow`)과 같은 값. 기본 400000. 앱 값을 바꾸면 같이 바꿉니다. 0이면 CLI 기본값(400000) |
 
 ## 방 컨텍스트 구성 (`/RoomContext/{방}`)
 

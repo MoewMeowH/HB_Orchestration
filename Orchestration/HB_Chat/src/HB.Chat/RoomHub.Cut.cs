@@ -31,6 +31,11 @@ public sealed partial class RoomHub
         foreach (var room in store.All())
         {
             if (room is not { RunStartedAt: { } started, DeletedAt: null }) continue;
+            if (room.RunCompacts)
+            {
+                ForgetCompacting(room);
+                continue;
+            }
             if (Queues is { } queues && (queues.Read(room.Id) is not { } left || left.Any(m => m.Running))) continue;
             try
             {
@@ -71,7 +76,7 @@ public sealed partial class RoomHub
     /// </summary>
     private void SettleCut(Live live, RunResult result)
     {
-        if (_disposed || live.CutSaved || store.Get(live.Id) is not { } room) return;
+        if (_disposed || live.CutSaved || live.Quiet || store.Get(live.Id) is not { } room) return;
         var cut = NextCut(room.Cut, result, live.Said, live.Resuming, live.StartedAt);
         if (cut != room.Cut && SaveCut(live, cut) is { } error) Notice(live, "끊긴 답 줄을 " + error);
     }

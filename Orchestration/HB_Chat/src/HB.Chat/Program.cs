@@ -235,9 +235,12 @@ if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configur
         app.Logger.LogWarning("앱에서 더한 Unity 프로젝트(unity-projects.json)를 읽지 못했습니다: {Error}", unityError);
     foreach (var warning in chat.AppUnityProjects.LoadWarnings)
         app.Logger.LogWarning("앱에서 더한 Unity 프로젝트를 쓰지 않습니다: {Warning}", warning);
-    chat.UnityCheck = new UnityCheckStore(Path.Combine(chat.DataFolder, "unity-check.json"));
+    chat.UnityCheck = new SwitchStore(Path.Combine(chat.DataFolder, "unity-check.json"));
     if (chat.UnityCheck.LoadError is { } checkError)
         app.Logger.LogWarning("Unity 컴파일 확인 설정(unity-check.json)을 읽지 못했습니다 — 덮어쓰지 않고 확인하지 않습니다: {Error}", checkError);
+    chat.IdleCompact = new SwitchStore(Path.Combine(chat.DataFolder, "idle-compact.json"));
+    if (chat.IdleCompact.LoadError is { } compactError)
+        app.Logger.LogWarning("쉬는 동안 대화 요약 설정(idle-compact.json)을 읽지 못했습니다 — 덮어쓰지 않고 요약하지 않습니다: {Error}", compactError);
 }
 
 // 앱이 비정상 종료돼도 claude 프로세스 트리가 남지 않게 (ProcessJob). 실패해도 켜기는 한다 — 정상 종료 · 중지의 트리 종료는 그대로 돈다.

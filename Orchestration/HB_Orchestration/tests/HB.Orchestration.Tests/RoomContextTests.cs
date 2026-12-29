@@ -388,7 +388,7 @@ public sealed class RoomContextTests : IDisposable
     [Fact]
     public void Active_rooms_are_running_or_recent_and_fullest_first()
     {
-        Write(User("hi"), Answer("m1", 225_000, Say("a")));
+        Write(User("hi"), Answer("m1", 330_300, Say("a")));
         var service = Service(
             Room("bbbbbbbbbbbb", "22222222-2222-3333-4444-555555555555", 1),
             Room("cccccccccccc", "33333333-2222-3333-4444-555555555555", 1, engine: "codex"),
@@ -399,7 +399,7 @@ public sealed class RoomContextTests : IDisposable
         var active = service.Active();
 
         Assert.Equal(RoomId, active[0].Room.RoomId);
-        Assert.Equal((250_000, 0.9, true), (active[0].Limit, active[0].Fill, active[0].IsHeavy));
+        Assert.Equal((367_000, 0.9, true), (active[0].Limit, active[0].Fill, active[0].IsHeavy));
         Assert.Equal(["bbbbbbbbbbbb", "cccccccccccc", "eeeeeeeeeeee"], active.Skip(1).Select(r => r.Room.RoomId).Order());
         Assert.All(active.Skip(1), r => Assert.False(string.IsNullOrEmpty(r.Why)));
         Assert.Contains("Codex", active.Single(r => r.Room.Engine == "codex").Why);

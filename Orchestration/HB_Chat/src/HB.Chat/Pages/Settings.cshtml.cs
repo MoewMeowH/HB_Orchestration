@@ -134,6 +134,14 @@ public sealed partial class SettingsModel(
         return Page();
     }
 
+    /// <summary>쉬는 동안 대화 요약 켜기 · 끄기.</summary>
+    public IActionResult OnPostIdleCompact(bool on)
+    {
+        Error = options.Value.IdleCompact is { } compact ? compact.Set(on) : "대화 요약 설정 저장소가 준비되지 않았어요.";
+        if (Error is null) return RedirectToPage(new { done = "idle-compact" });
+        return Page();
+    }
+
     /// <summary>데스크톱 알림에 답 앞부분 보이기 저장 (체크 상자 — 끄면 값이 오지 않는다). 데스크톱 앱은 방 신호로 다시 읽는다.</summary>
     public IActionResult OnPostNotify(bool notifyBody)
     {
@@ -247,6 +255,7 @@ public sealed partial class SettingsModel(
         "renamed" => "방 이름을 바꿨어요.",
         "measure" => "실측 전용 표시를 바꿨어요 — 연결된 방은 다음 말부터 바뀐 안내를 받아요.",
         "unity-check" => "Unity 컴파일 확인을 바꿨어요 — 다음 답부터 그렇게 해요.",
+        "idle-compact" => "쉬는 동안 대화 요약을 바꿨어요.",
         "profile" => "프로필을 저장했어요.",
         "faces" => "지휘자 표정을 저장했어요.",
         "pack" => "스티커 팩을 바꿨어요.",

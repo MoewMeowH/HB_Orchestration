@@ -138,12 +138,12 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         }
         var ids = new[]
         {
-            With("반쯤", 125_000).Id, With("넘침", 300_000).Id, With("작은 모델", 125_250, r => r).Id,
+            With("반쯤", 183_500).Id, With("넘침", 380_000).Id, With("작은 모델", 125_250, r => r).Id,
             With("휴지통", 200_000, r => r with { DeletedAt = DateTimeOffset.Now }).Id, With("Codex", 200_000, r => r with { Engine = RoomEngines.Codex }).Id, app.Room("안 돈 방").Id,
         };
         app.Store.Update(ids[2], r => r with { ContextWindow = 200_000 });
         var got = (await GetAsync("/?handler=LimitsJson"))["contexts"]!.AsArray().Where(c => ids.Contains((string)c!["room"]!));
-        Assert.Equal([("넘침", 100, 250_000), ("작은 모델", 75, 167_000), ("반쯤", 50, 250_000)],
+        Assert.Equal([("넘침", 100, 367_000), ("작은 모델", 75, 167_000), ("반쯤", 50, 367_000)],
             got.Select(c => ((string)c!["title"]!, (double)c["percent"]!, (int)c["compactAt"]!)));
     }
 
@@ -302,7 +302,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.Contains("지금 빠르기면 초기화 전에 안 바닥나요", body);
         Assert.Matches("지금 빠르기면 [^.]+쯤 바닥나요", body);
         Assert.Contains("바닥나요", await page.EvalAsync<string>("document.querySelector('.limit-row .warn-text.limit-reset').textContent"));
-        Assert.StartsWith("찬 방 1 96% 240K / 250K", await page.EvalAsync<string>("document.querySelector('.context-row').innerText.replace(/\\s+/g, ' ')"));
+        Assert.StartsWith("찬 방 1 65% 240K / 367K", await page.EvalAsync<string>("document.querySelector('.context-row').innerText.replace(/\\s+/g, ' ')"));
         const string Shown = "[...document.querySelectorAll('.context-row')].filter(e => e.checkVisibility()).length";
         Assert.Equal(5, await page.EvalAsync<int>(Shown));
         await ClickAsync(page, ".contexts summary");

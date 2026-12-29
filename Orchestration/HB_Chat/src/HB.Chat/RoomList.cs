@@ -207,10 +207,13 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     public static RoomSummary Build(Room room, ChatTranscript? transcript, RoomActivity activity)
     {
         var entries = transcript?.FormatError is null ? transcript?.Entries ?? [] : [];
-        var last = entries.LastOrDefault();
+        // 뒤에 남은 압축 줄은 말이 아니다 — 앱이 쉬는 동안 요약해도 미리보기 · 마지막 시각은 앞 답의 것
+        var said = entries.Count;
+        while (said > 0 && IsCompaction(entries[said - 1])) said--;
+        var last = said > 0 ? entries[said - 1] : null;
         var lastAt = new[] { last?.Timestamp, room.LastRunAt, room.CreatedAt }.Max() ?? room.CreatedAt;
         // 서버가 요약한 중간 글은 미리보기 · 안 읽은 수에 넣지 않는다 (결정 "일반 글만 셈")
-        var shown = entries.LastOrDefault(e => !e.Narration);
+        var shown = entries.Take(said).LastOrDefault(e => !e.Narration);
         var preview = shown is null ? null
             : IsStoppedTurn(shown) ? "중지된 턴"
             : shown.Speaker == ChatSpeaker.User && RoomRelay.Speaker(shown.Text) is { } relay ? relay + ": " + Preview(RoomRelay.Body(shown.Text))
@@ -226,6 +229,11 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
         return new RoomSummary(room.Id, TitleOf(room, transcript), preview, lastAt, unread, activity,
             activity == RoomActivity.Idle && room.LastError is not null, room.Level, room.Model);
     }
+
+    /// <summary>/compact와 그 압축이 남긴 줄.</summary>
+    private static bool IsCompaction(ChatEntry e) =>
+        e.Speaker == ChatSpeaker.System && e.Text.StartsWith(ClaudeChatReader.CompactedText, StringComparison.Ordinal)
+        || e.Speaker == ChatSpeaker.User && e.Text.Trim() == "`/compact`";
 
     /// <summary>도구 이름 짧게: MCP 도구 <c>mcp__서버__도구</c>는 도구 이름만 (칩).</summary>
     public static string ShortTool(string name)

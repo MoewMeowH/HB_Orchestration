@@ -474,8 +474,8 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         var room = app.Room("토큰");
         app.Store.Update(room.Id, r => r with { ContextTokens = 999_500, ContextWindow = 1_000_000 });
         await using var page = await OpenAsync(room, "info");
-        await page.WaitForAsync("document.querySelector('#panel-info')?.textContent.includes('1M / 250K')", "컨텍스트");
-        await page.WaitForAsync("document.querySelector('.ctx')?.textContent.includes('1M / 250K')", "방 머리");
+        await page.WaitForAsync("document.querySelector('#panel-info')?.textContent.includes('1M / 367K')", "컨텍스트");
+        await page.WaitForAsync("document.querySelector('.ctx')?.textContent.includes('1M / 367K')", "방 머리");
         Assert.Contains("모델 최대 1M", await page.EvalAsync<string>("document.querySelector('.ctx').title"));
         page.AssertNoErrors();
     }

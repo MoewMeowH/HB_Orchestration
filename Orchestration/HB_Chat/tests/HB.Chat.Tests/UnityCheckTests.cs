@@ -280,8 +280,8 @@ public sealed class UnityCheckTests
     }
 }
 
-/// <summary>확인을 켜고 끄는 설정 (<see cref="UnityCheckStore"/>).</summary>
-public sealed class UnityCheckStoreTests : IDisposable
+/// <summary>켜고 끄는 설정 (<see cref="SwitchStore"/>).</summary>
+public sealed class SwitchStoreTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), "hbchat-unity-" + Guid.NewGuid().ToString("N") + ".json");
     public void Dispose() => File.Delete(_path);
@@ -289,12 +289,12 @@ public sealed class UnityCheckStoreTests : IDisposable
     [Fact]
     public void OnByDefault_AndRemembered()
     {
-        Assert.True(new UnityCheckStore(_path).On);
+        Assert.True(new SwitchStore(_path).On);
         Assert.False(File.Exists(_path));
-        Assert.Null(new UnityCheckStore(_path).Set(false));
-        Assert.False(new UnityCheckStore(_path).On);
-        Assert.Null(new UnityCheckStore(_path).Set(true));
-        Assert.True(new UnityCheckStore(_path).On);
+        Assert.Null(new SwitchStore(_path).Set(false));
+        Assert.False(new SwitchStore(_path).On);
+        Assert.Null(new SwitchStore(_path).Set(true));
+        Assert.True(new SwitchStore(_path).On);
     }
 
     [Theory]
@@ -303,7 +303,7 @@ public sealed class UnityCheckStoreTests : IDisposable
     public void Broken_IsOff_AndNotOverwritten(string text)
     {
         File.WriteAllText(_path, text);
-        var store = new UnityCheckStore(_path);
+        var store = new SwitchStore(_path);
         Assert.False(store.On);
         Assert.NotNull(store.LoadError);
         Assert.NotNull(store.Set(true));

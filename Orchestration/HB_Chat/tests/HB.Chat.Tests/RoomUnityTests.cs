@@ -32,7 +32,7 @@ public sealed class RoomUnityTests : IDisposable
             DataDir = Path.Combine(_dir, "data"), ClaudeProjectsDir = Path.Combine(_dir, "projects"), UnityCliPath = Path.Combine(_dir, "unity.exe"),
             Workspaces = new(StringComparer.OrdinalIgnoreCase) { ["ws"] = Path.Combine(_dir, "ws") },
             UnityProjects = new(StringComparer.OrdinalIgnoreCase) { ["game"] = Path.Combine(_dir, "ws", "game"), ["other"] = Path.Combine(_dir, "ws", "game2") },
-            UnityCheck = new UnityCheckStore(Path.Combine(_dir, "data", "unity-check.json")),
+            UnityCheck = new SwitchStore(Path.Combine(_dir, "data", "unity-check.json")),
         };
         _store = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
         _room = _store.Create("ws", PermissionLevel.Command, "opus", null);

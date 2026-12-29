@@ -87,7 +87,7 @@ public sealed partial class RoomHub
     /// <summary>지금 답에 말을 넣는다. 넣을 수 없는 때면 false. 방 잠금 안에서.</summary>
     private static bool TrySteer(Live live, QueuedMessage message)
     {
-        if (!message.CanSteer || !live.Heard || live.Interrupted || live.Cts is null) return false;
+        if (!message.CanSteer || live.Quiet || !live.Heard || live.Interrupted || live.Cts is null) return false;
         if (live.Session is not { Wait: { } wait } run || run.Generation != live.Generation || wait.Auto && !wait.Shown) return false;
         if (run.Proc.Steer(message.Text) is not { } uuid) return false;
         live.Steered.Add(new(message with { SteerSoon = false }, uuid));
@@ -95,7 +95,7 @@ public sealed partial class RoomHub
     }
 
     /// <summary>답하는 중이지만 지휘자가 이 턴의 말을 아직 받지 않았다 — 넣을 말은 받는 순간 넣는다 (<see cref="Heard"/>). 방 잠금 안에서.</summary>
-    private static bool BeforeHeard(Live live) => live is { Cts: not null, Heard: false, Interrupted: false };
+    private static bool BeforeHeard(Live live) => live is { Cts: not null, Heard: false, Interrupted: false, Quiet: false };
 
     /// <summary>지휘자가 이 턴의 말을 받았다 — 그동안 넣으려던 말을 차례대로 넣는다 (fits: <see cref="SettingsFit"/>). 방 잠금 안에서.</summary>
     private void Heard(Live live, bool fits)

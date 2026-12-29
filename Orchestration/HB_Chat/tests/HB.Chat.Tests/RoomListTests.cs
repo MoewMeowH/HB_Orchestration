@@ -42,6 +42,17 @@ public sealed class RoomListTests : IDisposable
         Assert.EndsWith("…", preview);
     }
 
+    /// <summary>답 뒤에 대화를 요약해도 목록은 그 답을 보인다. 요약 뒤에 온 답은 그대로 새 답이다.</summary>
+    [Fact]
+    public void Build_LooksPastTrailingCompaction()
+    {
+        ChatEntry[] compacted = [E(3, ChatSpeaker.User, "질문"), E(5, ChatSpeaker.Conductor, "답"), E(8, ChatSpeaker.System, "대화가 압축됐습니다 (앞 내용 요약)", 60), E(9, ChatSpeaker.User, "`/compact`", 60)];
+        var row = RoomList.Build(NewRoom(readUpTo: 0), Transcript(compacted), RoomActivity.Idle);
+        Assert.Equal(("답", T0, 1), (row.Preview, row.LastAt, row.Unread));
+        row = RoomList.Build(NewRoom(readUpTo: 5), Transcript([.. compacted, E(12, ChatSpeaker.Conductor, "새 답", 90)]), RoomActivity.Idle);
+        Assert.Equal(("새 답", T0.AddMinutes(90), 1), (row.Preview, row.LastAt, row.Unread));
+    }
+
     [Fact]
     public void Build_UnreadCountsConductorAfterReadUpTo()
     {

@@ -41,7 +41,7 @@ public sealed partial class RoomHub
             {
                 Face.Approval => RoomNow.Approval,
                 Face.Question => RoomNow.Question,
-                _ => live.Busy ? RoomNow.Answering : RoomNow.Idle,
+                _ => live is { Busy: true, Quiet: false } ? RoomNow.Answering : RoomNow.Idle,
             }, live.LastEnd);
     }
 

@@ -96,6 +96,7 @@ public sealed partial class RoomHub
                 var keep = result is not null && MayCheckUnity(live, name, asked) && (live.Unity is not null || result.State is not (UnityState.Off or UnityState.Starting));
                 live.Unity = keep ? new(id, name, result!) : null;
                 Broadcast(live, new LiveEvent("unity"));
+                CompactWhenIdle(live); // 확인하는 동안 미룬 요약
             }
         }, CancellationToken.None);
     }

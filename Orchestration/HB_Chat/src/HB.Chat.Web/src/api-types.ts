@@ -450,6 +450,8 @@ export interface GeneralJson {
   theme: string;
   themes: OptionJson[];
   notifyBody: boolean;
+  idleCompact: boolean;
+  idleCompactError?: string | null;
   profilesError?: string | null;
   profiles: ProfileRowJson[];
   maxProfileName: number;

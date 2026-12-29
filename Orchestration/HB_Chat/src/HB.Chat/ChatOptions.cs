@@ -100,10 +100,10 @@ public sealed class ChatOptions
     public string? SubagentEffort { get; set; } = "medium";
 
     /// <summary>
-    /// Claude 방의 자동 압축 창 (claude --autocompact, 토큰). 실제 압축은 창보다 약 3.3만 아래에서 걸린다 — 283000이면 약 25만 (CLI 기본은 창 40만 · 약 36.7만).
+    /// Claude 방의 자동 압축 창 (claude --autocompact, 토큰). 실제 압축은 창보다 약 3.3만 아래에서 걸린다 — 400000이면 약 36.7만.
     /// 0이면 넣지 않는다 (CLI 기본값). <see cref="ClaudeArgs.MinAutoCompactWindow"/>보다 작으면 그 방 실행이 오류로 끝난다.
     /// </summary>
-    public int AutoCompactWindow { get; set; } = 283_000;
+    public int AutoCompactWindow { get; set; } = 400_000;
 
     /// <summary>읽기 · 명령 단계에 붙이는 MCP 서버 이름 (작업 폴더 .mcp.json의 항목).</summary>
     public string McpServer { get; set; } = "hb-orchestration";
@@ -236,7 +236,11 @@ public sealed class ChatOptions
 
     /// <summary>코드를 고친 답 뒤의 컴파일 확인 설정 (데이터 폴더 unity-check.json). 켤 때 Program이 채운다 — 없으면 확인하지 않는다.</summary>
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_unity_check_not_bound__")]
-    public UnityCheckStore? UnityCheck { get; set; }
+    public SwitchStore? UnityCheck { get; set; }
+
+    /// <summary>쉬는 동안 대화 요약 설정 (데이터 폴더 idle-compact.json, <see cref="RoomHub.CompactWhenIdle"/>). 켤 때 Program이 채운다 — 없으면 하지 않는다.</summary>
+    [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_idle_compact_not_bound__")]
+    public SwitchStore? IdleCompact { get; set; }
 
     /// <summary>Unity CLI 실행 파일 (`unity mcp`를 띄운다). 비우면 %LOCALAPPDATA%\Unity\bin\unity.exe, 없으면 PATH의 unity.</summary>
     public string? UnityCliPath { get; set; }

@@ -117,6 +117,9 @@ public sealed class ChatResume
 /// </summary>
 public static partial class ClaudeChatReader
 {
+    /// <summary>압축한 자리에 보이는 줄의 머리.</summary>
+    public const string CompactedText = "대화가 압축됐습니다";
+
     public static ChatTranscript Read(string path, CancellationToken ct = default)
     {
         var s = new State();
@@ -293,7 +296,7 @@ public static partial class ClaudeChatReader
                         ReadAssistant(root, lineNo, ts, s);
                         break;
                     case "user":
-                        if (Bool(root, "isCompactSummary")) { s.Add(lineNo, ts, ChatSpeaker.System, "대화가 압축됐습니다 (앞 내용 요약)"); break; }
+                        if (Bool(root, "isCompactSummary")) { s.Add(lineNo, ts, ChatSpeaker.System, CompactedText + " (앞 내용 요약)"); break; }
                         ReadUser(root, lineNo, ts, s);
                         break;
                 }
