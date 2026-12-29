@@ -5,7 +5,7 @@
 ## Unity 프로젝트 쪽
 
 > **`project-files/`가 원본입니다.**
-> - Unity 프로젝트의 `CLAUDE.md` · `AGENTS.md`와 `.claude/`의 `commands` · `scripts` · `agents` · `mistakes`는 복사본으로 둡니다.
+> - Unity 프로젝트의 `CLAUDE.md` · `AGENTS.md`와 `.claude/`의 `commands` · `scripts` · `agents`는 복사본으로 둡니다.
 > - `CLAUDE.md`(Claude Code용)와 `AGENTS.md`(Codex용)는 `RULES.src.md` 하나에서 만듭니다. 원본을 고친 뒤 `python -I tools/build_rules.py`를 돌립니다.
 > - `REVIEW_GUIDELINES.md`는 처음에만 복사하고, 그 뒤로는 프로젝트 것입니다.
 > - 규칙을 고칠 때는 원본을 고친 뒤 아래 스크립트로 복사합니다. Unity 쪽에서 직접 고치면 두 벌이 갈라집니다.
@@ -72,7 +72,7 @@ python -I tools\test_add_hooks.py
 
 **동기화 대상**
 
-- `CLAUDE.md`, `AGENTS.md`, `.claude/`의 `commands/*.md` · `scripts/*.py` · `agents/*.md` · `mistakes/*.md`. 바이트가 같아야 합니다.
+- `CLAUDE.md`, `AGENTS.md`, `.claude/`의 `commands/*.md` · `scripts/*.py` · `agents/*.md`. 바이트가 같아야 합니다.
 - 비교 전에 원본 `.claude/agents/*.md`를 `check_agents.py`로 검사합니다 (tools 허용 목록 · bypass 계열 permissionMode 금지). 실패하면 아무것도 하지 않고 종료 코드 2.
 
 **`-Apply`**
@@ -197,12 +197,12 @@ Python 3.9 이상이 필요합니다. xlsx · 이미지 스크립트를 쓰려�
 
 | 종류 | 서브에이전트 | 특징 |
 |---|---|---|
-| 검토형 | `self-reviewer` · `perf-reviewer` · `security-reviewer` · `direction-reviewer` | `subagent_in/`만 읽음. 같은 출력 형식 `## 지적` · `## 자료 부족` · `## 읽은 파일` |
+| 검토형 | `self-reviewer` · `security-reviewer` · `direction-reviewer` | `subagent_in/`만 읽음. 같은 출력 형식 `## 지적` · `## 자료 부족` · `## 읽은 파일` |
 | 수집형 | `web-searcher` | 웹 검색만 |
 | 수집형 | `evidence-collector` | 요구마다 코드의 근거 위치를 모음 (`/preflight` P4 · `/self-review trace`) |
 
 - 정의에는 `tools` 허용 목록이 반드시 있습니다. 없으면 MCP 도구까지 물려받아 `run_mode`를 부를 수 있습니다.
-- 자주 하는 실수는 `.claude/mistakes/<이름>.md`에 적습니다. 입력을 준비할 때 함께 복사됩니다.
+- 자주 하는 실수는 그 정의 파일에 규칙 한 줄로 적습니다.
 
 **설정 견본**
 

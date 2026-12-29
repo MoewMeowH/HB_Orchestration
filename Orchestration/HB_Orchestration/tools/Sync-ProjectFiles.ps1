@@ -6,7 +6,7 @@
     원본 방향: project-files가 원본이고 Unity 프로젝트 쪽은 복사본이다. 규칙을 고칠 때는 원본을 고친 뒤 이 스크립트로 복사한다.
 
     파일 구분
-      동기화   CLAUDE.md, AGENTS.md(Codex 지휘자용), .claude/commands/*.md, .claude/scripts/*.py, .claude/agents/*.md, .claude/mistakes/*.md (원본 폴더에 있는 것)  바이트 동일해야 한다
+      동기화   CLAUDE.md, AGENTS.md(Codex 지휘자용), .claude/commands/*.md, .claude/scripts/*.py, .claude/agents/*.md (원본 폴더에 있는 것)  바이트 동일해야 한다
                prompts/(외부 에이전트 덧붙임)는 서버가 PromptsPath로 읽는 서버 전용이라 동기화하지 않는다 (2026-10-27).
       없으면 만듦  REVIEW_GUIDELINES.md · PROJECT.md · MISTAKES.md   프로젝트마다 고쳐 쓰는 파일. 없을 때만 원본(기본 지침 · 빈 틀)을 복사하고,
                있으면 다르더라도 '프로젝트 지침'으로 보여 주기만 한다 — 멈추지 않고 덮지 않는다. 프로젝트 전용 규칙은 PROJECT.md(공통 CLAUDE.md가 불러옴).
@@ -250,7 +250,7 @@ $syncDirs = @(
     @{ Dir = '.claude/commands'; Filter = '*.md' },   # 슬래시 명령
     @{ Dir = '.claude/scripts';  Filter = '*.py' },   # 명령이 부르는 도우미 (예: /work-order의 xlsx_dump.py, 서브에이전트 읽기 차단 훅)
     @{ Dir = '.claude/agents';   Filter = '*.md' },   # 서브에이전트 정의 (self-reviewer, evidence-collector)
-    @{ Dir = '.claude/mistakes'; Filter = '*.md' }    # 서브에이전트 실수 목록
+    @{ Dir = '.claude/mistakes'; Filter = '*.md' }    # 원본에서 폴더째 없앴다 — 대상에 남은 옛 사본을 '원본에서 지움'으로 찾으려고 둔다
 )
 
 # 서브에이전트 정의 검사: 원본에 정의가 있으면 비교·복사 전에 검사한다. 실패하면 Unity 쪽은 건드리지 않는다.

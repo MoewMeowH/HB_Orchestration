@@ -80,8 +80,7 @@ try {
         Check '지침이 없으면 만듦' ((Read (Join-Path $t1 'REVIEW_GUIDELINES.md')) -eq (Read (Join-Path $src 'REVIEW_GUIDELINES.md')))
         $r = Run @('-UnityProject', $t1, '-Source', $src)
         Check '맞춘 뒤 비교는 0' ($r.Code -eq 0) $r.Out
-        # 2026-10-27: 서브에이전트 실수 목록은 퍼지고, 외부 에이전트 덧붙임(prompts)은 서버 전용이라 퍼지지 않는다
-        Check '서브에이전트 실수 목록 복사' ((Read (Join-Path $t1 '.claude\mistakes\self-reviewer.md')) -eq (Read (Join-Path $src '.claude\mistakes\self-reviewer.md')))
+        # 2026-10-27: 외부 에이전트 덧붙임(prompts)은 서버 전용이라 퍼지지 않는다
         Check 'prompts는 복사 안 함' (-not (Test-Path -LiteralPath (Join-Path $t1 'prompts')))
 
         # 2. 지침만 프로젝트에 맞춰 고침: 비교 0 · 프로젝트 지침 표시 · -Apply가 덮지 않음
@@ -164,6 +163,9 @@ try {
         $gone = '.claude\scripts\gone_guard.py'; $gone2 = '.claude\scripts\gone_used.py'; $gone3 = '.claude\scripts\gone_helper.py'
         foreach ($f in @($gone, $gone3)) { Set-Text (Join-Path $src $f) "pass`n" }
         Set-Text (Join-Path $src $gone2) "from gone_helper import x`n"
+        $goneDir = '.claude\mistakes'; $goneNote = "$goneDir\self-reviewer.md"; $ownNote = "$goneDir\web-searcher.md"   # 폴더째 없앤 것
+        New-Item -ItemType Directory -Force -Path (Join-Path $src $goneDir) | Out-Null
+        foreach ($f in @($goneNote, $ownNote)) { Set-Text (Join-Path $src $f) "# 실수 목록`n" }
         & git -C $src init -q
         Save-Source 'v1'
         $t7 = New-SyncedTarget 't7'
@@ -171,7 +173,9 @@ try {
         Set-Text (Join-Path $src 'REVIEW_GUIDELINES.md') "# 기본 지침 v2`n"
         Set-Text (Join-Path $src 'CLAUDE.md') "# 새 판`n"
         foreach ($f in @($gone, $gone2, $gone3)) { Remove-Item -LiteralPath (Join-Path $src $f) }
+        Remove-Item -Recurse -Force -LiteralPath (Join-Path $src $goneDir)
         Save-Source 'v2'
+        Set-Text (Join-Path $t7 $ownNote) "- 프로젝트에서 적은 실수`n"
         Set-Text (Join-Path $t7 '.claude\settings.json') '{ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/scripts/gone_used.py\"" } ] } ] } }'
         # 줄 끝만 바뀐 사본도 옛 판으로 (원본이 LF면 CRLF로, 원본이 CRLF로 받은 것이면 그대로)
         $crlf = $oldClaude.Replace("`r`n", "`n").Replace("`n", "`r`n")
@@ -194,6 +198,7 @@ try {
         $r = Run @('-All', '-Apply', '-Source', $src, '-TargetsFile', $list)
         Check '옛 판은 -Force 없이 갱신 · 백업 없음' ($r.Code -eq 0 -and (Read (Join-Path $t7 'CLAUDE.md')) -eq "# 새 판`n" -and (Read (Join-Path $t7 'REVIEW_GUIDELINES.md')) -eq "# 기본 지침 v2`n" -and -not (Test-Path -LiteralPath (Join-Path $t7 'review_tmp'))) $r.Out
         Check '원본에서 지운 파일은 지움, 등록이 남은 것은 둠' (-not (Test-Path -LiteralPath (Join-Path $t7 $gone)) -and (Test-Path -LiteralPath (Join-Path $t7 $gone2)) -and (Test-Path -LiteralPath (Join-Path $t7 $gone3))) $r.Out
+        Check '폴더째 없앤 것도 지움, 프로젝트에서 적은 것은 둠' (-not (Test-Path -LiteralPath (Join-Path $t7 $goneNote)) -and (Test-Path -LiteralPath (Join-Path $t7 $ownNote))) $r.Out
         Check '요약: 복사한 것과 지운 것을 가름' ($r.Out -match '복사:\s+CLAUDE\.md' -and $r.Out -match '지움:\s+\S*gone_guard\.py' -and $r.Out -notmatch '복사:\s+\S*gone_guard\.py') $r.Out
         Check '맞춘 뒤에는 등록 명령' ($r.Out -match '남은 훅 Stop gone_used\.py' -and $r.Out -match 'add_hooks\.py" -All') $r.Out
 

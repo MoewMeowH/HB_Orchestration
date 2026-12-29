@@ -7,7 +7,7 @@ disable-model-invocation: true
 인자: $ARGUMENTS
 - 관점: 첫 단어(또는 `sub` 다음 단어)가 관점이면 그 리뷰어, 아니면 코드 리뷰.
   - (없음) → `sub_main`(self) / 서브에이전트 **self-reviewer** (코드 리뷰)
-  - `perf` → `sub_main`(perf) / **perf-reviewer** (실행 비용·할당·동기화·규모 증가만)
+  - `perf` → `sub_main`(perf) / **self-reviewer**에게 위임 메시지로 범위를 적는다: "성능만 — 실행 비용·할당·동기화·규모 증가. 확신이 낮으면 단정하지 않고 '측정 필요'와 재는 방법을 적는다"
   - `security` → `sub_main`(security) / **security-reviewer** (입력 검증·경로·비밀 값·외부 전송·검사 우회·fail-closed만)
   - `direction` → `sub_main`(direction) / **direction-reviewer** (요청 원문과 계획서의 방향만) — **`.claude/commands/review-direction.md`를 읽고** 거기서 바뀌는 단계를 따른다
   - `trace <지시서 경로>` → 지시서 대조. **`.claude/commands/review-trace.md`를 읽고** 그 절차로 한다 (아래 단계 대신)
@@ -20,7 +20,7 @@ disable-model-invocation: true
    - 2-1. **지휘자 검토를 먼저 저장**: REVIEW_GUIDELINES.md 기준으로 너의 리뷰를 완성해 작업 로그에 다 쓴다. 리뷰어 결과를 본 뒤에 고치지 않는다.
    - 2-2. **자료 준비** (한 줄 — 손으로 diff를 만들거나 복사하지 않는다):
      `python -I .claude/scripts/review_prep.py <주제> [--path <폴더 · 파일>]… [--sub <서브에이전트> [--copy <폴더>]…]`
-     - `review_tmp/<날짜>_<주제>.diff`를 만들고, `--sub`면 `subagent_in/<날짜>_<주제>/`에 diff · 리뷰 지침 · 실수 목록 · 저장소 사본 `repo/`까지 넣고 SHA-256을 확인한다. 커밋 범위는 `--range A..B`, 기존 코드 점검은 `--no-diff`(서브에이전트일 때만 — Codex 리뷰면 준비 명령을 건너뛰고 대상 파일만 context로), 다른 저장소 · 워크트리는 `--root`.
+     - `review_tmp/<날짜>_<주제>.diff`를 만들고, `--sub`면 `subagent_in/<날짜>_<주제>/`에 diff · 리뷰 지침 · 저장소 사본 `repo/`까지 넣고 SHA-256을 확인한다. 커밋 범위는 `--range A..B`, 기존 코드 점검은 `--no-diff`(서브에이전트일 때만 — Codex 리뷰면 준비 명령을 건너뛰고 대상 파일만 context로), 다른 저장소 · 워크트리는 `--root`.
      - `--path`는 diff 범위다 — 새 파일은 `--path` 안에 든 것만 들어간다. `--copy`는 `repo/` 사본 범위다 — 비우면 저장소 전체, 프로젝트가 여럿인 저장소는 대상 프로젝트 폴더만 (PROJECT.md 목록).
      - 출력의 `뺀 것` · `[주의]`를 본다: 리뷰 대상이 빠졌으면 `--path`를 더해 다시 만들거나 따로 넣는다. 요약(바뀐 파일 수 · 사본 수 · 뺀 것)을 작업 로그에 적는다.
    - 2-3. **리뷰어 호출**: 넘기는 글에는 대상 설명 · 변경 의도 · 제약(사용자 결정 원문)만 쓴다. 너의 의견 · 의심 지점 · 결론 · 검증 결과 · 요청/계획서 원문은 넣지 않는다 (CLAUDE.md "독립성").
