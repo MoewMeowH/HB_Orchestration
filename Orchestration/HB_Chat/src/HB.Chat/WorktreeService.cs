@@ -324,7 +324,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         overlay.Restore(staged) ? "" : $" 걷어 낸 지시 · 설정 사본 일부를 되돌리지 못해 {staged.Folder}에 남겼어요 (다음 정리 때 다시 되돌림).";
 
     /// <summary>훅을 끄는 빈 폴더 (데이터 폴더 worktrees/no-hooks). 비어 있지 않으면 쓰지 않는다 (null).</summary>
-    private string? NoHooksFolder()
+    internal string? NoHooksFolder()
     {
         var folder = Path.Combine(options.Value.DataFolder, "worktrees", "no-hooks");
         try

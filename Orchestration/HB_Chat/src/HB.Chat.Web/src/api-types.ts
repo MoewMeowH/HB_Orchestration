@@ -1296,6 +1296,7 @@ export interface SubRoomJson {
   levelName: string;
   branch?: string | null;
   ahead?: number | null;
+  merging: boolean;
   report?: SubReportJson | null;
 }
 

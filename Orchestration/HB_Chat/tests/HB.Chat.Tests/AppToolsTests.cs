@@ -40,7 +40,7 @@ public sealed class AppToolsTests
         var args = ClaudeArgs.Build(Spec(level, agy), ["opus"]);
         string[] hidden = level == PermissionLevel.Read ? ["terminal_start", "browser_open", .. Terminal, "agy_run", "room_report"] : agy ? ["room_report"] : ["agy_run", "room_report"];
         hidden = [.. hidden, "schedule_notify"];
-        string[] quiet = level == PermissionLevel.Read ? ["room_subs", .. Memory] : [.. Terminal, "room_subs", .. Memory];
+        string[] quiet = level == PermissionLevel.Read ? ["room_subs", "room_merge", .. Memory] : [.. Terminal, "room_subs", "room_merge", .. Memory];
         Assert.Equal(hidden, Section(args, "--disallowedTools"));
         Assert.Equal(quiet, Section(args, "--allowedTools")); // 둘 다 아니면 카드: room_open · room_send · room_link, 명령 · 앱 방은 terminal_start · browser_open · (켰으면) agy_run
     }
@@ -64,7 +64,7 @@ public sealed class AppToolsTests
     {
         var set = CodexMcp.Build(level, ("http://127.0.0.1:5290", "t"), agy, null, []);
         string[] hidden = level == PermissionLevel.Read ? ["room_open", "terminal_start", "browser_open", .. Terminal, "agy_run"] : agy ? ["room_open"] : ["room_open", "agy_run"];
-        hidden = [.. hidden, "room_send", "room_link", "room_subs", "room_report", "schedule_notify"];
+        hidden = [.. hidden, "room_send", "room_link", "room_subs", "room_merge", "room_report", "schedule_notify"];
         Assert.Equal(hidden.Order(), ((JsonArray)set.Servers["hb-chat"]!["disabled_tools"]!).Select(t => (string)t!).Order());
     }
 
@@ -77,7 +77,7 @@ public sealed class AppToolsTests
     {
         foreach (var role in new[] { RoomRole.Sub, RoomRole.DetachedSub })
         {
-            foreach (var tool in new[] { "room_open", "room_send", "room_link", "room_subs" })
+            foreach (var tool in new[] { "room_open", "room_send", "room_link", "room_subs", "room_merge" })
             {
                 Assert.Contains(tool, Section(ClaudeArgs.Build(Spec(level, false) with { Role = role }, ["opus"]), "--disallowedTools"));
                 Assert.DoesNotContain(tool, RoomRules.For(level, terminal: true, memory: true, role: role));
@@ -155,6 +155,7 @@ public sealed class AppToolsTests
         foreach (var level in Enum.GetValues<PermissionLevel>())
         {
             texts.Add(RoomRules.For(level, terminal: true, memory: true, agy: true, subs: true));
+            texts.Add(RoomRules.For(level, terminal: true, memory: true, project: true));
             texts.Add(RoomRules.For(level, terminal: true, memory: true, role: RoomRole.Sub));
             texts.Add(CodexRoomRules.For(level, terminal: true, memory: true, agy: true));
         }

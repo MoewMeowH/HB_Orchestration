@@ -32,6 +32,54 @@ public sealed partial class RoomHub
         return null;
     }
 
+    /// <summary>그 하위 방을 합치기 시작한다고 적는다 — 앱이 꺼지면 켤 때 끝나지 않았다고 보고하게. 까닭, 되면 null.</summary>
+    internal string? BeginMerge(string roomId)
+    {
+        string? why = "작업방이 이 총괄 방에서 빠졌습니다.";
+        lock (_reportGate)
+            store.Update(roomId, r =>
+            {
+                why = r.Merging ? "이미 합치는 중입니다 — 결과는 보고로 옵니다." : r.Lead is null ? why : null;
+                return why is null ? r with { Merging = true } : r;
+            });
+        if (why is null) Touch(roomId);
+        return why;
+    }
+
+    /// <summary>
+    /// 합치기 결과를 그 작업방의 보고로 남기고 총괄 방에 전한다. 그사이 작업방이 새 보고를 남겼으면(reportId와 다름) 덮지 않고 그 뒤에 붙인다.
+    /// 작업방을 /clear했으면 같은 워크트리를 잇는 새 방에 남긴다.
+    /// </summary>
+    internal void EndMerge(string roomId, string? worktreeId, string? reportId, bool merged, string text)
+    {
+        string? lead = null;
+        try
+        {
+            lock (_reportGate)
+            {
+                var to = store.All().Where(r => r.Lead is not null && (r.Id == roomId || worktreeId is not null && r.Worktree?.Id == worktreeId)).OrderBy(r => r.Id == roomId ? 0 : 1).FirstOrDefault();
+                store.Update(roomId, r => r with { Merging = false });
+                if (to is not null)
+                {
+                    lead = to.Lead;
+                    store.Update(to.Id, r =>
+                    {
+                        var later = r.Report is { } p && p.Id != reportId ? p : null;
+                        var kind = later?.Kind ?? (merged ? RoomReportKind.Merged : RoomReportKind.NotMerged);
+                        var said = later is null ? text : $"{later.Text}\n\n[앱] 앞서 부른 합치기: {(merged ? "합침" : "합치지 않음")} — {text}";
+                        return r with { Report = new RoomReport(Guid.NewGuid().ToString("N")[..10], kind, said, DateTimeOffset.Now) };
+                    });
+                    Touch(to.Id);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 적지 못했으면 '합치는 중'이 남아 앱을 켤 때 보고한다
+        Touch(roomId);
+        if (lead is null) return;
+        Touch(lead);
+        DeliverReports(lead);
+    }
+
     /// <summary>총괄 방 글을 하위 방에 보낸다 (project = 카드 없이 허용한 것). 기다리다 차례가 오면 관계 · 권한을 다시 본다. 까닭, 되면 null.</summary>
     internal string? Relay(string subId, string text, bool project = false) => Enqueue(subId, RoomRelay.SendText(text, project), interrupt: false, fromLead: true);
 

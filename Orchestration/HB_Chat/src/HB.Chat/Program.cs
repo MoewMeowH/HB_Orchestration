@@ -107,6 +107,10 @@ builder.Services.AddSingleton(sp => new WorktreeOverlay(sp.GetRequiredService<IO
 builder.Services.AddSingleton(_ => new WorktreeGit());
 builder.Services.AddSingleton<WorktreeService>();
 builder.Services.AddSingleton<RoomRemover>();
+// 작업방 합치기 (시험 스크립트는 같은 저장소의 HB_Orchestration에 있다)
+builder.Services.AddSingleton(sp => new RoomMerge(sp.GetRequiredService<RoomStore>(), sp.GetRequiredService<RoomHub>(), sp.GetRequiredService<IOptions<ChatOptions>>(),
+    sp.GetRequiredService<WorktreeService>(), sp.GetRequiredService<WorktreeOverlay>(), sp.GetRequiredService<WorktreeGit>(),
+    Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "..", "..", "HB_Orchestration", "tools", "merge_gate.py"))));
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
 builder.Services.AddHostedService<ReservationWorker>();
 builder.Services.AddSingleton(sp => new UserTodos(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "user-todos.json")));
@@ -502,7 +506,11 @@ app.MapGet("/events", async (RoomHub hub, HttpContext ctx) =>
 });
 
 // 앱이 꺼져 있어 전하지 못한 하위 방 보고 (주소가 정해진 뒤에 — 총괄 방 실행이 앱 MCP를 붙인다)
-app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(app.Services.GetRequiredService<RoomHub>().DeliverAllReports));
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    app.Services.GetRequiredService<RoomMerge>().Recover();
+    app.Services.GetRequiredService<RoomHub>().DeliverAllReports();
+}));
 // 앱을 끌 때 돌던 claude 프로세스 트리를 끝낸다.
 app.Lifetime.ApplicationStopping.Register(() =>
 {

@@ -22,7 +22,7 @@ public static class AppTools
     /// <summary>
     /// 도구가 든 형식 (MCP 서버에 등록). IEnumerable&lt;Type&gt;이어야 한다 — 목록 형식이면 WithTools&lt;T&gt;(T target)이 골라져 도구가 하나도 등록되지 않는다.
     /// </summary>
-    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(FileTools), typeof(ScheduleTools), typeof(UserTodoTools)];
+    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(MergeTools), typeof(FileTools), typeof(ScheduleTools), typeof(UserTodoTools)];
 
     /// <summary>
     /// 도구의 [McpMeta]에 true로 달면 Claude CLI가 그 설명을 ToolSearch로 미루지 않고 처음부터 싣는다.
@@ -50,6 +50,7 @@ public static class AppTools
         new(RoomRelay.SendTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.LinkTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.SubsTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.MergeTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Normal), // 프로젝트를 켠 방에서만 된다 (도구가 거절)
         new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
         new(ScheduleTools.NotifyTool, Commands: false, Card: false, InCodex: false, Schedule: true),
         new("file_show", Commands: false, Card: true), // 카드는 그림이 아니고 작업 폴더 · 이 방 임시 폴더 · 묻지 않는 폴더(ShownFiles.AllowedFolders) 밖인 파일만

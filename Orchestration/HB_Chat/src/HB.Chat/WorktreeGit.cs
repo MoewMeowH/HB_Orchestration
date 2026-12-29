@@ -143,7 +143,7 @@ public sealed class WorktreeGit(string? git = null)
     private static string Normal(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     /// <summary>git 한 번. 부르는 쪽 ct가 취소되면 OperationCanceledException, 시간 넘김 · git 없음은 Exit -1.</summary>
-    private async Task<Result> RunAsync(string cwd, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct, bool write = false)
+    internal async Task<Result> RunAsync(string cwd, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct, bool write = false)
     {
         var psi = new ProcessStartInfo(_git)
         {

@@ -47,7 +47,7 @@ public sealed partial class RoomHub
     /// </summary>
     internal static bool WorthCompacting(Room room) =>
         room is { ContextTokens: > IdleCompactOver, IsCodexConductor: false, DeletedAt: null, RndOn: false, Unattended: false }
-        && !(room.Role == RoomRole.Sub && room.Report?.Kind == RoomReportKind.Done);
+        && !(room.Role == RoomRole.Sub && room.Report is { Kind: not RoomReportKind.Blocked });
 
     /// <summary>요약했으면 방 기록에 한 줄 — 대화에 남는 /compact를 사용자가 보낸 것으로 읽지 않게.</summary>
     private void NoteCompacted(Live live, RunResult result, long? before)

@@ -91,7 +91,7 @@ function Sub({ r, row, busy, onPick, onRemove }: { r: SubRoomJson; row: RoomRow 
   const state = row && stateText(row);
   return (
     <li data-sub={r.id}>
-      <div className="sub-top"><b className="cut" title={title}>{title}</b>{state ? <span className={`r-state ${stateTone(row)}`}>{state}</span> : <span className="muted">쉼</span>}<a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a>{!phone && <button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button>}</div>
+      <div className="sub-top"><b className="cut" title={title}>{title}</b>{state ? <span className={`r-state ${stateTone(row)}`}>{state}</span> : <span className="muted">{r.merging ? "합치는 중" : "쉼"}</span>}<a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a>{!phone && <button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button>}</div>
       <div className="muted">
         {r.levelName}
         {r.branch && <> · <span className="mono">{r.branch}</span> · {r.ahead == null ? "커밋 수를 읽지 못함" : r.ahead ? `커밋 ${r.ahead}개` : "커밋 없음"}</>}
