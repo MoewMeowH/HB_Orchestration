@@ -455,6 +455,7 @@ public sealed partial class RoomModel(
                 () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
             if (fresh is null) return BadRequest($"새 방을 만들지 못했어요: {refused}");
             hub.MoveRelation(id, fresh.Id);
+            hub.MoveTodos(id, fresh.Id);
             hub.CloseSideAsk(id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });

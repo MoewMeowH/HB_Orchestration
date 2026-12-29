@@ -138,6 +138,7 @@ public sealed class ChatApp : IDisposable
                     Terminals = sp.GetRequiredService<Terminals>(),
                     Browser = sp.GetRequiredService<AgentBrowser>(),
                     Queues = new RoomQueues(() => options.Value.DataFolder),
+                    Todos = sp.GetRequiredService<UserTodos>(),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
                     Unity = new UnityCheck { Run = (call, _, _) => Task.FromResult(new AgyProcessResult(0, UnityCli?.Invoke(call) ?? UnityCheckTests.None, "")) },
                     Agy = agy ? sp.GetRequiredService<AgyRelay>() : null,

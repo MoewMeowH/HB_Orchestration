@@ -131,6 +131,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `app-writes.json` · `codex.json` · `unity-projects.json` · `mcp-servers.json` · `snippets.json` · `paths.json` · `unity-check.json` · `shortcuts.json` | 설정 화면에서 정한 것 — 폴더 밖 쓰기 · Codex 방 작업 폴더 · Unity 프로젝트 · 앱에서 더한 MCP 서버 · 지시 상용구 · 실행 파일과 폴더 경로 · Unity 컴파일 확인 · 바꾼 단축키 |
 | `remote-devices.json` | 등록한 폰 · 다른 PC(공개 열쇠)와 로그인(쿠키의 해시), 알림을 켠 브라우저와 신호에 서명할 열쇠. 깨지면 덮지 않고 아무 기기도 들이지 않음 (백업 zip에는 안 담김 — 되살리면 끊은 폰이 다시 들어오므로) |
 | `remote.json` | 설정 화면에서 연동한 폰 입구의 포트 · 주소 · 계정. 이 PC의 Tailscale 것이라 백업 zip에는 안 담김 |
+| `user-todos.json` | 부탁한 일 (모든 방). 됨 · 안 함은 30일 뒤 지우고, 남은 것은 방을 완전히 지울 때까지 둠. 깨지면 덮지 않음 |
 | `schedules.json` | 예약 작업과 돈 기록(예약마다 20개). 깨지면 덮지 않고 아무것도 돌리지 않음. 다른 PC로 옮기면 모두 멈춘 채 시작함 |
 | `cli.json` · `limits.json` · `limit-history.json` · `limit-alerts.json` | 확인한 claude 판 · 구독 한도 · 이번 주기에 한도가 오른 기록(바닥날 때 어림용) · 이미 보낸 한도 알림 |
 | `agy.json` · `agy-*` | agy 켜기 · 격리 확인 · 샌드박스 설정 · 끝난 실행 보관(`agy-runs/`) |

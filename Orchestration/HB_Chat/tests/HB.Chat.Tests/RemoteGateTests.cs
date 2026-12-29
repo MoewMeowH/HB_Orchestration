@@ -472,7 +472,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(69, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(73, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

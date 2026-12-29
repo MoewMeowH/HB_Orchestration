@@ -20,6 +20,9 @@ internal interface IShellRooms
     string? Send(string roomId, string text);
 
     void Notice(string roomId, string text);
+
+    /// <summary>명령이 끝났다 — 같은 명령의 부탁한 일을 체크한다. note는 체크하지 않을 까닭 (<see cref="UserTodos.RanNote"/>).</summary>
+    void Ran(string roomId, string command, string? note);
 }
 
 /// <summary>
@@ -277,6 +280,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         log()?.Note(roomId, ShellTool, $"! {run.Command} ({state})");
 
         if (_disposed) return; // 앱 종료 중이면 보내지 않는다 (O5)
+        rooms.Ran(roomId, run.Command, UserTodos.RanNote(run.Command, code, timedOut, run.Stopped));
         if (rooms.Send(roomId, ShellPrompt(run.Command, output, ending)) is { } why)
             rooms.Notice(roomId, $"'!' 결과를 지휘자에게 보내지 못했어요: {why}");
     }

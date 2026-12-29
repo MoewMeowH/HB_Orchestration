@@ -22,7 +22,7 @@ public static class AppTools
     /// <summary>
     /// 도구가 든 형식 (MCP 서버에 등록). IEnumerable&lt;Type&gt;이어야 한다 — 목록 형식이면 WithTools&lt;T&gt;(T target)이 골라져 도구가 하나도 등록되지 않는다.
     /// </summary>
-    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(FileTools), typeof(ScheduleTools)];
+    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(FileTools), typeof(ScheduleTools), typeof(UserTodoTools)];
 
     /// <summary>
     /// 도구의 [McpMeta]에 true로 달면 Claude CLI가 그 설명을 ToolSearch로 미루지 않고 처음부터 싣는다.
@@ -58,6 +58,7 @@ public static class AppTools
         new("room_read", Commands: false, Card: false),
         new("room_memo_read", Commands: false, Card: false),
         new("room_memo_write", Commands: false, Card: false),
+        new(UserTodoTools.ToolName, Commands: false, Card: false), // 자기 방 목록만 — 읽기 방에도
     ];
 
     /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억). role · schedule을 주면 그 방에만 있는 것도.</summary>

@@ -47,10 +47,13 @@ public static partial class RoomRelay
     /// <summary>예약 작업이 연 방의 첫 말의 첫머리 (<see cref="ScheduleRunner"/>).</summary>
     public const string ScheduleHead = "[예약 작업]";
 
+    /// <summary>"부탁한 일"에서 체크한 것을 지금 알리는 말의 첫머리 (<see cref="RoomHub.TellTodos"/>).</summary>
+    public const string TodoHead = "[부탁한 일 알림]";
+
     /// <summary>한 번에 전할 글 길이 — 넘으면 남은 보고는 그 턴이 끝난 뒤에 전한다.</summary>
     private const int MaxDeliveryChars = RoomHub.MaxPromptChars / 2;
 
-    /// <summary>앱이 쓴 글이면 화면에 보일 말한 이 ("하위 방 보고" · "총괄 방 전달" · "이어서 하기" · "Unity 컴파일 오류" · "예약 작업"). 사용자가 쓴 말이면 null.</summary>
+    /// <summary>앱이 쓴 글이면 화면에 보일 말한 이 ("하위 방 보고" · "총괄 방 전달" · "이어서 하기" · "Unity 컴파일 오류" · "예약 작업" · "부탁한 일"). 사용자가 쓴 말이면 null.</summary>
     public static string? Speaker(string? text) =>
         text is null ? null
         : text.StartsWith(ReportHead, StringComparison.Ordinal) ? "하위 방 보고"
@@ -58,6 +61,7 @@ public static partial class RoomRelay
         : text.StartsWith(ResumeHead, StringComparison.Ordinal) ? "이어서 하기"
         : text.StartsWith(UnityHead, StringComparison.Ordinal) ? "Unity 컴파일 오류"
         : text.StartsWith(ScheduleHead, StringComparison.Ordinal) ? "예약 작업"
+        : text.StartsWith(TodoHead, StringComparison.Ordinal) ? "부탁한 일"
         : null;
 
     /// <summary>앱이 전한 글에서 머리글 줄을 뺀 것 (목록 미리보기).</summary>
@@ -111,11 +115,11 @@ public static partial class RoomRelay
         return all.Length == 0 ? null : all;
     }
 
-    /// <summary>앱이 말 끝에 붙이는 줄(첨부 · 같은 저장소 알림)을 흉내 낸 줄이 있으면 그 머리. 사용자 화면에서는 빠지는 줄이라 받지 않는다.</summary>
+    /// <summary>앱이 말 끝에 붙이는 줄(첨부 · 같은 저장소 알림 · 부탁한 일)을 흉내 낸 줄이 있으면 그 머리. 사용자 화면에서는 빠지는 줄이라 받지 않는다.</summary>
     public static string? AppLine(string text)
     {
         var lines = text.ReplaceLineEndings("\n").Split('\n');
-        return new[] { Attachments.Marker, RepoPeers.Marker }.FirstOrDefault(m => lines.Any(l => l.StartsWith(m, StringComparison.Ordinal)))?.Trim();
+        return new[] { Attachments.Marker, RepoPeers.Marker, UserTodos.Marker }.FirstOrDefault(m => lines.Any(l => l.StartsWith(m, StringComparison.Ordinal)))?.Trim();
     }
 
     /// <summary>보낼 글을 다듬는다 (카드에 보이는 것 = 가는 것). 안 되면 Error.</summary>

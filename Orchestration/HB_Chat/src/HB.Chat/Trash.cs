@@ -52,7 +52,7 @@ public static class Trash
 
 /// <summary>앱에서 방을 완전히 지우는 한 길 (30일 정리 · 휴지통 화면 · 빠른 질문): <see cref="Trash"/>에 더해 그 방이 메모리 · 프로세스로 쥔 것도 놓고 화면에 알린다.</summary>
 public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, WorktreeService worktrees, Terminals terminals, AgentBrowser browser,
-    RoomEdits edits, RoomHub hub, ChatTranscripts transcripts, McpProbe probe, ILogger<RoomRemover> logger)
+    RoomEdits edits, UserTodos todos, RoomHub hub, ChatTranscripts transcripts, McpProbe probe, ILogger<RoomRemover> logger)
 {
     /// <summary>잡혀 있는 세션 기록을 다시 지워 보는 시간.</summary>
     private static readonly TimeSpan SessionPatience = TimeSpan.FromSeconds(5);
@@ -104,6 +104,7 @@ public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, 
         terminals.Forget(room.Id);
         browser.Close(room.Id, "방 삭제");
         edits.Forget(room.Id);
+        if (todos.Forget(room.Id) is { } kept) logger.LogWarning("지운 방 {Id}의 부탁한 일을 지우지 못했습니다: {Error}", room.Id, kept);
         hub.ForgetCommands(room.Id);
         hub.CloseSideAsk(room.Id);
         hub.OutsideAsks.Forget(room.Id);

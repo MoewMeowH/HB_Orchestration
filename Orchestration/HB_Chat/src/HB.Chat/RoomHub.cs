@@ -262,6 +262,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>지금 턴의 말이 전하는 하위 방 보고 — 세션 기록에 들어가면 전함으로 적고 비운다. 잠금 안에서.</summary>
         public IReadOnlyList<string>? Reports;
 
+        /// <summary>지금 턴의 말이 알리는 부탁한 일 — Reports처럼 세션 기록에 들어가면 알림으로 적고 비운다. 잠금 안에서.</summary>
+        public IReadOnlyList<TodoTold>? Todos;
+
         /// <summary>계획 카드를 허용한 실행의 세대 — 그 뒤로는 계획 모드가 아니다 (앱 단계 쓰기 판정이 계획 중 쓰기를 그 전처럼 거절하게).</summary>
         public int PlanApprovedGeneration = -1;
 
@@ -703,9 +706,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
     /// <param name="resume">끊긴 답을 잇는 말 (<see cref="Continue"/>).</param>
     /// <param name="steer">답하는 중이면 멈추지 않고 넣는다 (<see cref="Steer"/>).</param>
+    /// <param name="todos">"지금 알리기" 말이면 거기 담은 부탁한 일 (<see cref="TellTodos"/>).</param>
     /// <param name="scheduled">예약 작업이 보낸 말 — 그 밖의 말이 들어오면 예약 방은 사용자가 이어받은 방이 된다.</param>
     private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false, bool resume = false,
-        bool steer = false, bool scheduled = false)
+        bool steer = false, bool scheduled = false, IReadOnlyList<TodoTold>? todos = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않아요.";
         if (text.Length > MaxPromptChars) return $"글이 너무 길어요 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
@@ -723,7 +727,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (_startsHeld) return StartsHeldError;
             if (reports is not null && live.Busy) return "총괄 방이 답하는 중이에요 — 끝난 뒤에 전해요.";
             if (!scheduled && room.Unattended && TakeOver(roomId) is { } notTaken) return notTaken;
-            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume };
+            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume, Todos = todos };
             if (live.Busy)
             {
                 if (interrupt)
@@ -904,6 +908,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             string? text;
             IReadOnlyList<string>? reports = null;
+            IReadOnlyList<TodoTold>? todos = null;
             var (fromLead, resume) = (false, false);
             CancellationTokenSource cts;
             lock (live.Gate)
@@ -936,6 +941,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     text = live.Pending[0].Text;
                     live.CurrentPick = live.Pending[0].Pick;
                     reports = live.Pending[0].Reports;
+                    todos = live.Pending[0].Todos;
                     (fromLead, resume) = (live.Pending[0].FromLead, live.Pending[0].Resume);
                     live.Running = live.Pending[0].Kept ? live.Pending[0] : null;
                     live.Pending.RemoveAt(0);
@@ -951,6 +957,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 (live.Said, live.Resuming, live.CutSaved) = (text is not null && reports is null, text is not null && resume, false);
                 live.StartedAt = DateTimeOffset.Now;
                 live.Reports = reports;
+                live.Todos = todos;
                 ClearPartial(live);
                 live.Tool = null;
                 live.Compacting = false;
@@ -973,15 +980,17 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
             DeleteWorkApproval(roomId); // 쓰이지 않은 작업 승인은 턴을 넘기지 않는다 (앱이 죽었다 켜진 뒤 남은 것도)
             RunResult result;
+            var crashed = false;
             try
             {
                 result = auto is { } a ? await AutoTurnAsync(roomId, live, a.Run, a.Wait, generation, cts.Token)
                     : fromLead && store.Get(roomId) is { } sub && RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub) is { } why
                         ? NotSent(sub, "총괄 방 글을 넘기지 않았어요 — " + why)
-                    : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, text!, cts.Token), generation, cts.Token);
+                    : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, WithTodos(live, text!), cts.Token), generation, cts.Token);
             }
             catch (Exception ex)
             {
+                crashed = true;
                 // 보고를 실은 턴이면 기록에 들어간 것이 확인된 때만 전한 것으로 친다
                 result = new RunResult(false, false, $"내부 오류: {ex.Message}", null, null, null, 0, 0, null) { NotStarted = reports is not null && !live.TurnLogged };
             }
@@ -1031,13 +1040,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 {
                     Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window, Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
-                    Prompt = result.NotStarted && reports is null && !fromLead && !resume ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
+                    Prompt = result.NotStarted && reports is null && todos is null && !fromLead && !resume ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글 · 앱이 쓴 글은 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
             }
             TurnSettling?.Invoke(roomId);
             SettleReports(live, reports, result, generation);
+            SettleTodos(live, result, crashed);
             DeleteWorkApproval(roomId);
             cts.Dispose();
         }
@@ -1556,6 +1566,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         var steps = fragment ? null : RefreshSteps(room, live, generation);
         IReadOnlyList<ToolUse> called = [];
         IReadOnlyList<string>? reports = null;
+        IReadOnlyList<TodoTold>? todos = null;
         lock (live.Gate)
         {
             if (live.Generation != generation) return;
@@ -1581,6 +1592,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     if (tool.Name is "TaskCreate" or "TaskUpdate") live.StepsWatch = true; // 목록을 바꾸는 도구만
                 }
                 (reports, live.Reports) = (live.Reports, null);
+                (todos, live.Todos) = (live.Todos, null);
             }
             if (ev is SubagentToolsEvent subagent)
             {
@@ -1605,6 +1617,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         }
         foreach (var tool in called) LogAppCall(room, tool); // 파일 쓰기 — 잠금 밖에서
         if (reports is not null) MarkDelivered(live, reports); // 턴 도중에 앱이 꺼져도 다시 전하지 않게
+        if (todos is not null) MarkTold(live, todos);
     }
 
     /// <summary>Claude 실행 이벤트를 같은 오류 세기에 넣는다 (잠금 안에서). 이 이벤트로 문턱에 닿은 범위들, 없으면 null.</summary>
@@ -1824,6 +1837,9 @@ public sealed record QueuedMessage(string Id, string Text)
     /// <summary>이 말이 전하는 하위 방 보고 ID (<see cref="RoomHub.DeliverReports"/>). 보통 말은 null.</summary>
     internal IReadOnlyList<string>? Reports { get; init; }
 
+    /// <summary>이 말이 알리는 부탁한 일 (<see cref="RoomHub.TellTodos"/>). 보통 말은 null — 끝에 붙는 줄은 보낼 때 정한다.</summary>
+    internal IReadOnlyList<TodoTold>? Todos { get; init; }
+
     /// <summary>큐 파일에서 읽은 말 가운데 앱이 꺼질 때 보내던 그 말 — 더 예전에 남은 <see cref="Unsure"/>와 가른다 (<see cref="RoomHub.MarkCuts"/>).</summary>
     internal bool Running { get; init; }
 
@@ -1840,7 +1856,7 @@ public sealed record QueuedMessage(string Id, string Text)
     public bool CanSteer => Pick is null && !FromLead && Kept && !Text.TrimStart().StartsWith('/');
 
     /// <summary>앱이 꺼져도 "보내지 못한 말"로 남길 말인지.</summary>
-    internal bool Kept => Reports is null && !Resume;
+    internal bool Kept => Reports is null && !Resume && Todos is null;
 }
 
 /// <summary>방 목록에 보일 실행 상태.</summary>

@@ -109,6 +109,7 @@ builder.Services.AddSingleton<WorktreeService>();
 builder.Services.AddSingleton<RoomRemover>();
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
 builder.Services.AddHostedService<ReservationWorker>();
+builder.Services.AddSingleton(sp => new UserTodos(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "user-todos.json")));
 builder.Services.AddSingleton(sp => new ScheduleStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "schedules.json")));
 builder.Services.AddSingleton<ScheduleRunner>();
 builder.Services.AddHostedService<ScheduleWorker>();
@@ -131,6 +132,7 @@ builder.Services.AddSingleton(sp =>
         Shares = sp.GetRequiredService<UsageShares>(),
         Edits = sp.GetRequiredService<RoomEdits>(),
         Queues = new RoomQueues(() => options.Value.DataFolder),
+        Todos = sp.GetRequiredService<UserTodos>(),
         // 같은 저장소에서 다른 방이 작업 중이면 보낼 말 끝에 한 줄 (허브는 이미 만들어진 뒤에 불린다)
         RepoNote = async (roomId, ct) =>
         {
@@ -264,6 +266,8 @@ app.Services.GetRequiredService<RoomHub>().RecoverUndo();
 app.Services.GetRequiredService<RoomHub>().MarkCuts();
 if (app.Services.GetRequiredService<ScheduleStore>().LoadError is { } schedulesError)
     app.Logger.LogWarning("예약 작업(schedules.json)을 읽지 못했습니다 — 덮어쓰지 않고 아무것도 돌리지 않습니다: {Error}", schedulesError);
+if (app.Services.GetRequiredService<UserTodos>().LoadError is { } todosError)
+    app.Logger.LogWarning("부탁한 일(user-todos.json)을 읽지 못했습니다 — 덮어쓰지 않습니다: {Error}", todosError);
 app.Services.GetRequiredService<ScheduleRunner>().Recover(DateTimeOffset.Now);
 
 // 휴지통 · 빠른 질문 30일: 켤 때 한 번, 그 뒤 하루마다. 세션 기록은 빠른 질문의 것만 지운다 (Trash).
@@ -279,6 +283,8 @@ void PurgeTrash()
     {
         app.Logger.LogWarning("휴지통을 비우지 못했습니다: {Error}", ex.Message);
     }
+    var todos = app.Services.GetRequiredService<UserTodos>();
+    if (todos.LoadError is null && todos.Purge(DateTimeOffset.Now) is { } error) app.Logger.LogWarning("30일 지난 부탁한 일을 지우지 못했습니다: {Error}", error);
 }
 
 // 보내지 않은 첨부 (하루 넘고 기록에 안 나온 것) — 휴지통 정리와 같은 때, 뒤에서.

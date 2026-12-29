@@ -12,7 +12,7 @@ public sealed class AppToolsTests
     private const string Head = "mcp__hb-chat__";
     private static readonly string[] Terminal =
         ["terminal_list", "terminal_read", "terminal_stop", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_resize", "browser_screenshot", "browser_read"];
-    private static readonly string[] Memory = ["room_search", "room_read", "room_memo_read", "room_memo_write"];
+    private static readonly string[] Memory = ["room_search", "room_read", "room_memo_read", "room_memo_write", "user_todo"];
 
     private static RunSpec Spec(PermissionLevel level, bool agy) =>
         new(level, "opus", "15eb061e-7153-4c14-83ba-083385ed6945", false, "C:/data/mcp.json", "hb-orchestration", "규칙")
@@ -137,7 +137,7 @@ public sealed class AppToolsTests
         services.AddMcpServer().WithTools(AppTools.Types);
         var loaded = services.BuildServiceProvider().GetServices<McpServerTool>()
             .Where(t => t.ProtocolTool.Meta?["anthropic/alwaysLoad"]?.ToJsonString() == "true").Select(t => t.ProtocolTool.Name); // 글자 "true"가 아니라 참값이어야 CLI가 읽는다
-        Assert.Equal(["file_show", "room_memo_read", "room_memo_write", "room_read", "room_report", "room_search"], loaded.Order());
+        Assert.Equal(["file_show", "room_memo_read", "room_memo_write", "room_read", "room_report", "room_search", "user_todo"], loaded.Order());
     }
 
     [Fact]

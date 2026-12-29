@@ -3,6 +3,7 @@ namespace HB.Chat;
 /// <summary>
 /// 기다리는 말 남기기: 큐가 바뀔 때마다 파일에 적고, 앱을 다시 켜면 "보내지 못한 말"로 보인다. 저절로 보내지 않는다 — 사용자가 보내기 · 지우기를 고른다.
 /// 하위 방 보고(Reports)는 적지 않는다 — 하위 방에 따로 남아 있어 켤 때 다시 전해진다 (<see cref="DeliverAllReports"/>).
+/// "지금 알리기"(Todos)도 적지 않는다 — 부탁한 일에 알리지 않은 채로 남아 다음 말에 실린다.
 /// "이어서 하기"도 적지 않는다 — 그 줄이 방에 남아 있어 다시 누를 수 있다 (<see cref="Room.Cut"/>).
 /// </summary>
 public sealed partial class RoomHub

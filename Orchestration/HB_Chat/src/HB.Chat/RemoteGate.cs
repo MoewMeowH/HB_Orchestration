@@ -25,18 +25,18 @@ public sealed class RemoteGate : IPageFilter
     /// <summary>폰에서 여는 처리기 (페이지 · 메서드 · 이름).</summary>
     internal static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
     [
-        .. Handlers("/Index", "Get", "HomeJson", "SideJson", "SearchJson", "LimitsJson", "SharesJson", "SchedulesJson", "ScheduleNextJson"),
+        .. Handlers("/Index", "Get", "HomeJson", "SideJson", "SearchJson", "LimitsJson", "SharesJson", "SchedulesJson", "ScheduleNextJson", "TodosJson"),
         .. Handlers("/Index", "Post", "Create", "ScheduleSave", "ScheduleSwitch", "SchedulePause", "ScheduleDelete", "ScheduleRun"),
         .. Handlers("/Room", "Get",
             "ChatJson", "MessagesJson", "FindJson", "RunsJson", "OpinionsJson", "Commands",
             "InfoJson", "SideRunsJson", "SubRoomsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
-            "OutsideChoices", "OutsideGemini", "OutsideAsk",
+            "OutsideChoices", "OutsideGemini", "OutsideAsk", "TodosJson",
             "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
         .. Handlers("/Room", "Post",
             "Send", "Interrupt", "Steer", "SteerQueued", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
             "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare",
-            "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut"),
+            "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell"),
     ];
 
     /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드 · 알림을 띄우는 코드 · 앱 정보와 아이콘. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>
