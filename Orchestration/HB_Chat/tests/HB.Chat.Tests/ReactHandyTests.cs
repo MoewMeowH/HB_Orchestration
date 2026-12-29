@@ -242,7 +242,7 @@ public sealed class ReactHandyTests(ChatApp app, ChatBrowser browser) : IClassFi
 
             // 아래 칸에 브라우저 탭만 남긴 배치로, 그 탭이 없는 읽기 방을 열어도 두 칸이다
             var kept = await page.EvalAsync<string>("localStorage.getItem('hbchat.movedTabs')");
-            await page.EvalAsync("localStorage.setItem('hbchat.movedTabs', JSON.stringify(['steps', 'term', 'mcp', 'info']))");
+            await page.EvalAsync("localStorage.setItem('hbchat.movedTabs', JSON.stringify(['steps', 'todos', 'term', 'mcp', 'info']))");
             await using (var read = await OpenAsync("/Room/" + app.Room("읽기 방").Id))
             {
                 await read.WaitForAsync($"{Shown} === 'changes,term'", "처음 자리로 두 칸");

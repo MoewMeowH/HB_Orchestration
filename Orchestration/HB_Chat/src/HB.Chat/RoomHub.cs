@@ -393,7 +393,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     /// <summary>방 목록 줄을 바꾸는 알림 (바쁨 · 승인 · 끝). 흘림 글(delta) 같은 잦은 알림은 넣지 않는다.</summary>
     // background: 쉬는 방의 "백그라운드 N"이 작업 하나 끝내기 · 정리에도 따라가게
-    private static readonly HashSet<string> ListKinds = ["start", "end", "idle", "approval", "approval-done", "question", "question-done", "queued", "steps", "background"];
+    private static readonly HashSet<string> ListKinds = ["start", "end", "idle", "approval", "approval-done", "question", "question-done", "queued", "steps", "background", "shell-start", "shell-end"];
 
     /// <summary>답이 움직였다고 치는 알림 — 화면의 진행 칸을 바꾸거나 카드를 닫는 것. 기다린 시간을 여기부터 센다 (화면은 store.ts가 스스로 센다).</summary>
     private static readonly HashSet<string> MoveKinds =
@@ -535,6 +535,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     /// <inheritdoc cref="ShellCommands.Stop(string)"/>
     public bool StopShell(string roomId) => Shell.Stop(roomId);
+
+    /// <summary>이 방에서 '!' 명령이 도는 중인가.</summary>
+    public bool ShellBusy(string roomId) => Shell.Snapshot(roomId) is not null;
 
     string? IShellRooms.WhyNoShell(string roomId) =>
         store.Get(roomId) is not { } room ? "없는 방이에요." : room.DeletedAt is not null ? "휴지통에 있는 방이에요." : null;

@@ -15,6 +15,7 @@ const paths = {
   house: "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6",
   subs: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   steps: "M9 6h11M9 12h11M9 18h11M4 6l1.5 1.5L7 5M4 12l1.5 1.5L7 11M4 18h.01",
+  todos: "M5 5h14v14H5zM8.5 12l2.5 2.5 4.5-5",
   changes: "M12 4v9M7.5 8.5h9M7.5 18.5h9",
   docs: "M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 16h4",
   runs: "M5 9h14v10H5zM12 9V5M9.5 4.5h5M2.5 13v3M21.5 13v3M9.5 13v2M14.5 13v2",

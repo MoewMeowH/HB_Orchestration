@@ -24,6 +24,11 @@ export interface AgyJson {
   lastCanary?: string | null;
 }
 
+export interface AllTodosJson {
+  rooms: TodoRoomJson[];
+  loadError?: string | null;
+}
+
 export interface AnswerChangesJson {
   answers: TurnChangesJson[];
 }
@@ -1064,6 +1069,14 @@ export interface RoomTitleJson {
   level: string;
 }
 
+export interface RoomTodosJson {
+  left: UserTodoJson[];
+  closed: UserTodoJson[];
+  toTell: number;
+  shellBusy: boolean;
+  loadError?: string | null;
+}
+
 export interface RuleJson {
   rule: string;
   source: string;
@@ -1331,6 +1344,15 @@ export interface TerminalView {
   stoppedBy?: string | null;
 }
 
+export interface TodoRoomJson {
+  id: string;
+  title: string;
+  workspace: string;
+  left: UserTodoJson[];
+  toTell: number;
+  shellBusy: boolean;
+}
+
 export interface ToolJson {
   name: string;
   description?: string | null;
@@ -1394,6 +1416,16 @@ export interface UnityRowJson {
   unusable?: string | null;
   rooms: number;
   measure: boolean;
+}
+
+export interface UserTodoJson {
+  id: number;
+  text: string;
+  command?: string | null;
+  at: string;
+  state: string;
+  closedAt?: string | null;
+  ran?: string | null;
 }
 
 export interface VisitView {

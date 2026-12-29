@@ -50,7 +50,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         Assert.Equal(384, await phone.EvalAsync<int>($"document.querySelector('{List}').getBoundingClientRect().width"));
         Assert.Equal(("방 목록 · HB Chat", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
         await phone.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
-        Assert.Equal("알림 켜기|예약|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
+        Assert.Equal("알림 켜기|예약|부탁한 일|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
         Assert.DoesNotContain("고르기", await Texts(phone, ".list-tools"));
 
         await Click(phone, ".new-room");
@@ -160,7 +160,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await using var wide = await PhoneAsync("/", ".card-form", 1100);
         Assert.True(await Seen(wide, List));
         await wide.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
-        Assert.Equal("알림 켜기|예약|회사", await Texts(wide, ".side-foot > *"));
+        Assert.Equal("알림 켜기|예약|부탁한 일|회사", await Texts(wide, ".side-foot > *"));
         wide.AssertNoErrors();
     }
 
@@ -211,6 +211,33 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
             Assert.True(await phone.EvalAsync<bool>("(b => b.top >= 0 && b.bottom <= innerHeight)([...document.querySelectorAll('.island .btn')].find(b => b.textContent === '보내기').getBoundingClientRect())"), $"{width}×{height}: 보내기가 창 밖");
         }
         Assert.True(await Seen(phone, ".hdr"));
+        phone.AssertNoErrors();
+    }
+
+    /// <summary>부탁한 일은 폰에서 보고 체크하고 알릴 수 있다. 명령은 보이기만 한다.</summary>
+    [ReactFact]
+    public async Task Todos_CheckAndSkip_WithoutRun()
+    {
+        var room = App.Room("폰에서 보는 부탁", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
+        var todos = App.Services.GetRequiredService<UserTodos>();
+        Assert.Null(todos.Apply(room.Id, [new("하나", "echo hi"), new("둘"), new("셋")], [], DateTimeOffset.Now).Error);
+        await using var phone = await PhoneAsync("/", $"[data-room='{room.Id}']");
+        await Click(phone, ".side-foot a[href='/?todos=1']");
+        var card = $"[data-todo-room=\"{room.Id}\"]";
+        await phone.WaitForAsync($"document.querySelectorAll('{card} [data-todo]').length === 3", "모두 보기");
+        Assert.Equal("echo hi", await Texts(phone, $"{card} .todo-cmd"));
+        await Click(phone, $"{card} [data-todo='{todos.Of(room.Id)[2].Id}'] .todo-box");
+        await phone.WaitForAsync($"document.querySelector('{card} .todo-tell')", "알리기 띠");
+
+        await Click(phone, $"{card} .todo-head a");
+        await phone.WaitForAsync("document.querySelector('.dock-btn')", "방");
+        await Click(phone, ".dock-btn");
+        await Click(phone, "[data-tab=todos]");
+        await phone.WaitForAsync("document.querySelectorAll('#panel-todos .todos:not(.done) li').length === 2", "곁칸");
+        Assert.False(await Seen(phone, "#panel-todos .todo-cmd .btn"));
+        await Click(phone, "#panel-todos .todo-foot .link");
+        await phone.WaitForAsync("document.querySelectorAll('#panel-todos .done li').length === 2", "안 하기로 함");
+        Assert.Equal([TodoState.Skipped, TodoState.Left, TodoState.Done], todos.Of(room.Id).Select(t => t.State));
         phone.AssertNoErrors();
     }
 

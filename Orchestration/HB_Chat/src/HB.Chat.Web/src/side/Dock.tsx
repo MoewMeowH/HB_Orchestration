@@ -19,9 +19,10 @@ import type { AskRest, SideLive, Subscribe } from "./live";
 import { Runs } from "./Runs";
 import { SubRooms } from "./SubRooms";
 import { Terminals } from "./Terminals";
+import { Todos, useTodos } from "./Todos";
 
 const tabNames = {
-  subs: "하위 방", steps: "진행 단계", changes: "변경 내용", docs: "문서 (계획서 · 로그)", runs: "외부 실행 기록", files: "첨부 파일",
+  subs: "하위 방", steps: "진행 단계", todos: "부탁한 일", changes: "변경 내용", docs: "문서 (계획서 · 로그)", runs: "외부 실행 기록", files: "첨부 파일",
   term: "터미널", browser: "지휘자 브라우저", mcp: "연결 (MCP · Unity)", info: "방 정보",
 };
 type Tab = keyof typeof tabNames; // 아이콘 이름이기도 하다
@@ -41,7 +42,7 @@ function savedRecent(): Recent {
 // 위아래 두 칸 (스튜디오)
 const splitKey = "hbchat.split";
 const splitAtKey = "hbchat.splitAt";
-const lowTabs: ReadonlySet<Tab> = new Set<Tab>(["steps", "term", "browser", "mcp", "info"]); // 처음에 아래 칸인 탭
+const lowTabs: ReadonlySet<Tab> = new Set<Tab>(["steps", "todos", "term", "browser", "mcp", "info"]); // 처음에 아래 칸인 탭
 const dragType = "application/x-hbchat-tab";
 const inRange = (at: number) => Math.min(80, Math.max(20, at)); // 위 칸의 몫 (%)
 
@@ -50,6 +51,7 @@ interface DockProps { room: string; commands: Ref<() => Command[]>; open: boolea
 /** 곁칸: 본문(한 칸, 또는 위아래 두 칸)과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
 export function Dock({ room, commands, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, answers, answer, onAnswer, onGo, onSaved, onOpen, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, `${refresh} ${lead}`); // 브라우저 · 하위 방 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받고, 딸린 총괄 방이 바뀌면 다시 받는다
+  const todos = useTodos(room, open || !railHides, refresh, subscribe);
   const [recent, setRecent] = useState(savedRecent);
   const picked = recent[0];
   const setPicked = (t: Tab) => setRecent((now) => first(t, now));
@@ -178,6 +180,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
     t === "subs" && waiting ? { text: `답 기다림 ${waiting}`, count: waiting }
     : t === "term" && running ? { text: `실행 중 ${running}`, count: running }
     : t === "steps" && busy && live.steps.some((s) => s.status === "in_progress") ? { text: "하는 중", dot: "now" }
+    : t === "todos" && todos.data?.left.length ? { text: `${todos.data.left.length}개 남음`, count: todos.data.left.length }
     : t === "changes" && peers.length ? { text: `같은 저장소에서 작업 중: ${peers.join(", ")}`, dot: "warn" }
     : t === "browser" && live.browser?.open ? { text: "열림", dot: "on" } : null;
   const panel = (t: Tab): ReactNode => {
@@ -185,6 +188,7 @@ export function Dock({ room, commands, open, railHides, busy, refresh, live, pee
     const props = { room, shown, refresh };
     switch (t) {
       case "steps": return <Steps live={live} />;
+      case "todos": return <Todos room={room} todos={todos} />;
       case "subs": return <SubRooms {...props} rows={subs} inWorktree={!!info.data?.branch} subscribe={subscribe} onPick={onPick} />;
       case "info": return <Info room={room} info={{ ...info, reload: onSaved }} askRest={askRest} />;
       case "runs": return <Runs {...props} open={run} onOpen={onRun} onGo={onGo} />;

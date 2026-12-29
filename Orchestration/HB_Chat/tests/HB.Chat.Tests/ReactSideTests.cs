@@ -806,7 +806,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         var lead = CommandRoom("총괄 방");
         app.Store.Create("ws", PermissionLevel.Command, "opus", "하위 방", shape: r => r with { IsSub = true, Lead = lead.Id });
         await using var page = await OpenAsync(lead, "docs");
-        await page.WaitForAsync("document.querySelectorAll('.dock-rail [role=tab]').length === 10", "탭 열 개");
+        await page.WaitForAsync("document.querySelectorAll('.dock-rail [role=tab]').length === 11", "탭 열한 개");
         const string selected = "[...document.querySelectorAll('.dock-rail [aria-selected=true]')].map(t => t.dataset.tab).join()";
         const string hidden = "document.querySelector('.dock-host').hidden";
         await page.EvalAsync("document.querySelector('[data-tab=docs]').focus()");

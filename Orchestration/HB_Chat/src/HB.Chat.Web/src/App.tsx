@@ -3,6 +3,7 @@ import type { HomeJson, ShortcutsJson } from "./api-types";
 import { RoomView } from "./chat/RoomView";
 import { NewRoom, StoreNotice } from "./home/NewRoom";
 import { Schedules } from "./home/Schedules";
+import { AllTodos } from "./home/Todos";
 import { Trash } from "./home/Trash";
 import { Palette, type Command } from "./rooms/Palette";
 import { KeySheet } from "./rooms/KeySheet";
@@ -18,7 +19,7 @@ import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 import { useJson } from "./shared/useRoomJson";
 
-type Place = { view: "home" | "trash" | "schedule" | "settings"; room: null; hash: string; workspace: string | null } | { view: "room"; room: string; hash: string };
+type Place = { view: "home" | "trash" | "schedule" | "todos" | "settings"; room: null; hash: string; workspace: string | null } | { view: "room"; room: string; hash: string };
 
 function placeInUrl(): Place {
   const room = /^\/Room\/([^/]+)/i.exec(location.pathname)?.[1];
@@ -26,7 +27,7 @@ function placeInUrl(): Place {
   if (room) return { view: "room", room, hash };
   const query = new URLSearchParams(location.search);
   const asks = (name: string) => ["1", "true"].includes(query.get(name) ?? "");
-  return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : asks("trash") ? "trash" : asks("schedule") ? "schedule" : "home", room: null, hash, workspace: query.get("workspace") };
+  return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : asks("trash") ? "trash" : asks("schedule") ? "schedule" : asks("todos") ? "todos" : "home", room: null, hash, workspace: query.get("workspace") };
 }
 
 /** 테마와 바꾼 단축키. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
@@ -135,6 +136,7 @@ export function App() {
     { id: "waiting", name: shortcuts.waiting.name, icon: "alert", keys: keys.waiting, run: () => run("waiting") },
     ...(roomCommands.current?.() ?? []),
     { id: "schedule", name: "예약 작업", icon: "clock", run: () => leave("/?schedule=1") },
+    { id: "todos", name: "부탁한 일 모두 보기", icon: "todos", run: () => leave("/?todos=1") },
     ...(phone ? [] : [
       { id: "settings", name: "설정", icon: "settings" as const, run: () => leave("/Settings") },
       { id: "trash", name: "휴지통", icon: "trash" as const, run: () => leave("/?trash=1") },
@@ -181,6 +183,7 @@ export function App() {
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
         : place.view === "schedule" ? <Page title="예약 작업" {...page}><Schedules rooms={all} onRooms={load} go={go} /></Page>
+        : place.view === "todos" ? <Page title="부탁한 일" {...page}><AllTodos rooms={all} go={go} /></Page>
         : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} onRun={run} go={go} /></Page>
         : listFirst ? <ListHome {...page} />
         : <Page title="새 방" {...page}><NewRoom place={place} onPick={pick} go={go} /></Page>}</RoomsContext>

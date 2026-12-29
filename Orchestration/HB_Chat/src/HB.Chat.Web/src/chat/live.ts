@@ -154,10 +154,11 @@ export function afterTurn(items: LiveItem[], ok: boolean, shown: (key: string) =
   });
 }
 
-/** 앱이 전한 다른 방의 글 · 끊긴 답을 잇는 글 · 예약 작업이 시킨 글 · Unity 컴파일 오류 (서버 RoomRelay의 머리글) — 사용자 말풍선으로 그리지 않는다. */
+/** 앱이 전한 다른 방의 글 · 끊긴 답을 잇는 글 · 예약 작업이 시킨 글 · 부탁한 일 알림 · Unity 컴파일 오류 (서버 RoomRelay의 머리글) — 사용자 말풍선으로 그리지 않는다. */
 export const relayName = (text: string | null | undefined) =>
   text?.startsWith("[하위 방 보고]") ? "하위 방 보고" : text?.startsWith("[총괄 방 전달]") ? "총괄 방 전달" : text?.startsWith("[이어서 하기]") ? "이어서 하기"
   : text?.startsWith("[예약 작업]") ? "예약 작업"
+  : text?.startsWith("[부탁한 일 알림]") ? "부탁한 일"
   : text?.startsWith("[Unity 컴파일 오류]") ? "Unity 컴파일 오류" : null;
 
 /** 보이는 글: 끝의 [첨부] 줄은 파일 이름으로, '!' 명령은 명령과 출력 앞부분으로 (서버 Attachments.Split과 같은 규칙). */
@@ -173,14 +174,14 @@ export function displayText(text: string): string {
   return `${body ? `${body}\n` : ""}📎 파일 ${files.length}개: ${files.map((f) => f.split(/[\\/]/).pop()).join(", ")}`;
 }
 
-/** 글과 끝에 붙은 [첨부] 경로. 앱이 지휘자에게만 붙인 같은 저장소 알림 줄은 뺀다. */
+/** 글과 끝에 붙은 [첨부] 경로. 앱이 지휘자에게만 붙인 같은 저장소 · 부탁한 일 줄은 뺀다. */
 export function splitAttached(text: string): { body: string; files: string[] } {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const files: string[] = [];
   while (lines.length > 0) {
     const last = lines.at(-1)!;
     const path = last.startsWith("[첨부] ") ? last.slice(5).trim() : "";
-    if (!path && last.trim() && !last.startsWith("[같은 저장소] ")) break;
+    if (!path && last.trim() && !last.startsWith("[같은 저장소] ") && !last.startsWith("[부탁한 일] ")) break;
     if (path) files.unshift(path);
     lines.pop();
   }
