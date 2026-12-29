@@ -107,12 +107,12 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
     /// <summary>agy를 부를 수 없는 이유. 부를 수 있으면 null (이때 <paramref name="box"/>의 값은 모두 차 있다).</summary>
     internal static async Task<string?> WhyNotNowAsync(AgySandbox box, CliRunner run, CancellationToken ct)
     {
+        if (!string.IsNullOrWhiteSpace(box.WorkDir) && string.IsNullOrWhiteSpace(box.Home)) // 전용 폴더를 모르는 옛 앱 — 설정 파일도 옛 이름으로 넘겨 비어 보이므로 먼저 본다
+            return "[agy-cli] HB_Chat에서 agy 전용 폴더를 받지 못했습니다 — HB_Chat을 새 판으로 올리고 카나리를 다시 돌리세요.";
         if (string.IsNullOrWhiteSpace(box.Settings) || string.IsNullOrWhiteSpace(box.WorkDir) || string.IsNullOrWhiteSpace(box.Executable) || string.IsNullOrWhiteSpace(box.Version))
             return "[agy-cli] HB_Chat 방에서 agy를 켜고 카나리를 통과했을 때만 씁니다 (설정 → 연결 → agy) — 다른 에이전트를 고르세요.";
         if (!File.Exists(box.Settings) || !Directory.Exists(box.WorkDir) || !Path.IsPathFullyQualified(box.Executable) || !File.Exists(box.Executable))
             return "[agy-cli] agy 설정 파일 · 작업 폴더 · 실행 파일이 없습니다 — HB_Chat 설정 → 연결 → agy에서 확인하세요.";
-        if (string.IsNullOrWhiteSpace(box.Home)) // 이 값을 모르는 옛 앱
-            return "[agy-cli] HB_Chat에서 agy 전용 폴더를 받지 못했습니다 — HB_Chat을 새 판으로 올리고 카나리를 다시 돌리세요.";
         // 절대 경로가 아니면 agy가 말없이 ~/.gemini를 쓴다 (1.6.4)
         if (!Path.IsPathFullyQualified(box.Home) || !Directory.Exists(box.Home))
             return $"[agy-cli] agy 전용 폴더가 없습니다 ({box.Home}) — HB_Chat 설정 → 연결 → agy에서 확인하세요.";

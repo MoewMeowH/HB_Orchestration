@@ -53,7 +53,7 @@ public static partial class AgyCheck
     }
 
     /// <summary>
-    /// 중계 설정 파일 전문 (<c>agy --settings</c>): Default 모드 · 터미널 샌드박스 · deny(필수 + 권장 read_file, 필수 경로 · 데이터 폴더 write_file, 밖에 물어보기의 전용 폴더는 둘 다 —
+    /// 중계 설정 파일 전문 (<c>agy --settings</c>): Default 모드 · 터미널 샌드박스 · deny(필수 + 권장 read_file, 필수 경로 · 데이터 폴더 write_file, agy의 전용 폴더는 둘 다 —
     /// 이 파일 · statusLine 스크립트(agy가 샌드박스 밖에서 돌림) · PowerShell 프로필 · 보관함을 중계 중인 agy가 고치지 못하게) · allow(current write_file — 없으면 쓸 때마다 승인창).
     /// </summary>
     /// <param name="required">deny가 덮어야 하는 경로 (<see cref="RequiredPaths"/>).</param>

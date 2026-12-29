@@ -9,7 +9,7 @@ public sealed class ChatContractTests
     [Fact]
     public void Names_shared_with_running_apps_do_not_change()
     {
-        Assert.Equal(["HB_AGY_SETTINGS", "HB_AGY_WORKDIR", "HB_AGY_HOME", "HB_AGY_EXE", "HB_AGY_VERSION"],
+        Assert.Equal(["HB_AGY_RELAY_SETTINGS", "HB_AGY_WORKDIR", "HB_AGY_HOME", "HB_AGY_EXE", "HB_AGY_VERSION"],
             new[] { ChatContract.AgySettings, ChatContract.AgyWorkDir, ChatContract.AgyHome, ChatContract.AgyExe, ChatContract.AgyVersion });
         Assert.Equal(["HB_WORK_ROOT", "HB_WORK_ROOM_ID", "HB_WORK_APPROVALS"],
             new[] { ChatContract.WorkRoot, ChatContract.WorkRoomId, ChatContract.WorkApprovals });

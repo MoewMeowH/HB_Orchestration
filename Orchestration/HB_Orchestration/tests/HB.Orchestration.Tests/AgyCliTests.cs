@@ -66,6 +66,16 @@ public sealed class AgyCliTests : IDisposable
         Assert.Equal(0, runner.VersionCalls);
     }
 
+    /// <summary>전용 폴더를 모르는 옛 앱은 설정 파일을 옛 이름으로 넘겨 여기서는 비어 보인다 — 카나리가 아니라 앱을 올리라고 알린다.</summary>
+    [Fact]
+    public async Task OldAppValues_TellsToUpdateApp()
+    {
+        var runner = new Runner(_ => Ok("x"));
+        Assert.Contains("새 판으로 올리고", await AgyCliChatClient.WhyNotNowAsync(new AgySandbox(null, _dir, null, _exe, "1.5.21"), runner.Run, default));
+        Assert.Contains("카나리를 통과했을 때만", await AgyCliChatClient.WhyNotNowAsync(new AgySandbox(null, null, null, null, null), runner.Run, default));
+        Assert.Equal(0, runner.VersionCalls);
+    }
+
     /// <summary>agy는 --gemini_dir가 절대 경로가 아니면 말없이 ~/.gemini를 쓴다 — 전용 폴더 값이 확실할 때만 띄운다.</summary>
     [Theory]
     [InlineData(null, "전용 폴더를 받지 못했습니다")]

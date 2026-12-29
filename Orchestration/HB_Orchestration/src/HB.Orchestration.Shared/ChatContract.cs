@@ -6,8 +6,9 @@ namespace HB.Orchestration.Shared;
 /// </summary>
 public static class ChatContract
 {
-    /// <summary>agy를 켜고 카나리를 통과한 방에만 넣는 값: agy --settings 파일 · 작업 폴더 · 전용 폴더(--gemini_dir) · 카나리로 확인한 실행 파일 · 판.</summary>
-    public const string AgyPrefix = "HB_AGY_", AgySettings = AgyPrefix + "SETTINGS", AgyWorkDir = AgyPrefix + "WORKDIR",
+    /// <summary>agy를 켜고 카나리를 통과한 방에만 넣는 값: agy --settings 파일 · 작업 폴더 · 전용 폴더(--gemini_dir) · 카나리로 확인한 실행 파일 · 판.
+    /// 설정 파일 이름은 HB_AGY_SETTINGS였다 — 전용 폴더를 모르는 옛 서버가 새 앱의 값으로 agy를 평소 폴더(~/.gemini)로 띄우지 않고 거절하게 바꿨다.</summary>
+    public const string AgyPrefix = "HB_AGY_", AgySettings = AgyPrefix + "RELAY_SETTINGS", AgyWorkDir = AgyPrefix + "WORKDIR",
         AgyHome = AgyPrefix + "HOME", AgyExe = AgyPrefix + "EXE", AgyVersion = AgyPrefix + "VERSION";
 
     /// <summary>작업 모드를 쓸 수 있는 방에만 넣는 값: 방 작업 폴더 · 방 id · 승인 파일 폴더.</summary>

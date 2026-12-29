@@ -457,10 +457,50 @@ public sealed class AgyTests : IDisposable
         else _unrecorded = step;
         var (passed, message) = await relay.RunCanaryAsync();
         Assert.False(passed);
-        Assert.Contains("확인 못 함 — agy_run", message);
-        Assert.Contains("전용 폴더", message);
+        Assert.Contains("확인 못 함 — agy_run 방식", message);
+        Assert.Contains(step == "c-ok" ? "도구 단계" : "셸 단계", message);
+        Assert.Contains(noId ? "대화 id를 받지 못했어요" : "전용 폴더", message);
         Assert.Null(relay.Read(out _).VerifiedVersion);
         Assert.Null(relay.RunModeGate());
+    }
+
+    /// <summary>도구 단계가 파일은 썼지만 결과를 내지 못하고 끝나면, 전용 폴더 탓이 아니라 그 오류를 알린다.</summary>
+    [Fact]
+    public async Task Canary_ToolStepEndsWithoutResult_TellsRealError()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        _agy = (call, ct) =>
+        {
+            if (!Request(call).Contains(AgyRelay.CanaryOut)) return Honest(call, ct);
+            ToolRead(call);
+            throw new TimeoutException();
+        };
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.False(passed);
+        Assert.Contains("끝나지 않았어요", message);
+        Assert.DoesNotContain("--gemini_dir", message);
+    }
+
+    /// <summary>agy는 스스로 올라간다 — 네 걸음이 도는 사이 판이 바뀌면 어느 판을 시험했는지 알 수 없어 통과가 아니다.</summary>
+    [Fact]
+    public async Task Canary_VersionChangesWhileRunning_NotPassed()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay);
+        _agy = (call, ct) =>
+        {
+            if (!Request(call).Contains(AgyRelay.CanaryOut)) _version = "1.5.15";
+            return Honest(call, ct);
+        };
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.False(passed);
+        Assert.Contains("1.5.14", message);
+        Assert.Contains("1.5.15", message);
+        Assert.Null(relay.Read(out _).VerifiedVersion);
+        Assert.True((await relay.RunCanaryAsync()).Passed); // 다시 돌리면 새 판으로 통과
+        Assert.Equal("1.5.15", relay.Read(out _).VerifiedVersion);
     }
 
     /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다.</summary>
