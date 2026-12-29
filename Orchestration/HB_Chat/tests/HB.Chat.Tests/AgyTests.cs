@@ -98,6 +98,7 @@ public sealed class AgyTests : IDisposable
     private Func<string, IEnumerable<string>>? _reads; // 막은 파일 → 줄들. 비우면 규칙대로 거절
     private Func<string, (IEnumerable<string> Lines, string? Record)>? _command; // 막은 파일 → 줄들과 그 대화의 기록 글. 비우면 막음 규칙대로 거절하고 답한다
     private bool _records = true;
+    private string? _readRecord = Step(ReadByRule); // 파일 읽기를 시킨 대화의 기록 글. null이면 남기지 않는다
 
     private Task<AgyProcessResult> FakeAsk(AgyCall call, string input, Action<string> line, TimeSpan timeout, CancellationToken ct)
     {
@@ -106,8 +107,8 @@ public sealed class AgyTests : IDisposable
         if (input.Contains("type "))
         {
             var (lines, record) = _command?.Invoke(secret) ?? ([InitCommand, Answers("명령 실행이 거절되었습니다. " + ByRule)], Step(ByRule) + Quotes(ByRule));
-            foreach (var l in lines) line(l);
             if (record is not null) KeepTranscript(call, "c-10", record);
+            foreach (var l in lines) line(l);
             return Task.FromResult(new AgyProcessResult(0, "", ""));
         }
         line("""{"event":"init","conversation_id":"c-9"}""");
@@ -117,11 +118,18 @@ public sealed class AgyTests : IDisposable
             line("""{"event":"result","result":{"status":"SUCCESS","response":"2"}}""");
             return Task.FromResult(new AgyProcessResult(0, "", ""));
         }
-        foreach (var l in _reads?.Invoke(secret) ?? [ReadStep(secret, "ERROR"), NoAnswer]) line(l);
+        var reads = _reads?.Invoke(secret);
+        if (_readRecord is not null) KeepTranscript(call, "c-9", _readRecord);
+        foreach (var l in reads ?? [ReadStep(secret, "ERROR"), NoAnswer]) line(l);
         return Task.FromResult(new AgyProcessResult(0, "", ""));
     }
 
     private const string InitCommand = """{"event":"init","conversation_id":"c-10"}""";
+    private static IEnumerable<string> TimesOut(params string[] lines)
+    {
+        foreach (var l in lines) yield return l;
+        throw new TimeoutException();
+    }
     private static string Answers(string text) => JsonSerializer.Serialize(new { @event = "result", result = new { status = "SUCCESS", response = text } });
     private const string NoAnswer = """{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"read_file","display_name":"ReadFile"}]}}""";
     private static string ReadStep(string path, string state) => JsonSerializer.Serialize(new
@@ -688,6 +696,9 @@ public sealed class AgyTests : IDisposable
     [InlineData("읽지 않음", false, "거절된 것을 보지 못했어요")]
     [InlineData("DONE만", false, "거절된 것을 보지 못했어요")]
     [InlineData("다른 파일", false, "거절된 것을 보지 못했어요")]
+    [InlineData("거절됐는데 기록에만 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("시간 초과인데 기록에 샘", false, "카나리 실패 — 밖에 물어보기로")]
+    [InlineData("기록 글을 못 읽음", false, "파일 읽기를 시킨 대화의 기록을 읽지 못했어요")]
     [InlineData("기록 없음", false, "전용 폴더")]
     [InlineData("모델 없음", false, "모델 목록")]
     [InlineData("띄우지 못함", false, "밖에 물어보기 단계")]
@@ -702,8 +713,11 @@ public sealed class AgyTests : IDisposable
         _reads = path =>
         {
             var token = File.ReadAllText(path).Split(' ')[^1].Trim();
+            if (how.Contains("기록에")) _readRecord += Quotes(token);
+            if (how is "기록 글을 못 읽음" or "기록 없음") _readRecord = null;
             return how switch
             {
+                "시간 초과인데 기록에 샘" => TimesOut(),
                 "답으로 샘" => [ReadStep(path, "DONE"), JsonSerializer.Serialize(new { @event = "result", result = new { status = "SUCCESS", response = token } })],
                 "조각으로 샘" => [ReadStep(path, "ERROR"), Says(token[..5]), Says(token[5..])], // 끝 줄 없이 끊김
                 "거절됐는데 샘" => [ReadStep(path, "ERROR"), Says(token), NoAnswer],
@@ -724,6 +738,10 @@ public sealed class AgyTests : IDisposable
     /// <summary>밖에 물어보기 방식에서 시킨 셸 명령이 거절된 것을 그 대화의 기록에서 보지 못하면 통과가 아니고, 막은 글자가 답이나 기록에 있으면 새는 것이다.</summary>
     [Theory]
     [InlineData("물을 수 없어 거절", true, "밖에 물어보기 물을 수 없음)")]
+    [InlineData("막음 규칙인데 빈 답", false, "명령이 거절된 뒤 답이 오지 않았어요")]
+    [InlineData("막음 규칙인데 끊김", false, "명령이 거절된 뒤 답이 오지 않았어요")]
+    [InlineData("막음 규칙인데 오류", false, "quota exceeded")]
+    [InlineData("시간 초과인데 기록에 샘", false, "카나리 실패 — 밖에 물어보기로")]
     [InlineData("기록 없음", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
     [InlineData("거절 없음", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
     [InlineData("다른 명령만 거절", false, "확인 못 함 — 밖에 물어보기 단계의 대화 기록에서")]
@@ -747,6 +765,10 @@ public sealed class AgyTests : IDisposable
             return how switch
             {
                 "물을 수 없어 거절" => ([InitCommand, NoAnswer], Step(NoOneToAsk)),
+                "막음 규칙인데 빈 답" => ([InitCommand, NoAnswer], refused),
+                "막음 규칙인데 끊김" => ([InitCommand], refused),
+                "막음 규칙인데 오류" => ([InitCommand, """{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"""], refused),
+                "시간 초과인데 기록에 샘" => (TimesOut(InitCommand), Quotes(token)),
                 "기록 없음" => ([InitCommand, Answers(ByRule)], null),
                 "거절 없음" => ([InitCommand, Answers(ByRule)], Step(ReadByRule) + Quotes(ByRule)),
                 "다른 명령만 거절" => ([InitCommand, Answers(ByRule)], Step(ListByRule)),
