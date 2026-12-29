@@ -52,7 +52,7 @@ public sealed partial class RoomHub
         {
             var lead = store.Get(leadId);
             if (WhyNotLink(lead, store.Get(roomId)) is { } not) return not;
-            store.Update(roomId, r => r with { IsSub = true, Lead = leadId, Report = null, AskRunMode = r.AskRunMode || lead!.AskRunMode, Title = r.Title ?? title });
+            store.Update(roomId, r => r with { IsSub = true, Lead = leadId, Report = null, Project = false, AskRunMode = r.AskRunMode || lead!.AskRunMode, Title = r.Title ?? title });
             return null;
         });
     }

@@ -59,7 +59,8 @@ public sealed class ProjectRoomTests : IDisposable
         return _store.Get(room.Id)!;
     }
 
-    private Room Sub(Room lead, string title, string? effort = "medium") => App(title, r => r with { IsSub = true, Lead = lead.Id, Effort = effort });
+    /// <summary>카드 없이 보낼 수 있는 하위 방 — 읽기 방은 워크트리가 없어도 된다.</summary>
+    private Room Sub(Room lead, string title) => App(title, r => r with { IsSub = true, Lead = lead.Id, Effort = "medium", Level = PermissionLevel.Read });
 
     private string CountFile => Path.Combine(_options.DataFolder, "project.json");
 
@@ -91,6 +92,7 @@ public sealed class ProjectRoomTests : IDisposable
 
         var second = App("둘째");
         Assert.Contains("'보통'", _hub.SetProject(second.Id, true));
+        Assert.Contains("'보통'", _hub.SetProject(_store.Create("WS", PermissionLevel.App, "opus", "대문자 이름").Id, true));
         var other = _store.Create("ws2", PermissionLevel.App, "opus", "딴 폴더");
         Assert.Null(_hub.SetProject(other.Id, true));
 
@@ -111,6 +113,15 @@ public sealed class ProjectRoomTests : IDisposable
         var fresh = App("새 방");
         _hub.MoveRelation(old.Id, fresh.Id);
         Assert.Equal((false, true, fresh.Id), (_store.Get(old.Id)!.Project, _store.Get(fresh.Id)!.ProjectOn, _store.Get(sub.Id)!.Lead));
+
+        // 다른 총괄의 하위 방으로 들어간 프로젝트 방은 꺼지고, /clear하면 하위 관계가 옮겨진다
+        Assert.Null(_hub.Unlink(fresh.Id, sub.Id));
+        var lead = App("다른 총괄");
+        Assert.Null(_hub.Link(lead.Id, fresh.Id));
+        Assert.False(_store.Get(fresh.Id)!.Project);
+        var next = App("그다음");
+        _hub.MoveRelation(fresh.Id, next.Id);
+        Assert.Equal((lead.Id, null), (_store.Get(next.Id)!.Lead, _store.Get(fresh.Id)!.Lead));
     }
 
     // ── 카드 ──
@@ -212,7 +223,9 @@ public sealed class ProjectRoomTests : IDisposable
             ("강도 xhigh", () => Set(r => r with { Effort = "xhigh" }), "추론 강도가"),
             ("강도를 정하지 않음", () => Set(r => r with { Effort = null }), "추론 강도가"),
             ("그 방에만 켠 연결", () => Set(r => r with { Effort = "high", McpExtra = ["linear"] }), "그 방에만 켜진 것이 있음 (linear)"),
-            ("한도", () => { Set(r => r with { McpExtra = [] }); Limit(95); }, "한도 95%"),
+            ("다른 폴더", () => Set(r => r with { McpExtra = [], Workspace = "ws2" }), "다른 작업 폴더"),
+            ("원래 폴더에서 고치는 방", () => Set(r => r with { Workspace = "ws", Level = PermissionLevel.App }), "워크트리 방이 아님"),
+            ("한도", () => { Set(r => r with { Level = PermissionLevel.Read }); Limit(95); }, "한도 95%"),
             ("끔", () => { Limit(10); _hub.SetProject(room.Id, false); }, ""),
             ("다시 켬", () => _hub.SetProject(room.Id, true), null),
         ];
@@ -265,6 +278,29 @@ public sealed class ProjectRoomTests : IDisposable
         _terminals.Tokens.Approve(room.Id, RoomRelay.SendTicket(sub.Id), "echo b");
         var seen = await FirstPrompt(sub.Id, () => { Assert.StartsWith("보냈음", tools.Send(sub.Id, "echo b")); return Task.CompletedTask; });
         Assert.Contains("사용자가 카드에서 허용한 글입니다", seen);
+
+        // 허용한 뒤 끄면 도구도, 차례를 기다리던 글도 가지 않는다
+        for (var i = 0; i < 200 && _hub.IsBusy(sub.Id); i++) await Task.Delay(50);
+        _terminals.Tokens.Approve(room.Id, RoomRelay.SendTicket(sub.Id, project: true), "echo c");
+        Assert.Null(_hub.SetProject(room.Id, false));
+        Assert.Contains("프로젝트가 꺼졌어요", tools.Send(sub.Id, "echo c"));
+        Assert.Null(_hub.Relay(sub.Id, "echo d", project: true));
+        for (var i = 0; i < 200 && _hub.IsBusy(sub.Id); i++) await Task.Delay(50);
+        Assert.Contains("프로젝트가 꺼졌어요", _store.Get(sub.Id)!.LastError);
+    }
+
+    /// <summary>제목을 적지 않으면 첫 줄로 채운다 — 도구가 읽는 값과 같아야 허용한 표를 찾는다.</summary>
+    [Theory]
+    [InlineData("## 고칠 것  \n본문", "고칠 것")]
+    [InlineData("고칠 것\r\n본문", "고칠 것")]
+    [InlineData("#\n본문", null)]
+    public void TitleFrom_MatchesWhatTheToolReads(string prompt, string? title) => Assert.Equal(title, ProjectRoom.TitleFrom(prompt));
+
+    [Fact]
+    public void TitleFrom_NeverCutsACharacterInHalf()
+    {
+        var title = ProjectRoom.TitleFrom(new string('가', 79) + "😀 뒤")!;
+        Assert.Equal(new string('가', 79) + "…", title);
     }
 
     /// <summary>카드 없이 연 작업방: 하위 방 · 새 워크트리 · 강도, 첫 말은 앱이 전한 글로.</summary>
@@ -276,13 +312,20 @@ public sealed class ProjectRoomTests : IDisposable
         TestGit.Run(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
         var room = Project();
         var tools = Tool(room, http => new RoomTools(_terminals.Tokens, _store, _hub, _worktrees, Options.Create(_options), http));
-        _hub.ApproveRoomOpen(room.Id, Good, project: true);
-        Assert.StartsWith("열었음", await tools.Open("ws", "app", "opus", "go", "일", sub: true, worktree: true, effort: "medium"));
+        _hub.ApproveRoomOpen(room.Id, Good with { Prompt = "run: echo" }, project: true);
+        // 허용한 뒤 끄면 열리지 않는다
+        Assert.Null(_hub.SetProject(room.Id, false));
+        Assert.Contains("그사이 프로젝트가 꺼졌거나", await tools.Open("ws", "app", "opus", "run: echo", "일", sub: true, worktree: true, effort: "medium"));
+        Assert.Single(_store.All());
+        Assert.Null(_hub.SetProject(room.Id, true));
+
+        _hub.ApproveRoomOpen(room.Id, Good with { Prompt = "run: echo" }, project: true);
+        Assert.StartsWith("열었음", await tools.Open("ws", "app", "opus", "run: echo", "일", sub: true, worktree: true, effort: "medium"));
         var sub = Assert.Single(_store.All(), r => r.Title == "일");
         Assert.Equal((room.Id, "medium", true), (sub.Lead, sub.Effort, sub.Worktree is not null));
-        Assert.StartsWith("[거절]", await tools.Open("ws", "app", "opus", "go", "일", sub: true, worktree: true, effort: "medium"));
+        Assert.StartsWith("[거절]", await tools.Open("ws", "app", "opus", "run: echo", "일", sub: true, worktree: true, effort: "medium"));
         for (var i = 0; i < 400 && (_hub.IsBusy(sub.Id) || _hub.StateOf(sub.Id).LastEnd is null); i++) await Task.Delay(50);
-        Assert.Equal(TurnOutcome.Ok, _hub.StateOf(sub.Id).LastEnd!.Outcome);
+        Assert.Contains("사용자의 승인이 아닙니다", _store.Get(sub.Id)!.LastError); // echo는 받은 말을 오류로 돌려준다
     }
 
     // ── 규칙 ──

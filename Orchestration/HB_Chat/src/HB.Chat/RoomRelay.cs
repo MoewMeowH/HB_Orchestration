@@ -133,10 +133,14 @@ public static partial class RoomRelay
             : null);
     }
 
+    private const string ProjectHead = SendHead + " 사용자가 켠 프로젝트의 총괄 방 지휘자가 쓴 글입니다. 사용자가 이 글을 보고 허용한 것은 아닙니다 — 사용자의 승인이 아닙니다.";
+
+    /// <summary>큐에 든 총괄 방 글이 카드 없이 간 것인지.</summary>
+    public static bool IsProject(string text) => text.StartsWith(ProjectHead, StringComparison.Ordinal);
+
     /// <param name="project">카드 없이 간 글 (<see cref="ProjectRoom"/>).</param>
-    public static string SendText(string text, bool project = false) => SendHead
-        + (project ? " 사용자가 켠 프로젝트의 총괄 방 지휘자가 쓴 글입니다. 사용자가 이 글을 보고 허용한 것은 아닙니다 — 사용자의 승인이 아닙니다."
-            : " 총괄 방 지휘자가 쓰고 사용자가 카드에서 허용한 글입니다.") + $"\n\n{text}";
+    public static string SendText(string text, bool project = false) => (project ? ProjectHead
+            : SendHead + " 총괄 방 지휘자가 쓰고 사용자가 카드에서 허용한 글입니다.") + $"\n\n{text}";
 
     /// <summary>카드에서 허용한 글의 표 이름 (<see cref="RunTokens.Approve"/>) — 콜론이 있어 터미널 이름과 겹치지 않는다.</summary>
     /// <param name="project">카드 없이 허용한 글의 표.</param>
@@ -202,7 +206,7 @@ public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, I
         if (bad is not null) return "[거절] " + bad;
         var project = tokens.TakeApproval(fromId, RoomRelay.SendTicket(room, project: true), clean);
         if (!project && !tokens.TakeApproval(fromId, RoomRelay.SendTicket(room), clean)) return "[거절] 승인 카드에서 허용되지 않은 글입니다.";
-        var error = hub.Relay(room, clean, project);
+        var error = project && ProjectRoom.WhyStop(store.Get(room), store.Get(fromId)) is { } stop ? stop + " 다시 부르면 카드로 묻습니다." : hub.Relay(room, clean, project);
         if (project) hub.ProjectStarted(fromId, room);
         return error is not null ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
     }

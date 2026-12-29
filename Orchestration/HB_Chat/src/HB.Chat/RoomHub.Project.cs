@@ -24,7 +24,7 @@ public sealed partial class RoomHub
             lock (_projectGate) // 두 방을 동시에 켜지 못하게
             {
                 var other = on && store.Get(roomId) is { } room
-                    ? store.All().FirstOrDefault(r => r.Id != roomId && r is { ProjectOn: true, DeletedAt: null } && r.Workspace == room.Workspace) : null;
+                    ? store.All().FirstOrDefault(r => r.Id != roomId && r is { ProjectOn: true, DeletedAt: null } && ProjectRoom.SameFolder(r.Workspace, room)) : null;
                 if (other is not null) return $"이 작업 폴더에는 이미 프로젝트 방이 있어요: '{RoomRelay.OneLine(TitleOf(other))}'. 그 방에서 끄고 다시 켜세요.";
                 store.Update(roomId, r =>
                 {

@@ -1005,7 +1005,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             try
             {
                 result = auto is { } a ? await AutoTurnAsync(roomId, live, a.Run, a.Wait, generation, cts.Token)
-                    : fromLead && store.Get(roomId) is { } sub && RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub) is { } why
+                    : fromLead && store.Get(roomId) is { } sub && (RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub)
+                        ?? (RoomRelay.IsProject(text!) ? ProjectRoom.WhyStop(sub, store.Get(sub.Lead ?? "")) : null)) is { } why
                         ? NotSent(sub, "총괄 방 글을 넘기지 않았어요 — " + why)
                     : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, WithTodos(live, text!), cts.Token), generation, cts.Token);
             }

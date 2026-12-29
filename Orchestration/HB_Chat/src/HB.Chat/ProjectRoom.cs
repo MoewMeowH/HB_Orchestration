@@ -29,17 +29,29 @@ public static class ProjectRoom
     /// <summary>이 방 열기를 카드로 물어야 하는 까닭 (수 · 한도는 따로). 없으면 null.</summary>
     public static string? WhyCard(RoomOpenSpec s, Room lead, ChatOptions o) =>
         !s.Sub ? "작업방(하위 방)이 아님"
-        : s.Workspace != lead.Workspace ? "다른 작업 폴더"
+        : !SameFolder(s.Workspace, lead) ? OtherFolder
         : s.Model != lead.Model ? "이 방과 다른 모델"
         : !s.Worktree && s.Level != PermissionLevel.Read ? "새 워크트리가 아님"
         : Heavy(s.Effort) ?? RoomOpen.Check(s, o) ?? RoomOpen.WhyNot(s, lead) ?? RoomRelay.CleanSend(s.Prompt).Error;
 
     /// <summary>이 하위 방에 글 보내기를 카드로 물어야 하는 까닭 (수 · 한도는 따로). 보낼 수 없는 방은 <see cref="RoomRelay.WhyNotSend"/>가 먼저 거절한다.</summary>
     public static string? WhyCard(Room to, Room lead) =>
-        RoomRelay.OnlyIn(to, lead) is { } more ? $"그 방에만 켜진 것이 있음 ({more})" : Heavy(to.Effort);
+        !SameFolder(to.Workspace, lead) ? OtherFolder
+        : to.Worktree is null && to.Level != PermissionLevel.Read ? "워크트리 방이 아님"
+        : RoomRelay.OnlyIn(to, lead) is { } more ? $"그 방에만 켜진 것이 있음 ({more})" : Heavy(to.Effort);
+
+    /// <summary>카드 없이 허용한 글을 전하기 바로 앞에 다시 본다 — 그사이 프로젝트를 껐거나 그 방이 바뀌었을 수 있다. 그대로면 null.</summary>
+    public static string? WhyStop(Room? to, Room? lead) =>
+        to is null || lead is not { ProjectOn: true } ? "프로젝트가 꺼졌어요." : WhyCard(to, lead) is { } why ? $"이제 카드로 물어야 하는 글이에요 ({why})." : null;
+
+    private const string OtherFolder = "다른 작업 폴더";
+
+    /// <summary>작업 폴더 이름은 대소문자를 가리지 않는다 (<see cref="ChatOptions.Workspaces"/>).</summary>
+    public static bool SameFolder(string workspace, Room room) => string.Equals(workspace, room.Workspace, StringComparison.OrdinalIgnoreCase);
 
     private static string? Heavy(string? effort) => Free.Contains(effort) ? null : $"추론 강도가 {RoomEffort.Name(effort)}";
 
-    /// <summary>제목이 없는 작업방의 제목 — 카드 없이 간 첫 말은 앱이 전한 글이라 목록 제목이 되지 않는다.</summary>
-    public static string TitleFrom(string prompt) => RoomRelay.OneLine(prompt.Trim().Split('\n')[0].TrimStart('#', ' '));
+    /// <summary>제목이 없는 작업방의 제목 — 카드 없이 간 첫 말은 앱이 전한 글이라 목록 제목이 되지 않는다. 도구가 읽는 모양(빈 것은 null, 앞뒤 공백 · 반쪽 글자 없음)과 같게.</summary>
+    public static string? TitleFrom(string prompt) =>
+        RoomRelay.Printable(RoomRelay.OneLine(prompt.Trim().Split('\n')[0].TrimStart('#', ' '))).Trim() is { Length: > 0 } title ? title : null;
 }

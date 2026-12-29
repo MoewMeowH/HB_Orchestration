@@ -234,6 +234,8 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
             if (!spec.Sub) return r;
             var now = store.Get(from.Id);
             if (RoomOpen.WhyNot(spec, now) is { } why) throw new InvalidOperationException(why);
+            if (project && (!now!.ProjectOn || ProjectRoom.WhyCard(spec, now, options.Value) is not null))
+                throw new InvalidOperationException("그사이 프로젝트가 꺼졌거나 바뀌어 카드 없이 열 수 없습니다 — 다시 부르면 카드로 묻습니다.");
             return r with { IsSub = true, Lead = from.Id, AskRunMode = now!.AskRunMode, McpOff = now.McpOff };
         }
         Room opened;
