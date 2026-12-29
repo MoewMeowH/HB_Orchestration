@@ -53,7 +53,8 @@ public sealed partial class RoomHub
         public string? TakeRnd()
         {
             var now = DateTimeOffset.Now;
-            return hub.Limits?.ClaudeFull(RndCycle.LimitPercent, now) is { } full ? $"Claude {full.Label} 한도 {Math.Floor(full.Percent!.Value)}%" : RndCalls.Take(Options.DataFolder, now);
+            if (hub.Limits?.Claude() is null) return "Claude 한도를 읽지 못함";
+            return hub.Limits.ClaudeFull(RndCycle.LimitPercent, now) is { } full ? $"Claude {full.Label} 한도 {Math.Floor(full.Percent!.Value)}%" : RndCalls.Take(Options.DataFolder, now);
         }
     }
 

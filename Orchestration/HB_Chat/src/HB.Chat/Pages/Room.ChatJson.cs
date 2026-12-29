@@ -146,7 +146,7 @@ public sealed partial class RoomModel
             Person(profiles, ProfileStore.User, profiles.UserName), Person(profiles, ProfileStore.Conductor, profiles.ConductorName),
             profiles.Store.Subagents().ToDictionary(t => t, t => Person(profiles, ProfileStore.SubPrefix + t, profiles.SubName(t), t), StringComparer.Ordinal),
             CanModeRequest, live && hub.CanAskOutside(room), Switch(ClaudeArgs.PlanMode(room.Level) is not null && live && !room.IsCodexConductor, room.PlanNext),
-            Switch(CanModeRequest, room.AskRunMode), Switch(app, room.Chrome), Switch(app, room.Peers), Switch(CanModeRequest && room.CanRnd, room.Rnd),
+            Switch(CanModeRequest, room.AskRunMode), Switch(app, room.Chrome), Switch(app, room.Peers), Switch(live && room.CanRnd && (CanModeRequest || room.Rnd), room.Rnd),
             room.ReadUpTo ?? -1, RoomHub.MaxPromptChars, Attachments.MaxPerMessage, Attachments.MaxBytes));
     }
 

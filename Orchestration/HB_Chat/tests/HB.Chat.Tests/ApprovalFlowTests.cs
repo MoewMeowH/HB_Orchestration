@@ -1979,7 +1979,7 @@ public sealed class ApprovalFlowTests : IDisposable
     public async Task Rnd_OnlyPlainRndMain_SkipsTheCard()
     {
         const string Rnd = """{"mode":"rnd_main","input":"brief"}""";
-        const string Full = """{"mode":"rnd_main","input":"brief","context":["a.md"],"files":[],"agents":[],"followUp":null,"second":false,"reason":"r","ownReview":"mine"}""";
+        const string Full = """{"mode":"rnd_main","input":"brief","context":[{"path":"a.md","startLine":1,"endLine":2}],"files":[],"agents":[],"followUp":null,"second":false,"reason":"r","ownReview":"mine"}""";
         const string Modes = """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]},"design_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""";
         var room = ModeRoom(PermissionLevel.App, ask: false);
         File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), Modes);
@@ -1996,15 +1996,18 @@ public sealed class ApprovalFlowTests : IDisposable
             ("강도", """{"mode":"rnd_main","input":"x","reasoning":["*=high"]}""", null, "인자 reasoning"),
             ("그림", """{"mode":"rnd_main","input":"x","images":["a.png"]}""", null, "인자 images"),
             ("재질문", """{"mode":"rnd_main","input":"x","followUp":{"runId":"0123456789","step":1,"requests":["1-N1"]}}""", null, "인자 followUp"),
+            ("비밀 이름 자료", """{"mode":"rnd_main","input":"x","context":[{"path":".mcp.json","startLine":1,"endLine":2}]}""", null, "비밀이 들었을 수 있는 파일"),
             ("작업 폴더 모드 파일", Rnd, () => File.WriteAllText(own, Modes), "기본 모드 파일이 아님"),
             ("스위치 끔", Rnd, () => { File.Delete(own); Set(r => r with { Rnd = false }); }, ""),
             ("묻기도 켬", Rnd, () => Set(r => r with { Rnd = true, AskRunMode = true }), ""),
             ("하위 방", Rnd, () => Set(r => r with { AskRunMode = false, IsSub = true }), ""),
-            ("한도 90%", Rnd, () => { Set(r => r with { IsSub = false }); Limit(90); }, "한도 90%"),
+            ("한도 파일 깨짐", Rnd, () => { Set(r => r with { IsSub = false }); File.WriteAllText(Path.Combine(_options.DataFolder, "limits.json"), "{ 깨짐"); }, "한도를 읽지 못함"),
+            ("한도 90%", Rnd, () => Limit(90), "한도 90%"),
             ("오늘 몫 다 씀", Rnd, () => { Limit(89); File.WriteAllText(count, $$"""{"day":"{{DateTimeOffset.Now:yyyy-MM-dd}}","count":12}"""); }, "오늘 12번을 다 씀"),
             ("다시 됨", Rnd, () => File.Delete(count), null),
         ];
         Set(r => r with { Rnd = true });
+        Limit(10);
         var asks = Path.Combine(_dir, "asks.txt");
         File.WriteAllLines(asks, table.Select(t => RunModeName + "\t" + t.Input));
         int Answered() => File.Exists(asks + ".out") ? File.ReadAllLines(asks + ".out").Length : 0;
@@ -2027,8 +2030,30 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.All(why, w => Assert.True(table[w.Key].Why is "" ? w.Value == "" : w.Value.Contains(table[w.Key].Why!), $"{table[w.Key].Name}: {w.Value}"));
         var answers = File.ReadAllLines(asks + ".out").Select(l => JsonNode.Parse(l)!).ToList();
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Full), answers[1]["updatedInput"]), answers[1].ToJsonString()); // 지휘자 입력 그대로
-        Assert.Equal(3, Log().Split("허용 (RND 자동)").Length - 1);
+        Assert.Equal(3, Log().Split("허용 (RND 자동").Length - 1);
+        Assert.Contains("허용 (RND 자동 · 파일 a.md:1-2)", Log());
+        Assert.Contains("rnd_main (RND 카드: Claude 7일 한도 90%)", Log()); // 알림이 지워진 뒤에도 까닭이 남는다
         Assert.Contains("\"count\":1", File.ReadAllText(count)); // 카드로 물은 것은 세지 않는다
+    }
+
+    /// <summary>+ 요청 창에서 고른 rnd_main으로 시작한 실행: 고른 값을 채운 첫 카드만 묻고, 같은 실행의 다음 요청부터는 카드 없이.</summary>
+    [Fact]
+    public async Task Rnd_StartedFromRequestWindow_AsksOnlyOnce()
+    {
+        var room = ModeRoom(PermissionLevel.App, ask: false);
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""");
+        _store.Update(room.Id, r => r with { Rnd = true });
+        _limits.SaveClaude(new RateLimitEvent([new("seven_day", 10, DateTimeOffset.Now.AddDays(1), null)], null, null));
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.WriteAllLines(asks, Enumerable.Repeat(RunModeName + "\t" + """{"mode":"rnd_main","input":"brief"}""", 2));
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "asks " + asks, new ModePick("rnd_main", new Dictionary<string, ModeRowPick>()), interrupt: false));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.True(card.Mode!.Prefilled);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.DoesNotContain(await Until(ch, e => e.Kind == "idle"), e => e.Kind == "approval");
+        lock (_specs) Assert.True(_specs.Single().AskRunMode);
+        Assert.Single(Log().Split('\n'), l => l.Contains("허용 (RND 자동)"));
     }
 
     // ---- visit 알림 (외부 에이전트 호출 — 놀이방 손님) ----

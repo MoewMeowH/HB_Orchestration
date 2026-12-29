@@ -74,7 +74,7 @@ public sealed record Room
     /// <summary>"다른 세션과 대화" (결정 "앱 단계만"): 켜면 다음 실행부터 ListAgents · SendMessage — 이 PC의 다른 Claude 세션에 말을 보낸다 (보낼 때마다 카드).</summary>
     public bool Peers { get; init; }
 
-    /// <summary>"RND 사이클" 스위치 (<see cref="RndCycle"/>). 켤 수 없는 방이 되면 값은 남고 효과만 없어진다 — 보는 쪽은 <see cref="RndOn"/>.</summary>
+    /// <summary>"RND 사이클" 스위치 (<see cref="RndCycle"/>). 켤 수 없는 방이 되면 효과가 없어지고(보는 쪽은 <see cref="RndOn"/>), 단계를 바꾸거나 하위 방에서 빼면 꺼진다 — 말없이 되살아나지 않게.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Rnd { get; init; }
 

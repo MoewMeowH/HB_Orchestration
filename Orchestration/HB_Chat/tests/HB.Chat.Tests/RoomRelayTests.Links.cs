@@ -16,7 +16,7 @@ public sealed partial class RoomRelayTests
         var lead = Lead();
         var room = Plain(null);
         _store.Update(lead.Id, r => r with { AskRunMode = true });
-        _store.Update(room.Id, r => r with { McpExtra = ["aimem"], Report = new("old", RoomReportKind.Done, "딴 때 보고", DateTimeOffset.Now) });
+        _store.Update(room.Id, r => r with { McpExtra = ["aimem"], Rnd = true, Report = new("old", RoomReportKind.Done, "딴 때 보고", DateTimeOffset.Now) });
         Assert.Null(_hub.Link(lead.Id, room.Id));
         var linked = new RoomStore(RoomsFile).Get(room.Id)!;
         Assert.Equal((true, lead.Id, null, true, null), (linked.IsSub, linked.Lead, linked.Title, linked.AskRunMode, linked.Report)); // 말도 이름도 없는 방은 "새 방"으로 굳히지 않는다
@@ -27,6 +27,7 @@ public sealed partial class RoomRelayTests
         Assert.Null(_hub.Unlink(lead.Id, room.Id));
         var back = new RoomStore(RoomsFile).Get(room.Id)!;
         Assert.Equal((false, null, null, true, null), (back.IsSub, back.Lead, back.Report, back.AskRunMode, back.Title));
+        Assert.False(back.Rnd); // 하위 방이던 동안 숨은 스위치가 되살아나지 않게 꺼진다
         Assert.NotNull(_hub.DeliverReports(lead.Id, force: true));
         Assert.Contains("딸린 하위 방이 아니에요", _hub.Unlink(lead.Id, room.Id));
     }

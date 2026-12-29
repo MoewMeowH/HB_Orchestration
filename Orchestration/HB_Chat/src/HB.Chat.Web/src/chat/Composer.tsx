@@ -309,7 +309,7 @@ const switches = [
   { key: "askRunMode", handler: "AskRunMode", name: "외부 요청 전에 묻기", title: "외부 에이전트를 부를 때마다 카드로 물어요. 모델 · 강도를 바꿔 허용할 수 있어요 (다음 실행부터)." },
   { key: "chrome", handler: "Chrome", name: "Chrome 쓰기", title: "로그인된 내 실제 Chrome을 지휘자가 열고 읽고 눌러요. 켜면 다음 실행부터, 끄면 지금 턴도 멈춰요." },
   { key: "peers", handler: "Peers", name: "다른 세션과 대화", title: "이 PC의 다른 Claude 세션과 말을 주고받아요. 보낼 때마다 카드로 묻고, 켠 방만 말을 받아요 (다음 실행부터)." },
-  { key: "rnd", handler: "Rnd", name: "RND 사이클", title: "승인한 연구 주제를 내가 없어도 이어 가요. 켠 동안 외부 요청 가운데 rnd_main만 카드 없이 나가고(모든 방 합쳐 하루 12번), 자동 압축을 약 37만으로 늦춰요." },
+  { key: "rnd", handler: "Rnd", name: "RND 사이클", title: "승인한 연구 주제를 내가 없어도 이어 가요. 켠 동안 외부 요청 가운데 rnd_main만 카드 없이 나가고(모든 방 합쳐 하루 12번), 자동 압축을 약 37만으로 늦춰요 (압축은 새로 띄우는 실행부터)." },
 ] as const;
 
 function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSwitched: () => void; onError: (text: string | null) => void }) {

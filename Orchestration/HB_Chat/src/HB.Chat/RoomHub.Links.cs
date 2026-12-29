@@ -61,7 +61,7 @@ public sealed partial class RoomHub
     public string? Unlink(string leadId, string roomId) => Relate(leadId, roomId, () =>
     {
         if (WhyNotUnlink(leadId, store.Get(roomId)) is { } not) return not;
-        store.Update(roomId, r => r with { IsSub = false, Lead = null, Report = null });
+        store.Update(roomId, r => r with { IsSub = false, Lead = null, Report = null, Rnd = false });
         return null;
     });
 

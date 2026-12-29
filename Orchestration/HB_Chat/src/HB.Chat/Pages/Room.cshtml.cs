@@ -263,7 +263,7 @@ public sealed partial class RoomModel(
                     stale = true;
                     return r;
                 }
-                return r with { Model = model, Effort = cleanEffort, Level = lv };
+                return r with { Model = model, Effort = cleanEffort, Level = lv, Rnd = r.Rnd && r.Level == lv };
             });
             if (updated is null) return NotFound();
         }

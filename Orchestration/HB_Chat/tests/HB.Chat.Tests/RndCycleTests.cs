@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 
 namespace HB.Chat.Tests;
 
@@ -24,7 +25,19 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    /// <summary>켜기는 앱 단계의 보통 방에서만. 켠 뒤 쓸 수 없는 방이 되면 효과가 없어지고, 끄기는 늘 된다. 갈래는 꺼진 채 시작한다.</summary>
+    [Fact]
+    public void WhyCard_MissingMode_And_SecretLookingFiles()
+    {
+        var list = ModeList.Empty with { ServerDefault = true };
+        string? Why(string[] files, string? error = null) => RndCycle.WhyCard(new ModeCard(RndCycle.Mode, null, null, "", 0, files, 0, [], [], error), list, "{}");
+        Assert.Contains("rnd_main이 없음", Why([], "모드 목록에 'rnd_main'가 없어요"));
+        Assert.Contains("읽지 못함", RndCycle.WhyCard(new ModeCard(RndCycle.Mode, null, null, "", 0, [], 0, [], [], "x"), ModeList.Empty with { Error = "x" }, "{}"));
+        foreach (var secret in new[] { ".mcp.json:1-9", "@orch/.npmrc:1-2", ".claude/settings.json", "a\\id_rsa", "tools/api-token.json:1-3", "Secrets.yaml" })
+            Assert.Contains("비밀", Why([secret]));
+        Assert.Null(Why(["연구/2026-12-30_주제/바퀴-01/조건서.md:1-80", "./src/Tokenizer.cs:1-20", "../a/token_count.csv:1-5", "연구/1.2/결과.json"]));
+    }
+
+    /// <summary>켜기는 앱 단계의 보통 방에서만. 켠 뒤 단계를 바꾸면 꺼져서 되돌려도 다시 켜야 하고, 끄기는 늘 된다.</summary>
     [Fact]
     public async Task Switch_OnlyInPlainAppRooms()
     {
@@ -43,11 +56,20 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
 
         var room = app.Store.Create("ws", PermissionLevel.App, "opus", null);
         Assert.Equal(HttpStatusCode.OK, await Set(room, true));
+        async Task Level(string from, string to) => Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsync($"/Room/{room.Id}?handler=Settings", ("model", "opus"), ("effort", ""), ("level", to), ("expectedLevel", from))).Code);
+        await Level("App", "App");
         Assert.True(app.Store.Get(room.Id)!.RndOn);
-        app.Store.Update(room.Id, r => r with { Level = PermissionLevel.Command });
-        Assert.False(app.Store.Get(room.Id)!.RndOn);
-        Assert.Equal(HttpStatusCode.OK, await Set(room, false));
+        await Level("App", "Command");
+        await Level("Command", "App");
         Assert.False(app.Store.Get(room.Id)!.Rnd);
+
+        // 외부 에이전트 서버를 끈 방에서는 켠 스위치만 보인다 (끌 수 있게)
+        app.Store.Update(room.Id, r => r with { Rnd = true, McpOff = ["hb-orchestration"] });
+        async Task<bool> Shown() => (await client.GetAsync<JsonNode>($"/Room/{room.Id}?handler=ChatJson"))["rnd"] is not null;
+        Assert.True(await Shown());
+        Assert.Equal(HttpStatusCode.OK, await Set(room, false));
+        Assert.False(await Shown());
     }
 
     [Fact]
