@@ -283,7 +283,7 @@ record_verdicts(runId?, items: [{ findingKey, findingIds?, verdict, reason?, ste
 - `findingIds`가 없으면 `summary`가 필요합니다. `severity`는 high · medium · low만 받습니다.
 - `steps`와 `findingIds`를 모두 비우면 **Claude만 지적**한 것으로 기록합니다.
 - 한 번에 50건까지이고, 하나라도 틀리면 아무것도 쓰지 않습니다. 같은 `findingKey`로 다시 쓰면 나중 것이 이깁니다.
-- `selfReview`는 서브에이전트로 한 `/self-review`를 새 실행으로 남깁니다 (`runId`와 같이 쓰지 않음). `review`(원문)에는 `## 지적` · `## 읽은 파일` 절이 있어야 하고, `intent`가 필요합니다. `agent`는 self-reviewer(기본) · perf-reviewer · security-reviewer · direction-reviewer입니다. 지적은 `steps: [1]`로 적습니다. 최근 7일 안의 같은 원문은 거절합니다.
+- `selfReview`는 서브에이전트로 한 `/self-review`를 새 실행으로 남깁니다 (`runId`와 같이 쓰지 않음). `review`(원문)에는 `## 지적` · `## 읽은 파일` 절이 있어야 하고, `intent`가 필요합니다. `agent`는 self-reviewer(기본) · security-reviewer · direction-reviewer입니다 (없앤 성능 검토자의 이름도 예전 결과를 위해 받습니다). 지적은 `steps: [1]`로 적습니다. 최근 7일 안의 같은 원문은 거절합니다.
 
 ### 판정 화면 (`/Verdicts`)
 

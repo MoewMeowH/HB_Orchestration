@@ -92,12 +92,12 @@
 
 ## `sub_main` (검토형 리뷰)
 
-지휘자 쪽 검토(`/self-review`의 기본)를 Codex로 돌리는 모드입니다. 종류마다 같은 이름의 검토형 서브에이전트와 같은 글을 역할로 씁니다.
+지휘자 쪽 검토(`/self-review`의 기본)를 Codex로 돌리는 모드입니다. 종류마다 역할 글이 따로 있고, 짝이 되는 검토형 서브에이전트의 정의와 같은 기준입니다. 성능만 보는 기준은 `SubPerf`에만 있습니다.
 
 | `kind` | 역할 | 짝이 되는 서브에이전트 |
 |---|---|---|
 | `self` (기본) | `SubSelf` | self-reviewer |
-| `perf` | `SubPerf` | perf-reviewer |
+| `perf` | `SubPerf` | self-reviewer (위임 메시지에 "성능만"을 적음) |
 | `security` | `SubSecurity` | security-reviewer |
 | `direction` | `SubDirection` | direction-reviewer |
 
