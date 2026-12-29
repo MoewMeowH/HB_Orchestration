@@ -62,8 +62,47 @@ public sealed partial class RoomHub
         try
         {
             var size = transcripts.Size(room.SessionId);
-            store.Update(room.Id, r => r with { RunStartedAt = null, RunCompacts = false, KnownSize = size ?? r.KnownSize });
+            store.Update(room.Id, r => r with { RunStartedAt = null, KnownSize = size ?? r.KnownSize });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음에 켤 때 다시
     }
+
+    /// <summary>
+    /// 마지막 답을 되돌리려 한다 — 그 뒤에 앱이 한 요약은 먼저 푼다. 요약한 기록으로는 CLI가 앞 답의 파일 사본을 찾지 못하고 (2.1.358 실측),
+    /// 되돌릴 말도 사용자가 쓴 적 없는 /compact가 된다. 되돌리기를 그만둬도 풀린 채로 두고, 다음 답이 끝날 때까지 다시 요약하지 않는다.
+    /// </summary>
+    private Room UndoCompaction(Room room, Live live)
+    {
+        lock (live.Gate) live.CompactTried = live.LastEnd?.At;
+        if (!room.RunCompacts || LastAsk(room, out var path) is not { } cut
+            || !RoomList.IsCompaction(transcripts.Read(room.SessionId)!.Entries.First(e => e.Line == cut.Line))) return room;
+        var session = Guid.NewGuid().ToString("D");
+        try
+        {
+            CopySession(path, cut.Offset, room.SessionId, session);
+            if (Steps.Files(options.Value.TasksRoot, room.SessionId) is { Count: > 0 } todo) Steps.Write(options.Value.TasksRoot!, session, todo);
+            store.Update(room.Id, r => r with
+            {
+                SessionId = session, KnownSize = transcripts.Size(session), ReadUpTo = Math.Min(r.ReadUpTo ?? cut.Kept, cut.Kept),
+                ContextTokens = null, RulesHash = null, RunCompacts = false, PastSessions = [.. r.PastSessions ?? [], r.SessionId],
+            });
+        }
+        catch
+        {
+            DeleteSession(session);
+            throw;
+        }
+        Log?.Note(room.Id, RoomNotes.CompactTool, "마지막 답을 되돌리려고 앱이 한 요약을 풀었어요");
+        Reloaded(live, session, room.Status);
+        return store.Get(room.Id)!;
+    }
+
+    /// <summary>앱이 건 요약이 도는 중인지 — 목록에는 쉬는 방으로 보이니, 바빠서 거절할 때 까닭을 따로 말한다.</summary>
+    public bool IsCompactingIdle(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return false;
+        lock (live.Gate) return live is { Busy: true, Quiet: true };
+    }
+
+    public const string CompactingIdle = "쉬는 동안 앱이 대화를 요약하는 중이에요 — 끝난 뒤 다시 하세요.";
 }

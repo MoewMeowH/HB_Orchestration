@@ -231,7 +231,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     }
 
     /// <summary>/compact와 그 압축이 남긴 줄.</summary>
-    private static bool IsCompaction(ChatEntry e) =>
+    internal static bool IsCompaction(ChatEntry e) =>
         e.Speaker == ChatSpeaker.System && e.Text.StartsWith(ClaudeChatReader.CompactedText, StringComparison.Ordinal)
         || e.Speaker == ChatSpeaker.User && e.Text.Trim() == "`/compact`";
 

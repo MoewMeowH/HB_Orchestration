@@ -247,6 +247,20 @@ switch ($mode) {
             Emit '{"type":"result","subtype":"success","is_error":false,"result":"agent done","total_cost_usd":0.001,"permission_denials":[]}'
         }
     }
+    '/compact' {
+        # lines the real CLI records for one compaction (2.1.358): the boundary and the summary come before the command itself
+        $utf8 = New-Object Text.UTF8Encoding $false
+        $head = '"sessionId":"' + $Sid + '","timestamp":"' + [DateTime]::UtcNow.ToString('o') + '",'
+        $lines = @(
+            ('{"type":"queue-operation","operation":"enqueue",' + $head + '"content":"/compact"}'),
+            ('{"type":"queue-operation","operation":"dequeue",' + $head + '"x":1}'),
+            ('{"type":"system","subtype":"compact_boundary",' + $head + '"uuid":"' + [Guid]::NewGuid() + '","content":"Conversation compacted"}'),
+            ('{"type":"user",' + $head + '"uuid":"' + [Guid]::NewGuid() + '","isCompactSummary":true,"message":{"role":"user","content":"summary"}}'),
+            ('{"type":"user",' + $head + '"uuid":"' + $user.uuid + '","message":{"role":"user","content":"<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"}}'))
+        [IO.File]::AppendAllText($Transcript, (($lines -join "`n") + "`n"), $utf8)
+        Emit '{"type":"system","subtype":"compact_boundary"}'
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"","total_cost_usd":0.001,"permission_denials":[]}'
+    }
     'limit' {
         # subscription limit (real shape, 2.1.358): 'limit 3600' = the 5-hour window opens again in 3600 seconds, 'limit' alone = no window told.
         # 'limit 3600 again' = no rate_limit_event (the CLI sends it once per process), 'limit 3600 other' = a window of another model is shut too.

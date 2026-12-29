@@ -28,7 +28,7 @@ public sealed record Room
     /// </summary>
     public DateTimeOffset? RunStartedAt { get; init; }
 
-    /// <summary>그 실행이 앱이 쉬는 동안 건 압축인지 — 앱이 꺼져 끊겨도 끊긴 답이 아니다.</summary>
+    /// <summary>마지막에 시작한 실행이 앱이 쉬는 동안 건 압축인지 — 앱이 꺼져 끊겨도 끊긴 답이 아니고, 답을 되돌릴 때는 먼저 푼다. 다음 실행이 시작하면 바뀐다.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RunCompacts { get; init; }
 

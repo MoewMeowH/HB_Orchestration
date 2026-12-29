@@ -36,9 +36,10 @@ public sealed class RoomUndoTests : IDisposable
         _hub = NewHub();
     }
 
-    private RoomHub NewHub(Func<Room, string, ProcessSpec>? rewind = null, UserTodos? todos = null) => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
+    private RoomHub NewHub(Func<Room, string, ProcessSpec>? rewind = null, UserTodos? todos = null, double compactAfter = 60) => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
     {
         Todos = todos,
+        IdleCompactAfter = TimeSpan.FromSeconds(compactAfter),
         Log = new ApprovalLog(() => _options.DataFolder),
         ProcessFactory = (_, spec, workspace) =>
         {
@@ -189,6 +190,41 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Null(Now(room).Undone);
         Assert.Empty(Directory.GetDirectories(Path.Combine(_options.DataFolder, RoomUndo.FolderName, room.Id)));
         Assert.Contains("새 말을 보냈거나", (await _hub.RedoAsync(room.Id, after.Undone[0].Id)).Error);
+    }
+
+    /// <summary>마지막 답 뒤에 앱이 대화를 요약했어도 되돌리는 것은 그 답이다 — 파일도 함께. 확인 창에서 그만두면 요약만 풀린다.</summary>
+    [Fact]
+    public async Task Undo_AfterTheAppCompacted_TakesBackTheAnswer()
+    {
+        _options.IdleCompact = new SwitchStore(Path.Combine(_dir, "data", "idle-compact.json"));
+        _hub.Dispose();
+        _hub = NewHub(compactAfter: 2);
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        var ch = _hub.Subscribe(room.Id);
+        _store.Update(room.Id, r => r with { ContextTokens = 200_000 });
+        await Until(ch, e => e.Kind == "end");
+        await Idle(room);
+        Assert.Equal(["edit a.txt=one", "edit a.txt=two", "`/compact`"], Said(room));
+
+        var (preview, why) = await _hub.PreviewUndoAsync(room.Id);
+        Assert.Null(why);
+        await Idle(room);
+        Assert.Equal((true, null), (preview!.CanFiles, preview.WhyNoFiles));
+        Assert.Equal(["a.txt"], preview.Files);
+        Assert.Equal("two", Text("a.txt"));
+        Assert.Equal(["edit a.txt=one", "edit a.txt=two"], Said(room));
+        Assert.Equal([room.SessionId], Now(room).PastSessions);
+
+        var (done, error) = await _hub.UndoAsync(room.Id, preview.Ask, files: true);
+        Assert.Null(error);
+        await Idle(room);
+        Assert.Equal("edit a.txt=two", done!.Prompt);
+        Assert.Equal("one", Text("a.txt"));
+        Assert.Equal(["edit a.txt=one"], Said(room));
+
+        await Redo(room);
+        Assert.Equal("two", Text("a.txt"));
+        Assert.Equal(["edit a.txt=one", "edit a.txt=two"], Said(room));
     }
 
     [Fact]

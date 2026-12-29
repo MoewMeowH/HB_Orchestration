@@ -24,6 +24,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if ($turn.message -eq $msg.request.user_message_id) { $found = $true }
         if ($found) { foreach ($f in $turn.files) { if (-not $was.Contains($f.path)) { $was[$f.path] = $f.was } } }
     }
+    # a compaction recorded after that message hides its checkpoints (2.1.358)
+    $record = [IO.File]::ReadAllText($Transcript)
+    if ($record.LastIndexOf('"compact_boundary"') -gt $record.IndexOf([string]$msg.request.user_message_id)) { $found = $false }
     if (-not $found) { Answer $msg.request_id @{ canRewind = $false; error = 'No file checkpoint found for this message.' }; continue }
     $changed = @()
     foreach ($path in $was.Keys) {

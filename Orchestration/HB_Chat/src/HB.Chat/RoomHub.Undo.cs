@@ -97,6 +97,7 @@ public sealed partial class RoomHub
         lock (live.Gate)
         {
             if (_startsHeld) return (null, "CLI 도구를 올리는 중이에요 — 끝난 뒤 다시 하세요.");
+            if (live is { Busy: true, Quiet: true }) return (null, CompactingIdle);
             if (live.Busy || live.Session is { Wait: not null }) return (null, "답하는 중이에요 — 끝난 뒤 다시 하세요.");
             if (Resting(live) && live.BgTasks.Count > 0)
                 return (null, "백그라운드 작업이 돌고 있어요 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
@@ -130,9 +131,10 @@ public sealed partial class RoomHub
 
     // ---- 미리보기 ----
 
-    /// <summary>마지막 답을 되돌리면 무엇이 돌아가는지. 아무것도 바꾸지 않는다.</summary>
+    /// <summary>마지막 답을 되돌리면 무엇이 돌아가는지. 그 뒤에 앱이 한 요약만 풀고 (<see cref="UndoCompaction"/>) 아무것도 바꾸지 않는다.</summary>
     public Task<(UndoPreview? Value, string? Error)> PreviewUndoAsync(string roomId) => HoldAsync<UndoPreview>(roomId, async (room, live) =>
     {
+        room = UndoCompaction(room, live);
         if (LastAsk(room, out _) is not { } cut) return (null, NothingToUndo);
         var marks = Marks(roomId, cut);
         var listed = marks.Undone.SelectMany(m => m.Files).Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase);

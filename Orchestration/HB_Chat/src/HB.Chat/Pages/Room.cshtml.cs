@@ -382,6 +382,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostTrash(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
+        if (hub.IsCompactingIdle(id)) return BadRequest(RoomHub.CompactingIdle);
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방이에요 — 중지한 뒤 휴지통에 넣으세요.");
         hub.EndRest(id); // 답 뒤 쉬던 백그라운드 작업도 끝낸다 — 휴지통 방에서 프로세스 · 자동 답이 남지 않게
         hub.ForgetCommands(id);
@@ -415,6 +416,7 @@ public sealed partial class RoomModel(
         if (!Load(id)) return NotFound();
         if (CodexRefusal(Room) is { } codexRefusal) return BadRequest(codexRefusal);
         if (Room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
+        if (hub.IsCompactingIdle(id)) return BadRequest(RoomHub.CompactingIdle);
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방은 복제하지 않아요 — 턴이 끝난 뒤 다시 하세요.");
         // 쉬는 실행은 작업이 끝나면 스스로 이어 답해 기록을 쓴다 — 갈래가 쓰는 중인 기록을 읽지 않게 (self C2)
         if (hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 방은 복제하지 않아요 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
@@ -454,6 +456,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
+        if (hub.IsCompactingIdle(id)) return BadRequest(RoomHub.CompactingIdle);
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방이에요 — 턴이 끝난 뒤 다시 하세요.");
         // 작업이 끝난 뒤의 자동 답은 옛 방에서 돈다 — 총괄 방과 끊긴 뒤라 보고하지 못한다
         if (room.Lead is not null && hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 하위 방이에요 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");

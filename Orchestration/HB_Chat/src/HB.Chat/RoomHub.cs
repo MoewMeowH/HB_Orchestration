@@ -742,6 +742,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead, Resume = resume, Todos = todos, Shell = shell };
             if (live.Busy)
             {
+                live.Pending.RemoveAll(p => p.Quiet); // 막 걸었고 아직 시작하지 않은 요약 — 온 말이 먼저다
                 if (interrupt)
                 {
                     live.Pending.Insert(0, message);
@@ -809,7 +810,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             live.Generation++;
             if (live.UnityRun is not null) ClearUnity(live);
-            if (live.Busy || Resting(live)) live.ReportHold = true;
+            if (!live.Quiet && (live.Busy || Resting(live))) live.ReportHold = true; // 앱이 건 요약만 멈춘 것은 보고 받기를 멈춘 것이 아니다
             if (!keepQueue && live.Pending.Count + live.Steered.Count > 0)
             {
                 todos = live.Pending.Any(p => p.Todos is not null);
@@ -1068,7 +1069,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 SubagentLines(live);
             }
             TurnSettling?.Invoke(roomId);
-            SettleReports(live, reports, result, generation);
+            if (!quiet) SettleReports(live, reports, result, generation); // 앱이 건 요약은 중지로 멈춘 보고 받기를 풀지 않는다
             SettleTodos(live, result, crashed);
             DeleteWorkApproval(roomId);
             cts.Dispose();
@@ -1631,7 +1632,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 TextBlockStartEvent => BlockGap(live),
                 CompactingEvent c => SetCompacting(live, c.On),
                 RetryEvent r => new LiveEvent("retry") { Text = $"API 재시도 {r.Attempt}회 ({r.Error})" },
-                StatusEvent s => new LiveEvent("status") { Status = new RoomStatus(s.Category, s.Detail, s.NeedsAction) },
+                StatusEvent s when !live.Quiet => new LiveEvent("status") { Status = new RoomStatus(s.Category, s.Detail, s.NeedsAction) },
                 TaskEvent t => new LiveEvent("agent") { Task = ShownTask(live, t) }, // 서브에이전트 · 백그라운드 명령 진행 줄 (Claude 앱 기능 D)
                 _ => null,
             };
@@ -1712,7 +1713,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
-                RunCompacts = false,
                 Cut = live is null || quiet ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
                 RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)

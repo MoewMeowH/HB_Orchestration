@@ -6,7 +6,7 @@ namespace HB.Chat.Pages;
 /// <summary>마지막 답 되돌리기 · 되살리기 (<see cref="RoomHub.UndoAsync"/>).</summary>
 public sealed partial class RoomModel
 {
-    /// <summary>되돌리기 확인 창에 보일 것 — 아무것도 바꾸지 않지만 claude를 잠깐 띄우므로 POST.</summary>
+    /// <summary>되돌리기 확인 창에 보일 것 — claude를 잠깐 띄우고 앱이 한 요약을 풀기도 하므로 POST.</summary>
     public async Task<IActionResult> OnPostUndoPreview(string id) => Answer(await hub.PreviewUndoAsync(id));
 
     public async Task<IActionResult> OnPostUndo(string id, string? ask, bool files) => Answer(await hub.UndoAsync(id, ask ?? "", files));
@@ -17,7 +17,7 @@ public sealed partial class RoomModel
         result.Value is { } value ? new JsonResult(value) : BadRequest(result.Error!);
 
     private int? UndoLine => Room.DeletedAt is null && !Room.IsCodexConductor
-        ? Transcript?.Entries.LastOrDefault(e => e.Speaker == ChatSpeaker.User)?.Line : null;
+        ? Transcript?.Entries.LastOrDefault(e => e.Speaker == ChatSpeaker.User && !(Room.RunCompacts && RoomList.IsCompaction(e)))?.Line : null; // 앱이 한 요약은 답이 아니다
 
     private UndoneJson? UndoneLine
     {

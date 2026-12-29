@@ -98,6 +98,8 @@ public sealed class RoomIdleCompactTests : IDisposable
         Assert.True(hub.IsBusy(room.Id));
         Assert.Equal(before, hub.StateOf(room.Id));
         Assert.True(_store.Get(room.Id)!.RunCompacts);
+        Assert.True(hub.IsCompactingIdle(room.Id));
+        Assert.Equal(RoomHub.CompactingIdle, (await hub.PreviewUndoAsync(room.Id)).Error); // 쉬는 것으로 보이는 방이라 까닭을 따로 말한다
 
         Put("compact-go");
         seen = await Until(ch, e => e.Kind == "idle");
@@ -107,9 +109,32 @@ public sealed class RoomIdleCompactTests : IDisposable
         Assert.Null(end.Face);
         Assert.Equal(before, hub.StateOf(room.Id));
         var now = _store.Get(room.Id)!;
-        Assert.Equal((null, saved.LastRunAt, null, false, null), (now.ContextTokens, now.LastRunAt, now.LastError, now.RunCompacts, now.RunStartedAt));
+        Assert.Equal((null, saved.LastRunAt, null, null), (now.ContextTokens, now.LastRunAt, now.LastError, now.RunStartedAt));
         Assert.Contains("약 20만 토큰", Assert.Single(Notes(room)));
         await Quiet(ch);
+        Assert.False(hub.IsCompactingIdle(room.Id));
+        Assert.True(_store.Get(room.Id)!.RunCompacts); // 답을 되돌릴 때 본다 — 다음 답이 시작하면 바뀐다
+        await Say(hub, ch, room, "say next");
+        Assert.False(_store.Get(room.Id)!.RunCompacts);
+    }
+
+    /// <summary>중지로 멈춘 보고 받기는 앱이 건 요약이 끝나도 멈춘 채고, 요약만 중지한 것은 보고 받기를 멈추지 않는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Compacting_LeavesReportsAsTheyWere(bool stopped)
+    {
+        Put("compact-hold");
+        var (hub, room) = (Start(after: 1), NewRoom());
+        _store.Update(NewRoom().Id, r => r with { IsSub = true, Lead = room.Id });
+        var ch = hub.Subscribe(room.Id);
+        await Say(hub, ch, room, "use 200000");
+        if (stopped) _store.Update(room.Id, r => r with { ReportsStopped = true });
+        await Until(ch, e => e is { Kind: "compacting", Compacting: true });
+        if (stopped) Put("compact-go");
+        else hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(stopped, _store.Get(room.Id)!.ReportsStopped);
     }
 
     [Fact]
@@ -233,7 +258,7 @@ public sealed class RoomIdleCompactTests : IDisposable
         var next = Start();
         next.MarkCuts();
         var now = _store.Get(room.Id)!;
-        Assert.Equal((null, null, false, new FileInfo(transcript).Length), (now.Cut, now.RunStartedAt, now.RunCompacts, now.KnownSize!.Value));
+        Assert.Equal((null, null, new FileInfo(transcript).Length), (now.Cut, now.RunStartedAt, now.KnownSize!.Value));
     }
 
     [Fact]
