@@ -25,6 +25,7 @@ import { InsertContext } from "./insert";
 import { OutsideAsk, type OutsideAskHandle } from "./OutsideAsk";
 import { SideAsk, type SideAskHandle } from "./SideAsk";
 import { ChatStore } from "./store";
+import { SubWaits } from "./SubWaits";
 import { Talk, useChat } from "./Talk";
 
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
@@ -216,6 +217,7 @@ export function RoomView({ room, row, canPin, commands, missing, others, subs, r
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
             </Talk>
             <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
+            {chat?.project?.on && subs.length > 0 && <SubWaits room={room} subs={subs} refresh={refresh} subscribe={subscribe} onPick={onPick} />}
             {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
             {mini && file && <div className="banner mini-file" role="status">파일은 큰 창에서 볼 수 있어요: {file.path} <button type="button" className="link" onClick={() => setFile(null)}>닫기</button></div>}
             <SideAsk ref={sideAsk} room={room} subscribe={subscribe} maxChars={chat?.maxPromptChars} onQuote={(q) => composer.current?.quote(q)} />

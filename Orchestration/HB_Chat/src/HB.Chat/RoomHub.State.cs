@@ -60,6 +60,13 @@ public sealed partial class RoomHub
         lock (live.Gate) return [.. live.Cards.OpenCards];
     }
 
+    /// <summary>답을 기다리는 카드 전체 — 총괄 화면이 작업방의 카드를 그 자리에서 보일 때.</summary>
+    public (IReadOnlyList<ApprovalView> Approvals, IReadOnlyList<QuestionView> Questions) OpenCardsOf(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return ([], []);
+        lock (live.Gate) return ([.. live.Cards.OpenApprovals], [.. live.Cards.OpenQuestions]);
+    }
+
     /// <summary>답할 사람이 없어 거절한 카드 수 (예약 작업 기록의 "막힌 일").</summary>
     public int RefusedIn(string roomId)
     {

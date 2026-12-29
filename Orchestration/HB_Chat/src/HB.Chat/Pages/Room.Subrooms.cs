@@ -1,3 +1,4 @@
+using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
@@ -11,6 +12,12 @@ public sealed record SubRoomJson(string Id, string Title, string LevelName, stri
 /// <summary>총괄 방의 하위 방 현황판. Wake가 false면 보고가 와도 총괄 방을 깨우지 않는다.</summary>
 public sealed record SubRoomsJson(bool Wake, IReadOnlyList<SubRoomJson> Rooms);
 
+/// <summary>보고 없이 답을 끝내고 멈춘 작업방. Key는 그 답마다 다르다 (화면이 치운 것을 기억한다). Text는 마지막 답, Failed면 실패한 까닭.</summary>
+public sealed record SubStoppedJson(string Key, string Text, bool Failed);
+
+/// <summary>사용자를 기다리는 작업방 하나: 답을 기다리는 카드나 멈춘 답.</summary>
+public sealed record SubWaitJson(string Id, string Title, IReadOnlyList<ApprovalView> Approvals, IReadOnlyList<QuestionView> Questions, SubStoppedJson? Stopped);
+
 /// <summary>총괄 방 곁칸의 하위 방 현황판 (React 화면). 모델을 부르지 않는다 — 하위 방을 더하고 빼기, 보고 전하기 · 깨우기만 바꾼다.</summary>
 public sealed partial class RoomModel
 {
@@ -23,6 +30,37 @@ public sealed partial class RoomModel
             r.Worktree is { } wt ? await git.AheadAsync(wt.Root, wt.BaseCommit, ct) : null, r.Merging,
             r.Report is { } p ? new(RoomRelay.KindName(p.Kind), p.Kind is RoomReportKind.Blocked or RoomReportKind.NotMerged, p.Text, p.At, p.DeliveredAt is not null) : null)));
         return Json(new SubRoomsJson(!Room.WakeOff, rows));
+    }
+
+    /// <summary>프로젝트의 작업방 가운데 사용자를 기다리는 것 — 총괄 화면이 그 자리에서 답하게 모아 보인다. 답은 그 작업방의 처리기로 간다.</summary>
+    public IActionResult OnGetSubWaitsJson(string id)
+    {
+        if (!Load(id)) return NotFound();
+        if (!Room.ProjectOn) return Json(Array.Empty<SubWaitJson>());
+        return Json(hub.SubRooms(id).OrderBy(r => r.CreatedAt).Select(r =>
+        {
+            var (approvals, questions) = hub.OpenCardsOf(r.Id);
+            var transcript = transcripts.Read(r.SessionId);
+            return new SubWaitJson(r.Id, RoomList.TitleOf(r, transcript), approvals, questions, approvals.Count + questions.Count > 0 ? null : StoppedOf(r, transcript));
+        }).Where(w => w.Stopped is not null || w.Approvals.Count + w.Questions.Count > 0).ToList());
+    }
+
+    /// <summary>총괄 화면에 보일 마지막 답 길이 (글자) — 넘으면 그 방에서 본다.</summary>
+    private const int StoppedChars = 4_000;
+
+    /// <summary>답을 끝내고 쉬는데 그 답에서 보고하지 않은 작업방 — 총괄 방은 그것을 모른다. 사용자가 중지한 것은 빼고.</summary>
+    private SubStoppedJson? StoppedOf(Room room, ChatTranscript? transcript)
+    {
+        if (room is not { LastRunAt: { } ran, Merging: false } || hub.HasRestingTasks(room.Id)) return null;
+        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle } state || state.LastEnd?.Outcome == TurnOutcome.Stopped) return null;
+        var entries = transcript is { FormatError: null } ? transcript.Entries : [];
+        var asked = entries.LastOrDefault(e => e.Speaker == ChatSpeaker.User && !RoomList.IsCompaction(e));
+        if (room.Report is { } report && (asked?.Timestamp is not { } at || report.At >= at)) return null;
+        var key = $"{room.Id}:{ran.ToUnixTimeMilliseconds()}";
+        if (room.LastError is { } error) return new(key, error, Failed: true);
+        var said = entries.LastOrDefault(e => e.Speaker == ChatSpeaker.Conductor && !e.Narration && e.Line > (asked?.Line ?? 0));
+        var text = said is null ? "" : RoomList.WithoutStickers(said.Text).Trim();
+        return new(key, text.Length > StoppedChars ? RoomList.Cut(text, StoppedChars) + "…" : text, Failed: false);
     }
 
     /// <summary>전하지 않은 보고를 지금 총괄 방에 — 깨우기를 껐거나 중지한 뒤여도.</summary>

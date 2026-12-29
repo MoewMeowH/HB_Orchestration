@@ -311,6 +311,9 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     public static bool IsStoppedTurn(ChatEntry e) =>
         e.Speaker == ChatSpeaker.Conductor && e.Text.Trim() == "No response requested.";
 
+    /// <summary>스티커 태그를 뺀 글 (꾸밈 없이 보일 때).</summary>
+    public static string WithoutStickers(string text) => StickerTag().Replace(text, "");
+
     /// <summary>
     /// 미리보기 한 줄: 스티커 태그 · 코드 울타리 · 마크다운 기호 · 링크 주소를 걷고 공백을 하나로, <see cref="PreviewChars"/>자에서 자른다.
     /// 화면은 이 글을 textContent · Razor 인코딩으로만 넣는다.

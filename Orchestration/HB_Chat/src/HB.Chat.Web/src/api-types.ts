@@ -1305,6 +1305,20 @@ export interface SubRoomsJson {
   rooms: SubRoomJson[];
 }
 
+export interface SubStoppedJson {
+  key: string;
+  text: string;
+  failed: boolean;
+}
+
+export interface SubWaitJson {
+  id: string;
+  title: string;
+  approvals: ApprovalView[];
+  questions: QuestionView[];
+  stopped?: SubStoppedJson | null;
+}
+
 export interface SubagentBubble {
   taskId: string;
   toolUseId?: string | null;
