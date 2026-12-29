@@ -30,6 +30,18 @@ public sealed partial class RoomHub
         return null;
     }
 
+    /// <summary>부탁한 일에 적어 둔 명령을 '!' 명령처럼 돌린다. 까닭, 되면 null.</summary>
+    public string? RunTodo(string roomId, int id, string workspace) => Todos!.Of(roomId).FirstOrDefault(t => t.Id == id) switch
+    {
+        null => "이 방의 부탁이 아니에요.",
+        { State: not TodoState.Left } => "이미 끝난 부탁이에요.",
+        { Command: null } => "명령이 없는 부탁이에요.",
+        { Command: var command } => RunShell(roomId, command, workspace),
+    };
+
+    /// <summary>도는 것이 이 부탁의 명령이면 끈다.</summary>
+    public bool StopTodo(string roomId, int id) => Shell.Stop(roomId, id);
+
     /// <summary>체크한 것을 다음 말을 기다리지 않고 지금 보낸다. 답하는 중이면 기다리는 말로. 까닭, 되면 null.</summary>
     public string? TellTodos(string roomId)
     {

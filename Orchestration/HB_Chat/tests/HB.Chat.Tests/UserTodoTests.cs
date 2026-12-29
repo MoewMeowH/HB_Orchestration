@@ -395,6 +395,60 @@ public sealed class UserTodoPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(app.Room("다른 방"), "TodoSet", ("todo", $"{ids[0]}"), ("state", "done")));
     }
 
+    private async Task UntilAsync(Func<bool> done, string what)
+    {
+        for (var until = DateTime.UtcNow + TimeSpan.FromSeconds(30); !done(); await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, what);
+    }
+
+    /// <summary>명령은 번호로만 돌린다 — 화면이 보낸 글이 아니라 그 방의 남은 부탁에 적어 둔 명령이 돈다.</summary>
+    [Fact]
+    public async Task Run_TakesOnlyLeftCommandOfThatRoom()
+    {
+        var (room, other) = (app.Room("돌리는 방"), app.Room("남의 방"));
+        Assert.Null(Todos.Apply(room.Id, [new("명령", "echo todo-run"), new("글만"), new("안 할 것", "echo skipped")], [], DateTimeOffset.Now).Error);
+        var ids = Todos.Of(room.Id).Select(t => t.Id).ToList();
+        Assert.Null(Todos.Set(room.Id, ids[2], TodoState.Skipped, DateTimeOffset.Now));
+        Task<(HttpStatusCode Code, string Text)> Run(string roomId, int todo) => http.PostAsync($"/Room/{roomId}?handler=TodoRun", ("todo", $"{todo}"), ("command", "exit /b 5"));
+        Assert.Equal(HttpStatusCode.NotFound, (await Run("20260101-000000-aaaa", ids[0])).Code);
+        foreach (var (at, id, why) in new[] { (other.Id, ids[0], "이 방의 부탁이 아니에요"), (room.Id, 999_999, "이 방의 부탁이 아니에요"), (room.Id, ids[1], "명령이 없는"), (room.Id, ids[2], "이미 끝난") })
+        {
+            var (code, text) = await Run(at, id);
+            Assert.Equal(HttpStatusCode.BadRequest, code);
+            Assert.Contains(why, text);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await Run(room.Id, ids[0])).Code);
+        await UntilAsync(() => Todos.Of(room.Id)[0].State == TodoState.Done, "적어 둔 명령이 끝나 체크된다");
+        var again = await Run(room.Id, ids[0]);
+        Assert.Equal(HttpStatusCode.BadRequest, again.Code);
+        Assert.Contains("이미 끝난", again.Text);
+    }
+
+    /// <summary>도는 부탁이 어느 것인지 목록에 실리고, 중지하면 까닭이 남는다.</summary>
+    [Fact]
+    public async Task Run_ShowsWhichOneRuns_AndStops()
+    {
+        var room = app.Room("오래 도는 방");
+        Assert.Null(Todos.Apply(room.Id, [new("오래", "ping -n 60 127.0.0.1"), new("다음", "echo next")], [], DateTimeOffset.Now).Error);
+        var ids = Todos.Of(room.Id).Select(t => t.Id).ToList();
+        async Task<(string Room, string All)> Shown()
+        {
+            var one = await RoomAsync(room.Id);
+            var all = (await http.GetAsync<AllTodosJson>("/?handler=TodosJson")).Rooms.Single(r => r.Id == room.Id);
+            static string Line(IEnumerable<UserTodoJson> left, bool busy) => $"{string.Join(" ", left.Select(t => t.Running))} · {busy}";
+            return (Line(one.Left, one.ShellBusy), Line(all.Left, all.ShellBusy));
+        }
+        Assert.Equal(("False False · False", "False False · False"), await Shown());
+        Assert.Equal(HttpStatusCode.OK, await PostAsync(room, "TodoRun", ("todo", $"{ids[0]}")));
+        Assert.Equal(("True False · True", "True False · True"), await Shown());
+        Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(room, "TodoRun", ("todo", $"{ids[1]}"))); // 방마다 하나씩
+        Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(room, "TodoStop", ("todo", $"{ids[1]}"))); // 누르는 사이 다른 명령으로 바뀌었으면 그것을 끄지 않는다
+        Assert.Equal(("True False · True", "True False · True"), await Shown());
+        Assert.Equal(HttpStatusCode.OK, await PostAsync(room, "TodoStop", ("todo", $"{ids[0]}")));
+        await UntilAsync(() => Todos.Of(room.Id)[0].Ran is not null, "중지한 까닭이 적힌다");
+        Assert.StartsWith("중지했어요", Todos.Of(room.Id)[0].Ran);
+        Assert.Equal(("False False · False", "False False · False"), await Shown());
+    }
+
     /// <summary>모두 보기에는 부탁이 남았거나 알릴 것이 있는 방만 — 휴지통 방은 빼고, 되살리면 다시 보인다. 완전히 지우면 함께 지운다.</summary>
     [Fact]
     public async Task All_ShowsRoomsWithLeft_NotTrash()
