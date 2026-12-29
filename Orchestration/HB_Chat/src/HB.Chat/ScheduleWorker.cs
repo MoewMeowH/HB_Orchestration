@@ -127,7 +127,7 @@ public sealed class ScheduleRunner(ScheduleStore schedules, RoomStore rooms, Roo
     }
 
     private string? WhyNot(DateTimeOffset now) =>
-        hub.Limits?.Claude()?.Windows.FirstOrDefault(w => w.Name is "five_hour" or "seven_day" && w.Percent >= LimitPercent && w.ResetsAt > now) is { } full
+        hub.Limits?.ClaudeFull(LimitPercent, now) is { } full
             ? $"{full.Label} 한도 {Math.Floor(full.Percent!.Value)}%"
         : schedules.StartedOn(now) >= MaxPerDay ? $"오늘 {MaxPerDay}번을 다 돌림"
         : null;

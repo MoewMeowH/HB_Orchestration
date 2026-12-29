@@ -24,6 +24,9 @@ public sealed record ModeList(IReadOnlyList<ModeInfo> Modes, IReadOnlyList<ModeA
 {
     public static readonly ModeList Empty = new([], [], null);
 
+    /// <summary>서버 폴더의 기본 modes.json에서 읽었는지 — 작업 폴더 hb-modes.json · 따로 지정한 파일이면 false.</summary>
+    public bool ServerDefault { get; init; }
+
     public ModeInfo? Find(string? name) => name is null ? null : Modes.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
     public ModeAgent? Agent(string? name) => name is null ? null : Agents.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -62,7 +65,7 @@ public static class ModeCatalog
             var stamp = $"{Stamp(Path.Combine(workspaceDir, ".mcp.json"))}|{Stamp(settingsPath)}|{modesPath}|{Stamp(modesPath)}";
             var key = $"{Path.GetFullPath(workspaceDir)}|{server}";
             if (Cache.TryGetValue(key, out var hit) && hit.Stamp == stamp) return hit.List;
-            var list = new ModeList(ReadModes(modesPath), ReadAgents(settingsPath), null);
+            var list = new ModeList(ReadModes(modesPath), ReadAgents(settingsPath), null) { ServerDefault = modesPath == DefaultModes(serverDir) };
             Cache[key] = (stamp, list);
             return list;
         }
@@ -117,8 +120,8 @@ public static class ModeCatalog
         if (!string.IsNullOrWhiteSpace(env)) return Specified(env, EnvVar);
         var project = Path.Combine(workspaceDir, ProjectFileName);
         if (File.Exists(project)) return (Path.GetFullPath(project), null);
-        var standard = Path.Combine(serverDir, "modes.json");
-        return File.Exists(standard) ? (Path.GetFullPath(standard), null) : (null, "modes.json을 찾을 수 없어요.");
+        var standard = DefaultModes(serverDir);
+        return File.Exists(standard) ? (standard, null) : (null, "modes.json을 찾을 수 없어요.");
 
         static (string?, string?) Specified(string path, string label)
         {
@@ -126,6 +129,8 @@ public static class ModeCatalog
             return File.Exists(full) ? (full, null) : (null, $"{label}로 지정한 modes.json이 없어요: {full}");
         }
     }
+
+    private static string DefaultModes(string serverDir) => Path.GetFullPath(Path.Combine(serverDir, "modes.json"));
 
     private static List<ModeInfo> ReadModes(string path)
     {

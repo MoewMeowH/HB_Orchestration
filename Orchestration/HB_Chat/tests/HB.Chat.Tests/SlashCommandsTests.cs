@@ -74,7 +74,7 @@ public class SlashCommandsTests
         {
             Id = "aaaaaaaaaaaa", SessionId = Guid.NewGuid().ToString("D"), Workspace = "ws", Level = PermissionLevel.Command, Model = "opus",
             CreatedAt = DateTimeOffset.Now, Title = "옛 방", StickerPack = "crow_con", McpExtra = ["notion-todo"], McpOff = ["hb-chat"],
-            UnityProject = "Game", AskRunMode = true, ReadUpTo = 40, Chrome = true, Peers = true,
+            UnityProject = "Game", AskRunMode = true, ReadUpTo = 40, Chrome = true, Peers = true, Rnd = true,
         };
         var fresh = new Room
         {
@@ -90,6 +90,6 @@ public class SlashCommandsTests
         Assert.Equal(["hb-chat"], carried.McpOff);
         Assert.Equal("Game", carried.UnityProject);
         Assert.True(carried.AskRunMode);
-        Assert.Equal((true, true), (carried.Chrome, carried.Peers));
+        Assert.Equal((true, true, true), (carried.Chrome, carried.Peers, carried.Rnd));
     }
 }

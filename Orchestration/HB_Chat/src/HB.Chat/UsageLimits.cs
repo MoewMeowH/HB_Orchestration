@@ -146,6 +146,10 @@ public sealed class UsageLimits(Func<string> dataFolder, Func<string?>? codexHom
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>그만큼(%) 쓴 Claude 5시간 · 7일 창. 풀리는 때가 지난 값은 보지 않는다. 사람 없이 도는 일을 시작하기 전에 본다.</summary>
+    public LimitWindow? ClaudeFull(double percent, DateTimeOffset now) =>
+        Claude()?.Windows.FirstOrDefault(w => w.Name is "five_hour" or "seven_day" && w.Percent >= percent && w.ResetsAt > now);
+
     /// <summary>
     /// 가장 최근 Codex 한도: 마지막 계정 조회 값과 세션 기록 값(몇 초 캐시) 중 받은 시각이 새 것. 둘 다 없으면 null.
     /// 조회를 기다리지 않는다 — 새로 받으려면 <see cref="RefreshCodexAsync"/>.

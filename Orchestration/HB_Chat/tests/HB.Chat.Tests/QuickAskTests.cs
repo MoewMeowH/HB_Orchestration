@@ -64,6 +64,7 @@ public sealed class QuickAskTests : IDisposable
             r => r with { McpExtra = ["notion"] },
             r => r with { McpOff = ["hb-orchestration", "다른 연결"] },
             r => r with { AskRunMode = true },
+            r => r with { Rnd = true },
             r => r with { CreatedAt = DateTimeOffset.Now.AddDays(-29) },
         };
         var seen = new HashSet<string> { shot.Id };

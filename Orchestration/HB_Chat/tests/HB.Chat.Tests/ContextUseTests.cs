@@ -14,4 +14,17 @@ public sealed class ContextUseTests
         Assert.Equal(want, ContextUse.CompactAt(room, setting));
         Assert.Null(ContextUse.CompactAt(room with { Engine = RoomEngines.Codex }, setting));
     }
+
+    /// <summary>RND 사이클을 켠 방은 창을 40만까지 넓힌다. 이미 더 넓거나 CLI 기본(0)이면 그대로.</summary>
+    [Theory]
+    [InlineData(283_000, 400_000)]
+    [InlineData(0, 0)]
+    [InlineData(500_000, 500_000)]
+    public void Window_RndRoom(int setting, int want)
+    {
+        var room = new Room { Id = "a", SessionId = "s", Workspace = "ws", Level = PermissionLevel.App, Model = "opus", CreatedAt = default, Rnd = true };
+        Assert.Equal(want, ContextUse.Window(room, setting));
+        Assert.Equal(setting, ContextUse.Window(room with { Rnd = false }, setting));
+        Assert.Equal(setting, ContextUse.Window(room with { Level = PermissionLevel.Command }, setting));
+    }
 }

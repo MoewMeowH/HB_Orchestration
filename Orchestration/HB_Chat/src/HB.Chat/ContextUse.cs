@@ -11,5 +11,8 @@ public static class ContextUse
 
     /// <summary><paramref name="setting"/>은 <see cref="ChatOptions.AutoCompactWindow"/>. 모델 최대가 더 작으면 그쪽을 본다. Codex 방은 기준을 몰라 null.</summary>
     public static long? CompactAt(Room room, int setting) =>
-        room.IsCodexConductor ? null : Math.Min(setting == 0 ? CliWindow : setting, room.ContextWindow is > 0 and { } max ? max : long.MaxValue) - Below;
+        room.IsCodexConductor ? null : Math.Min(Window(room, setting) is > 0 and { } window ? window : CliWindow, room.ContextWindow is > 0 and { } max ? max : long.MaxValue) - Below;
+
+    /// <summary>그 방을 띄울 때 줄 자동 압축 창. 0이면 CLI 기본.</summary>
+    public static int Window(Room room, int setting) => room.RndOn && setting is > 0 and < RndCycle.AutoCompactWindow ? RndCycle.AutoCompactWindow : setting;
 }

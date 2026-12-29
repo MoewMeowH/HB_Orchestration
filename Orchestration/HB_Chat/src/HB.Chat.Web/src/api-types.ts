@@ -195,6 +195,7 @@ export interface ChatJson {
   askRunMode?: SwitchJson | null;
   chrome?: SwitchJson | null;
   peers?: SwitchJson | null;
+  rnd?: SwitchJson | null;
   readUpTo: number;
   maxPromptChars: number;
   maxAttachments: number;
