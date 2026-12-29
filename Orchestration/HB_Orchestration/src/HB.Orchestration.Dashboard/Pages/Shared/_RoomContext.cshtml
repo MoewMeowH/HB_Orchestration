@@ -2,7 +2,7 @@
 @* 방 하나의 컨텍스트 구성 — 서랍과 전체 화면이 같이 쓴다. 항목 이름은 세션 기록에서 온 글이라 늘 글자로만 넣는다 *@
 @{
     var room = Model.Room;
-    var biggest = Model.Usage?.Groups.SelectMany(g => g.Items).Where(i => i.Name != ContextLedger.Unexplained).MaxBy(i => i.Tokens);
+    var biggest = Model.Usage?.Groups.Where(g => g.Kind != ContextKind.System).SelectMany(g => g.Items).MaxBy(i => i.Tokens); // 기본으로 딸려 온 것은 줄일 수 없다
 }
 <div class="ctx">
     <div class="ctx-sum">
@@ -48,11 +48,12 @@
             @foreach (var g in detail.Groups)
             {
                 var (name, css) = RoomContextModel.Look(g.Kind);
-                var rest = g.Items.Skip(ContextLedger.ItemsShown).ToList();
+                var shown = g.Items.Count == ContextLedger.ItemsShown + 1 ? g.Items.Count : ContextLedger.ItemsShown; // 하나만 남으면 "그 밖 1개"로 접지 않는다
+                var rest = g.Items.Skip(shown).ToList();
                 <details class="ctx-group" data-key="ctx-@g.Kind">
                     <summary><i class="@css" aria-hidden="true"></i><span>@name</span><small>@RoomContextModel.Percent((double)g.Tokens / Math.Max(1, detail.Total))</small><b>@IndexModel.Short(g.Tokens)</b></summary>
                     <ul>
-                        @foreach (var i in g.Items.Take(ContextLedger.ItemsShown))
+                        @foreach (var i in g.Items.Take(shown))
                         {
                             <li>
                                 <span class="n" title="@i.Name">@i.Name@if (i.Count > 1) { <small> ×@i.Count</small> }</span><b>@IndexModel.Short(i.Tokens)</b>

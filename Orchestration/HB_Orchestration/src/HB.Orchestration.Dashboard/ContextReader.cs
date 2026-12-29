@@ -22,7 +22,7 @@ public sealed class ContextReader(string path)
     private static readonly byte[][] Wanted = ["\"type\":\"user\""u8.ToArray(), "\"type\":\"assistant\""u8.ToArray(), "\"type\":\"attachment\""u8.ToArray(), Boundary, ShapeLine];
 
     private readonly Lock _gate = new();
-    private ContextLedger _ledger = new();
+    private ContextLedger _ledger = new(ClaudeHome(path));
     private long _offset = -1;
     private ContextUsage? _usage;
 
@@ -41,7 +41,7 @@ public sealed class ContextReader(string path)
             _offset = -1; // 읽다가 실패하면 장부에 일부만 들어가 있다 — 다음에 처음부터 다시 한다
             if (from < 0 || length < from)
             {
-                _ledger = new ContextLedger();
+                _ledger = new ContextLedger(ClaudeHome(path));
                 from = Start(file, length);
             }
             from = Forward(file, from, length);
@@ -50,6 +50,9 @@ public sealed class ContextReader(string path)
             return _usage;
         }
     }
+
+    /// <summary>기록은 ~/.claude/projects/폴더/세션.jsonl에 있다.</summary>
+    private static string ClaudeHome(string log) => Path.GetFullPath(Path.Combine(log, "..", "..", ".."));
 
     /// <summary>읽기 시작할 자리. 마지막 압축이 이어 남긴 첫 줄 → 압축 줄 → 한도 안의 첫 줄 순.</summary>
     private long Start(FileStream file, long length)

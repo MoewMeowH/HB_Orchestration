@@ -26,10 +26,12 @@ public sealed class RoomContextModel(RoomContextService contexts) : PageModel
 
     public static (string Name, string Css) Look(ContextKind kind) => kind switch
     {
-        ContextKind.System => ("시스템 · 지침", "f-sky"),
+        ContextKind.System => ("Claude Code 기본", "f-sky-soft"),
+        ContextKind.Mine => ("내 지침 · 설정", "f-sky"),
         ContextKind.Mcp => ("MCP 도구", "f-violet"),
         ContextKind.Chat => ("대화", "f-accent"),
-        ContextKind.Tools => ("도구 · 파일 결과", "f-warn"),
+        ContextKind.Files => ("파일 읽기 · 찾기", "f-warn"),
+        ContextKind.Tools => ("명령 · 편집 · 도구", "f-warn-soft"),
         _ => ("에이전트 보고", "f-ok"),
     };
 

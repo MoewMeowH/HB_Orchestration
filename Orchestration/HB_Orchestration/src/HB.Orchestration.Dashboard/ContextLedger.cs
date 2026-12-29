@@ -6,13 +6,17 @@ namespace HB.Orchestration.Dashboard;
 /// <summary>컨텍스트를 채운 것의 갈래 (화면 차례).</summary>
 public enum ContextKind
 {
-    /// <summary>시스템 프롬프트 · 내장 도구 정의 · 지침 · 스킬 목록 · 안내.</summary>
+    /// <summary>Claude Code에 딸려 오는 것: 시스템 프롬프트 · 내장 도구 정의 · 기본 스킬과 서브에이전트 목록 · 안내.</summary>
     System,
+    /// <summary>내가 넣은 것: 지침 · 훅 · 기억 · 내가 만들거나 깐 스킬과 서브에이전트 · 채팅 앱의 방 안내.</summary>
+    Mine,
     /// <summary>MCP 서버의 도구 정의 · 설명.</summary>
     Mcp,
     /// <summary>사용자 글 · Claude 답과 생각 · 압축 요약.</summary>
     Chat,
-    /// <summary>도구를 부른 글과 그 결과 (파일 · 명령 · 찾기).</summary>
+    /// <summary>파일을 읽고 찾은 것 (Read · Grep · 셸의 cat · grep). 부른 글과 그 결과.</summary>
+    Files,
+    /// <summary>그 밖의 도구를 부른 글과 그 결과 (명령 실행 · 편집 · MCP · 스킬).</summary>
     Tools,
     /// <summary>서브에이전트 · 외부 에이전트가 돌려준 글.</summary>
     Agents,
@@ -54,7 +58,8 @@ public static class ContextTokens
 /// 총량은 마지막 답의 사용량(실측), 항목은 글자 수 어림이다. 압축 표시를 만나면 그 앞의 것은 이어 남긴 줄만 두고 버린다.
 /// 곁가지(isSidechain)는 다른 컨텍스트라 세지 않는다. 화면에 갈 이름은 짧게 자르고 비밀 값 모양을 가린다.
 /// </summary>
-public sealed partial class ContextLedger
+/// <param name="claudeHome">내 스킬 · 명령 파일이 있는 폴더 (~/.claude).</param>
+public sealed partial class ContextLedger(string claudeHome)
 {
     private readonly record struct Entry(ContextKind Kind, string Name, double Tokens, string? Uuid, string? Server, int Count = 1, string? Tool = null);
 
@@ -63,6 +68,12 @@ public sealed partial class ContextLedger
 
     /// <summary>'나머지'의 이름 — 어림이 실측보다 작을 때의 차이.</summary>
     public const string Unexplained = "재지 못한 나머지";
+
+    /// <summary>채팅 앱이 시스템 프롬프트 끝에 붙이는 방 안내의 첫 문장. 앱에서 이 문장이 바뀌면 나뉘지 않고 시스템 프롬프트에 함께 셈한다.</summary>
+    private const string RoomGuide = "이 대화는 HB_Chat 채팅 앱의 방이다.";
+
+    /// <summary>claude.ai 계정에서 따라온 스킬의 이름 앞머리.</summary>
+    private const string Synced = "anthropic-skills:";
 
     private readonly List<Entry> _entries = [];
     private readonly Dictionary<string, (ContextKind Kind, string Name)> _calls = new(StringComparer.Ordinal);
@@ -110,10 +121,17 @@ public sealed partial class ContextLedger
         if (Prop(line, "shape") is not { ValueKind: JsonValueKind.Object } shape) return;
         var list = new List<Entry>();
         if (Prop(shape, "system") is { ValueKind: JsonValueKind.Array } system)
-            foreach (var s in system.EnumerateArray()) list.Add(new(ContextKind.System, "시스템 프롬프트", ContextTokens.Of(Str(s, "text")), null, null));
+            foreach (var s in system.EnumerateArray()) list.AddRange(Prompt(Str(s, "text") ?? ""));
         if (Prop(shape, "tools") is { ValueKind: JsonValueKind.Array } tools)
             foreach (var t in tools.EnumerateArray()) list.Add(Definition(t, null));
         if (list.Count > 0) _shape = list;
+    }
+
+    private static IEnumerable<Entry> Prompt(string text)
+    {
+        var guide = text.IndexOf(RoomGuide, StringComparison.Ordinal);
+        yield return new(ContextKind.System, "시스템 프롬프트", ContextTokens.Of(guide < 0 ? text : text[..guide]), null, null);
+        if (guide >= 0) yield return new(ContextKind.Mine, "HB_Chat 방 안내", ContextTokens.Of(text[guide..]), null, null);
     }
 
     private static Entry Definition(JsonElement tool, string? uuid)
@@ -217,8 +235,7 @@ public sealed partial class ContextLedger
         {
             case "prompt_snapshot":
                 if (Prop(a, "systemPrompt") is { ValueKind: JsonValueKind.Array } prompt)
-                    _snapshot = [.. prompt.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.String)
-                        .Select(p => new Entry(ContextKind.System, "시스템 프롬프트", ContextTokens.Of(Text(p)), null, null))];
+                    _snapshot = [.. prompt.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.String).SelectMany(p => Prompt(Text(p)))];
                 return;
             case "deferred_tools_record":
                 if (Prop(a, "entries") is { ValueKind: JsonValueKind.Array } entries)
@@ -230,7 +247,14 @@ public sealed partial class ContextLedger
             case "instructions":
                 if (Prop(a, "files") is { ValueKind: JsonValueKind.Array } files)
                     foreach (var f in files.EnumerateArray())
-                        if (f.ValueKind == JsonValueKind.Object) Put(ContextKind.System, "지침 " + ShortPath(Str(f, "path") ?? "", Str(line, "cwd")), ContextTokens.Of(Str(f, "content")), uuid);
+                        if (f.ValueKind == JsonValueKind.Object) Put(ContextKind.Mine, "지침 " + ShortPath(Str(f, "path") ?? "", Str(line, "cwd")), ContextTokens.Of(Str(f, "content")), uuid);
+                return;
+            case "skill_listing":
+                Listing(line, "스킬 목록", Strings(a, "names"), name => IsMine(name, Str(line, "cwd")), uuid);
+                return;
+            case "agent_listing_delta":
+                var builtIn = Strings(a, "builtInTypes");
+                Listing(line, "서브에이전트 목록", Prop(a, "builtInTypes") is { ValueKind: JsonValueKind.Array } ? Strings(a, "addedTypes") : [], name => !builtIn.Contains(name), uuid);
                 return;
         }
 
@@ -238,21 +262,80 @@ public sealed partial class ContextLedger
         if (Prop(line, "rendered") is { ValueKind: JsonValueKind.Array } rendered)
             foreach (var r in rendered.EnumerateArray()) tokens += ResultTokens(Prop(r, "content"));
         if (tokens == 0) return;
+        if (type == "invoked_skills")
+        {
+            Bodies(a, tokens, uuid);
+            return;
+        }
         var (kind, name) = type switch
         {
             "queued_command" => (Str(a, "prompt") ?? "").StartsWith("<task-notification>", StringComparison.Ordinal)
                 ? (ContextKind.Agents, "백그라운드 알림") : (ContextKind.Chat, "사용자 글"),
             "deferred_tools_delta" => (ContextKind.Mcp, "나중에 불러올 도구 이름"),
             "mcp_instructions_delta" => (ContextKind.Mcp, "서버 설명"),
-            "edited_text_file" or "compact_file_reference" or "read_truncation_notice" => (ContextKind.Tools, "바뀐 파일 알림"),
-            "nested_memory" => (ContextKind.System, "하위 폴더 지침"),
-            "skill_listing" or "invoked_skills" => (ContextKind.System, "스킬 목록"),
-            "agent_listing_delta" => (ContextKind.System, "서브에이전트 목록"),
-            "account_memory_recall" => (ContextKind.System, "기억 목록"),
-            "hook_additional_context" or "hook_blocking_error" => (ContextKind.System, "훅이 넣은 글"),
+            "edited_text_file" or "compact_file_reference" or "read_truncation_notice" => (ContextKind.Files, "바뀐 파일 알림"),
+            "nested_memory" => (ContextKind.Mine, "하위 폴더 지침"),
+            "account_memory_recall" => (ContextKind.Mine, "기억 목록"),
+            "hook_additional_context" or "hook_blocking_error" => (ContextKind.Mine, "훅이 넣은 글"),
             _ => (ContextKind.System, "환경 · 상태 안내"),
         };
         Put(kind, name, tokens, uuid);
+    }
+
+    /// <summary>
+    /// 목록 하나를 기본으로 딸려 온 것과 내가 넣은 것으로 나눈다. 한 항목은 '- 이름: 설명' 줄부터 다음 항목 앞까지다.
+    /// 이름이나 출처가 따로 적히지 않은 옛 기록은 가를 수 없어 통째로 둔다.
+    /// </summary>
+    private void Listing(JsonElement line, string what, HashSet<string> names, Func<string, bool> isMine, string? uuid)
+    {
+        double basic = 0, mine = 0;
+        int basics = 0, mines = 0;
+        var inMine = false;
+        if (Prop(line, "rendered") is { ValueKind: JsonValueKind.Array } rendered)
+            foreach (var row in rendered.EnumerateArray().SelectMany(r => (Str(r, "content") ?? "").Split('\n')))
+            {
+                var end = row.IndexOf(": ", StringComparison.Ordinal);
+                if (row.StartsWith("- ", StringComparison.Ordinal) && (end < 0 ? row[2..] : row[2..end]) is var name && names.Contains(name))
+                {
+                    inMine = isMine(name);
+                    if (inMine) mines++; else basics++;
+                }
+                var tokens = ContextTokens.Of(row) + ContextTokens.Of("\n");
+                if (inMine) mine += tokens; else basic += tokens;
+            }
+        Put(ContextKind.System, names.Count > 0 ? "기본 " + what : what, basic, uuid, count: names.Count > 0 ? basics : 1); // 내 것만 온 목록이면 머리글뿐이라 0개다
+        if (mines > 0) Put(ContextKind.Mine, "내 " + what, mine, uuid, count: mines);
+    }
+
+    /// <summary>압축 뒤에 다시 실린, 앞서 부른 스킬들의 본문을 기본과 내 것으로 나눈다. 앞에 붙는 안내는 내 것이 있으면 그쪽에 셈한다.</summary>
+    private void Bodies(JsonElement a, double tokens, string? uuid)
+    {
+        var basic = 0.0;
+        int basics = 0, mines = 0;
+        if (Prop(a, "skills") is { ValueKind: JsonValueKind.Array } skills)
+            foreach (var s in skills.EnumerateArray())
+            {
+                var came = Str(s, "path")?.StartsWith("bundled:", StringComparison.Ordinal) == true || Str(s, "name")?.StartsWith(Synced, StringComparison.Ordinal) == true;
+                if (came) basic += ContextTokens.Of(Str(s, "content"));
+                if (came) basics++; else mines++;
+            }
+        if (basics > 0) Put(ContextKind.System, "부른 스킬 본문", mines > 0 ? basic : tokens, uuid, count: basics);
+        if (mines > 0) Put(ContextKind.Mine, "부른 스킬 본문", tokens - basic, uuid, count: mines);
+    }
+
+    /// <summary>
+    /// 내가 만들거나 깐 스킬인가. claude.ai 계정에서 따라온 것(anthropic-skills:)은 아니다. 플러그인 · 하위 폴더 스킬은 이름에 ':'가 있고,
+    /// 나머지는 내 폴더나 작업 폴더(와 그 위)에 파일이 있으면 내 것, 없으면 Claude Code에 든 것이다.
+    /// </summary>
+    private bool IsMine(string skill, string? cwd)
+    {
+        if (skill.StartsWith(Synced, StringComparison.Ordinal)) return false;
+        if (skill.Contains(':') || Has(claudeHome)) return true;
+        for (var dir = cwd; dir is { Length: > 0 }; dir = Path.GetDirectoryName(dir))
+            if (Has(Path.Combine(dir, ".claude"))) return true;
+        return false;
+
+        bool Has(string claude) => File.Exists(Path.Combine(claude, "skills", skill, "SKILL.md")) || File.Exists(Path.Combine(claude, "commands", skill + ".md"));
     }
 
     private void Put(ContextKind kind, string name, double tokens, string? uuid, string? server = null, int count = 1) => _entries.Add(new(kind, name, tokens, uuid, server, count));
@@ -296,15 +379,17 @@ public sealed partial class ContextLedger
         switch (tool)
         {
             case "Read" or "Edit" or "Write" or "NotebookEdit":
-                return (ContextKind.Tools, ShortPath(Str(input, "file_path") ?? Str(input, "notebook_path") ?? tool, cwd));
+                return (tool == "Read" ? ContextKind.Files : ContextKind.Tools, ShortPath(Str(input, "file_path") ?? Str(input, "notebook_path") ?? tool, cwd));
             case "Bash" or "PowerShell":
-                return (ContextKind.Tools, "명령: " + (Str(input, "description") is { Length: > 0 } d ? Clean(d) : Program(Str(input, "command"))));
+                var command = Str(input, "command");
+                var (kind, sort, reader) = SortOf(command);
+                return (kind, sort + ": " + (Str(input, "description") is { Length: > 0 } d ? Clean(d) : reader ?? Program(command)));
             case "Agent" or "Task":
                 return (ContextKind.Agents, "서브에이전트: " + Clean(Str(input, "description") ?? Str(input, "subagent_type") ?? "-"));
             case "Skill":
                 return (ContextKind.Tools, "스킬 " + Clean(Str(input, "skill") ?? "-"));
             case "Grep" or "Glob":
-                return (ContextKind.Tools, "파일 찾기");
+                return (ContextKind.Files, "파일 찾기");
         }
         if (ServerOf(tool) is not { } server) return (ContextKind.Tools, Clean(tool));
         var call = tool[(tool.LastIndexOf("__", StringComparison.Ordinal) + 2)..];
@@ -319,6 +404,38 @@ public sealed partial class ContextLedger
         if (tool is null || !tool.StartsWith("mcp__", StringComparison.Ordinal)) return null;
         var end = tool.IndexOf("__", 5, StringComparison.Ordinal);
         return end > 5 ? Clean(tool[5..end]) : null;
+    }
+
+    private static readonly HashSet<string> Reading = new(StringComparer.OrdinalIgnoreCase) { "cat", "sed", "head", "tail", "awk", "nl", "less", "cut", "tr", "Get-Content", "gc" };
+    private static readonly HashSet<string> Finding = new(StringComparer.OrdinalIgnoreCase) { "grep", "rg", "find", "ls", "wc", "tree", "stat", "du", "Select-String", "Get-ChildItem", "gci", "dir", "Test-Path" };
+    /// <summary>읽기에 섞여도 종류를 바꾸지 않는 것 — 대개 출력이 작다. 이것뿐이면 실행이다.</summary>
+    private static readonly HashSet<string> Minor = new(StringComparer.OrdinalIgnoreCase)
+        { "cd", "Set-Location", "echo", "printf", "pwd", "export", "set", "for", "done", "fi", "true", "}", "date", "mkdir", "cp", "mv", "rm", "sleep", "git" };
+
+    /// <summary>셸 명령이 파일을 읽은 것인가, 찾은 것인가, 그 밖의 실행인가. 문장마다 첫 프로그램으로 어림한다. 모르는 것이나 `>`로 파일에 쓰는 것이 있으면 실행이다.</summary>
+    /// <returns>Reader는 읽거나 찾은 첫 프로그램 (위 목록에 있는 이름뿐), 실행이면 null.</returns>
+    private static (ContextKind Kind, string Sort, string? Reader) SortOf(string? command)
+    {
+        var run = (ContextKind.Tools, "실행", (string?)null);
+        var text = command ?? "";
+        if (text.Length > 4000) return run; // 대개 스크립트를 쓰거나 돌리는 글이다
+        text = Quoted().Replace(text.Replace("\\\r\n", " ").Replace("\\\n", " "), "_");
+        text = Redirect().Replace(Substitution().Replace(text, "_"), " ");
+        if (text.Contains('>')) return run;
+        text = Setting().Replace(text, " ");
+        string? read = null, find = null;
+        foreach (var part in text.Split(["&&", "||", ";", "\n"], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var words = part.Split('|')[0].Split([' ', '\t', '\r', '(', ')'], StringSplitOptions.RemoveEmptyEntries)
+                .SkipWhile(w => w is "do" or "then" or "else" or "if" or "{" or "!").ToArray();
+            if (words.Length == 0 || words[0][0] == '#') continue;
+            var name = words[0].Replace('\\', '/').Split('/')[^1];
+            if (Minor.Contains(name)) continue;
+            if (Reading.Contains(name) && !(name == "sed" && words.Any(w => InPlace().IsMatch(w)))) read ??= name;
+            else if (Finding.Contains(name) && !(name == "find" && words.Any(w => w is "-delete" or "-exec" or "-execdir"))) find ??= name;
+            else return run;
+        }
+        return read is not null ? (ContextKind.Files, "읽기", read) : find is not null ? (ContextKind.Files, "찾기", find) : run;
     }
 
     /// <summary>설명이 없는 명령은 프로그램 이름만 보인다 — 인자에는 비밀 값이 들어 있을 수 있다.</summary>
@@ -371,9 +488,15 @@ public sealed partial class ContextLedger
     }
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
-    [GeneratedRegex(@"[$\w:]+=(?:""[^""]*""|'[^']*'|\S*)")] private static partial Regex Assignment();
+    [GeneratedRegex(@"[$\w:]+=(?:\s*""[^""]*""|\s*'[^']*'|\S*)")] private static partial Regex Assignment();
     [GeneratedRegex(@"""[^""]*""|'[^']*'")] private static partial Regex Quoted();
     [GeneratedRegex(@"^[\w.\-]+$")] private static partial Regex ProgramName();
+    /// <summary>파일에 쓰지 않는 돌리기 (2&gt;&amp;1 · 버리기).</summary>
+    [GeneratedRegex(@"\d?>&\d|[\d&*]?>>?\s*(?:/dev/null|\$null)")] private static partial Regex Redirect();
+    /// <summary>따옴표를 치운 글의 변수 넣기. `--in-place=.bak` 같은 옵션의 뒷부분은 아니다.</summary>
+    [GeneratedRegex(@"(?<![\w$:\-])[$\w:]+=[^\s;&|]*")] private static partial Regex Setting();
+    [GeneratedRegex(@"\$\((?:[^()]|\([^()]*\))*\)")] private static partial Regex Substitution();
+    [GeneratedRegex(@"^(?:-[a-zA-Z]*i|--in-place)")] private static partial Regex InPlace();
     /// <summary>이름 뒤의 값 (`=` · `:` · is 뒤는 무엇이든 — 인증 방식 이름과 따옴표로 묶은 값까지, 그냥 띄어 쓴 것은 숫자가 든 낱말만).</summary>
     [GeneratedRegex(@"(?<k>(?:key|token|secret|passw(?:or)?d|pwd|authorization|비밀번호|암호)[""']?\s*(?:[=:]|\bis\b)\s*)(?:(?:bearer|basic|token)\s+)?(?:""[^""]*""?|'[^']*'?|\S+)|(?<k>(?:key|token|secret|passw(?:or)?d|pwd|bearer|basic|비밀번호|암호)\s+)(?=\S*\d)\S+", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
@@ -393,6 +516,9 @@ public sealed partial class ContextLedger
         try { return v.GetString()!; }
         catch (InvalidOperationException) { return v.GetRawText(); }
     }
+
+    private static HashSet<string> Strings(JsonElement e, string name) => Prop(e, name) is { ValueKind: JsonValueKind.Array } list
+        ? list.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(Text).ToHashSet(StringComparer.Ordinal) : [];
 
     private static bool Flag(JsonElement e, string name) => Prop(e, name) is { ValueKind: JsonValueKind.True };
 
