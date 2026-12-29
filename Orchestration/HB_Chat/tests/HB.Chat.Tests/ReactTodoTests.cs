@@ -69,6 +69,24 @@ public sealed class ReactTodoTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>PC에서는 한 번에 돌고, 도는 것에 멈추는 단추가 보인다.</summary>
+    [ReactFact]
+    public async Task Tab_StopsRunningCommand()
+    {
+        var room = Room("멈추기", new("오래 도는 것", "ping -n 60 127.0.0.1"), new("다음 것", "echo next"));
+        var (first, next) = (Item(Todos.Of(room.Id)[0]), Item(Todos.Of(room.Id)[1]));
+        await using var page = await browser.OpenAsync(app.NewUrl($"/Room/{room.Id}"), 1440, 900, "#text");
+        await TabAsync(page, "todos");
+        await page.WaitForAsync($"document.querySelector({Js(first + " .todo-cmd .btn")})", "목록");
+        await ClickAsync(page, $"{first} .todo-cmd .btn", "▶ 실행");
+        await page.WaitForAsync($"document.querySelector({Js(first + " .todo-cmd")}).textContent.endsWith('도는 중중지') && document.querySelector({Js(next + " .todo-cmd .btn")}).disabled", "도는 중", ChatPage.TurnWait);
+        await ShotAsync(page, "todos-running");
+        await AssertFits(page, "#panel-todos");
+        await ClickAsync(page, $"{first} .todo-cmd .btn", "중지");
+        await page.WaitForAsync($"document.querySelector({Js(first + " .todo-ran")})?.textContent.startsWith('중지했어요') && !document.querySelector({Js(next + " .todo-cmd .btn")}).disabled", "중지", ChatPage.TurnWait);
+        page.AssertNoErrors();
+    }
+
     /// <summary>지금 알리기: 띠가 사라지고, 대화에는 사용자 말풍선이 아니라 앱이 전한 글로 보인다. 말 끝에 함께 실은 줄은 보이지 않는다.</summary>
     [ReactFact]
     public async Task Tell_ShowsAsAppLine_AndCarriedLineIsHidden()

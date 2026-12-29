@@ -40,6 +40,7 @@ interface ItemsProps { room: string; left: UserTodoJson[]; closed?: UserTodoJson
 export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText, onChanged }: ItemsProps) {
   const act = useAction(room);
   const [started, setStarted] = useState<number | null>(null); // 방금 ▶를 누른 것
+  const [asking, setAsking] = useState<number | null>(null); // 폰에서 한 번 더 누르기를 기다리는 것
   const send = async (handler: string, fields?: Record<string, string>) => {
     const ok = await act.run(handler, fields);
     onChanged(); // 거절됐어도 — 다른 창에서 바뀌었을 수 있다
@@ -47,11 +48,16 @@ export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText
   };
   const set = (t: UserTodoJson, state: string) => void send("TodoSet", { todo: String(t.id), state });
   const run = async (t: UserTodoJson) => {
+    setAsking(null);
     setStarted(t.id);
-    if (await send("Shell", { command: t.command! })) await new Promise((done) => setTimeout(done, RelockMs));
+    if (await send("TodoRun", { todo: String(t.id) })) await new Promise((done) => setTimeout(done, RelockMs));
     setStarted(null);
   };
   const running = shellBusy || started !== null;
+  const runButton = (t: UserTodoJson) => t.running && started !== t.id // 두 번 눌러도 막 시작한 것을 멈추지 않게
+    ? <><span className="muted">도는 중</span><button type="button" className="btn" disabled={act.busy} onClick={() => void send("ShellStop")}>중지</button></>
+    : <button type="button" className={`btn${t.ran ? "" : " primary"}`} disabled={running} onClick={() => (phone ? setAsking(t.id) : void run(t))}
+        title={running ? "이 방에서 명령이 돌고 있어요" : "승인 없이 바로 실행하고, 결과를 지휘자에게 보내요"}>{started === t.id ? "도는 중" : t.ran ? "▶ 다시" : "▶ 실행"}</button>;
   return (
     <>
       {act.error && <p className="error-line" role="alert">{act.error}</p>}
@@ -62,11 +68,15 @@ export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText
             <div className="todo-text">{t.text}</div>
             {t.command && <div className="todo-cmd">
               <code>{t.command}</code>
-              {!phone && <button type="button" className={`btn${t.ran ? "" : " primary"}`} disabled={running} onClick={() => void run(t)}
-                title={running ? "이 방에서 명령이 돌고 있어요" : "승인 없이 바로 실행하고, 결과를 지휘자에게 보내요"}>{started === t.id ? "도는 중" : t.ran ? "▶ 다시" : "▶ 실행"}</button>}
+              {!phone && runButton(t)}
             </div>}
             {t.moved && <div className="muted">작업 폴더가 다른 방에서 옮겨 온 명령이에요 — 지금은 이 방 폴더에서 돌아요</div>}
             {t.ran && <div className="err todo-ran">{t.ran}</div>}
+            {phone && t.command && <div className="todo-run">{asking !== t.id || t.running ? runButton(t) : <>
+              <p>PC에서 바로 돌려요. 결과는 지휘자에게 가고, 지휘자가 이어서 일해요.</p>
+              <button type="button" className="btn" onClick={() => setAsking(null)}>취소</button>
+              <button type="button" className="btn primary" disabled={running} onClick={() => void run(t)}>돌리기</button>
+            </>}</div>}
             <div className="todo-foot"><span className="muted">{dayTime(t.at)}</span><button type="button" className="link push" disabled={act.busy} onClick={() => set(t, "skipped")}>안 할래요</button></div>
           </div>
         </li>))}</ul>}

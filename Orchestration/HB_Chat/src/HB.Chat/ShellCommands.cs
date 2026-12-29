@@ -31,7 +31,7 @@ internal interface IShellRooms
 /// 채팅창 '!' 명령 (결정 "출력을 전부 지휘자에게 바로 보내줘 … Claude terminal 처럼"): 사용자가 친 명령을 앱이 방 작업 폴더에서 cmd로 돌리고,
 /// 끝나면 결과를 CLI bash 모드와 같은 꼴(&lt;bash-input&gt; · &lt;bash-stdout&gt;)의 사용자 말 하나로 지휘자에게 보낸다.
 /// stream-json에는 bash 모드가 없다 — '!…' 말은 그대로 모델에게 간다 (CLI 2.1.316 실측 2026-11-04).
-/// 사람이 친 명령이라 승인 카드는 없다 (결정 "모든 단계"). 받는 길은 화면 처리기(OnPostShell)뿐 — room_open 글은 여기로 오지 않는다.
+/// 사람이 친 명령이라 승인 카드는 없다 (결정 "모든 단계"). 받는 길은 화면 처리기(OnPostShell · 부탁한 일의 OnPostTodoRun)뿐 — room_open 글은 여기로 오지 않는다.
 /// </summary>
 internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?> log) : IDisposable
 {
@@ -201,6 +201,9 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         _ = Task.Run(() => FollowAsync(roomId, run, process, pump));
         return null;
     }
+
+    /// <summary>지금 도는 명령을 시작할 때 있던 부탁한 일 (<see cref="IShellRooms.TodosOf"/>). 도는 것이 없으면 빈 목록.</summary>
+    public IReadOnlyList<int> Running(string roomId) => _runs.TryGetValue(roomId, out var run) ? run.Todos : [];
 
     /// <summary>[중지]: 도는 '!' 명령을 프로세스 트리째 끈다. 결과(지금까지 출력 + 중지)는 그대로 지휘자에게 간다.</summary>
     public bool Stop(string roomId)

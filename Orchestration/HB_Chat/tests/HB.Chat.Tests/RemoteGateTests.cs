@@ -64,7 +64,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
         "/Room Post Peers", "/Room Post QuickDelete", "/Room Post QuickKeep", "/Room Post Redo", "/Room Post Restore", "/Room Post Rnd",
-        "/Room Post Shell", "/Room Post ShellStop", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
+        "/Room Post Shell", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
         "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
@@ -179,10 +179,34 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [Fact]
     public void ForPhone_LeavesOutTerminalsAndShell()
     {
-        foreach (var kind in new[] { "term-out", "terminals", "shell-start", "shell-output", "shell-end", "side-ask", "side-ask-delta" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
+        foreach (var kind in new[] { "term-out", "terminals", "shell-output", "side-ask", "side-ask-delta" }) Assert.Null(RemoteGate.ForPhone(new(kind)));
+        // 명령의 시작과 끝은 목록이 바뀐 것으로만 — 안 알리면 부탁한 일의 실행 단추가 잠긴 채 남는다
+        Assert.Equal(new("todos"), RemoteGate.ForPhone(new("shell-start") { Shell = new("dir", DateTimeOffset.Now, "비밀") }));
+        Assert.Equal(new("todos"), RemoteGate.ForPhone(new("shell-end") { Text = "! dir (종료 0)", Detail = "종료 0", Ok = true }));
         var snapshot = RemoteGate.ForPhone(new("snapshot") { Text = "답", Terminals = [], Shell = new("dir", DateTimeOffset.Now, "비밀"), SideAsk = new("a", [], false, true, null) });
         Assert.Equal(new("snapshot") { Text = "답" }, snapshot);
         Assert.NotNull(RemoteGate.ForPhone(new("outside-ask-delta") { Text = "밖에 묻기는 폰에서도 된다" }));
+    }
+
+    /// <summary>부탁한 일의 명령은 폰에서도 번호로 돌리고 멈춘다. 마음대로 쓴 명령은 막혀 있다.</summary>
+    [Fact]
+    public async Task Phone_RunsTodoByNumber_NotFreeCommand()
+    {
+        var room = App.Room("폰에서 돌리는 방", ChatApp.User("안녕", 1));
+        var todos = App.Services.GetRequiredService<UserTodos>();
+        Assert.Null(todos.Apply(room.Id, [new("오래", "ping -n 60 127.0.0.1")], [], DateTimeOffset.Now).Error);
+        var (at, token, id) = ($"/Room/{room.Id}?handler=", await PhoneToken(), todos.Of(room.Id)[0].Id.ToString());
+        Task<(HttpStatusCode Code, string Text)> Post(string handler, params (string, string)[] form) => Phone(at + handler, HttpMethod.Post, token: token, form: form);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("Shell", ("command", "echo free"), ("todo", id))).Code);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var phone = await Listen($"http://127.0.0.1:{remote.Port}/events/{room.Id}", RemoteApp.Host, limit.Token);
+        Assert.Equal((HttpStatusCode.OK, """{"ok":true}"""), await Post("TodoRun", ("todo", id), ("command", "echo free")));
+        Assert.All(await ReadUntil(phone, "todos", limit.Token), e => Assert.DoesNotContain("ping", e.ToJsonString()));
+        Assert.Equal(HttpStatusCode.OK, (await Post("ShellStop")).Code);
+        Assert.All(await ReadUntil(phone, "todos", limit.Token), e => Assert.DoesNotContain("ping", e.ToJsonString()));
+        for (; todos.Of(room.Id)[0].Ran is null; await Task.Delay(50, limit.Token)) { }
+        Assert.StartsWith("중지했어요", todos.Of(room.Id)[0].Ran);
     }
 
     private async Task<StreamReader> Listen(string url, string? phoneHost, CancellationToken ct, string? cookie = null)
@@ -472,7 +496,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(73, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(75, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

@@ -1429,6 +1429,7 @@ export interface UserTodoJson {
   state: string;
   closedAt?: string | null;
   ran?: string | null;
+  running: boolean;
   moved: boolean;
 }
 

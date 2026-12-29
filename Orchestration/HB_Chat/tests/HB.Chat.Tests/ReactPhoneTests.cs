@@ -214,31 +214,100 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         phone.AssertNoErrors();
     }
 
-    /// <summary>부탁한 일은 폰에서 보고 체크하고 알릴 수 있다. 명령은 보이기만 한다.</summary>
+    /// <summary>부탁한 일은 폰에서 보고 체크하고 알리고, 모두 보기에서도 명령을 돌릴 수 있다.</summary>
     [ReactFact]
-    public async Task Todos_CheckAndSkip_WithoutRun()
+    public async Task Todos_CheckSkipAndRun()
     {
         var room = App.Room("폰에서 보는 부탁", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
         var todos = App.Services.GetRequiredService<UserTodos>();
-        Assert.Null(todos.Apply(room.Id, [new("하나", "echo hi"), new("둘"), new("셋")], [], DateTimeOffset.Now).Error);
+        Assert.Null(todos.Apply(room.Id, [new("하나", "echo hi & exit 3"), new("둘"), new("셋")], [], DateTimeOffset.Now).Error);
         await using var phone = await PhoneAsync("/", $"[data-room='{room.Id}']");
         await Click(phone, ".side-foot a[href='/?todos=1']");
         var card = $"[data-todo-room=\"{room.Id}\"]";
         await phone.WaitForAsync($"document.querySelectorAll('{card} [data-todo]').length === 3", "모두 보기");
-        Assert.Equal("echo hi", await Texts(phone, $"{card} .todo-cmd"));
+        Assert.Equal("echo hi & exit 3", await Texts(phone, $"{card} .todo-cmd"));
         await Click(phone, $"{card} [data-todo='{todos.Of(room.Id)[2].Id}'] .todo-box");
         await phone.WaitForAsync($"document.querySelector('{card} .todo-tell')", "알리기 띠");
+        await Click(phone, $"{card} .todo-run .btn", "▶ 실행");
+        await Click(phone, $"{card} .todo-run .btn", "돌리기");
+        await phone.WaitForAsync($"document.querySelector('{card} .todo-ran')?.textContent.includes('종료 코드 3')", "안 된 까닭", ChatPage.TurnWait);
 
         await Click(phone, $"{card} .todo-head a");
         await phone.WaitForAsync("document.querySelector('.dock-btn')", "방");
         await Click(phone, ".dock-btn");
         await Click(phone, "[data-tab=todos]");
         await phone.WaitForAsync("document.querySelectorAll('#panel-todos .todos:not(.done) li').length === 2", "곁칸");
-        Assert.False(await Seen(phone, "#panel-todos .todo-cmd .btn"));
         await Click(phone, "#panel-todos .todo-foot .link");
         await phone.WaitForAsync("document.querySelectorAll('#panel-todos .done li').length === 2", "안 하기로 함");
         Assert.Equal([TodoState.Skipped, TodoState.Left, TodoState.Done], todos.Of(room.Id).Select(t => t.State));
         phone.AssertNoErrors();
+    }
+
+    /// <summary>명령은 한 번 더 눌러야 돌고, 두 번 두드려도 돌지 않는다. 도는 동안 멈출 수 있고, PC에서 친 명령이 도는 동안에도 잠겼다가 풀린다.</summary>
+    [ReactFact]
+    public async Task Todo_RunsOnSecondTap_AndStops()
+    {
+        var room = App.Room("폰에서 돌리는 부탁", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
+        var (todos, hub) = (App.Services.GetRequiredService<UserTodos>(), App.Services.GetRequiredService<RoomHub>());
+        var longest = "echo " + new string('가', Terminals.MaxCommandChars - 5);
+        Assert.Null(todos.Apply(room.Id, [new("바로 되는 것", "echo hi"), new("오래 도는 것", "ping -n 60 127.0.0.1"), new("아주 긴 것", longest)], [], DateTimeOffset.Now).Error);
+        var items = todos.Of(room.Id).Select(t => $"#panel-todos .todos:not(.done) [data-todo='{t.Id}']").ToList();
+        await using var phone = await PhoneAsync($"/Room/{room.Id}", ".dock-btn");
+        await phone.TouchAsync();
+        await Click(phone, ".dock-btn");
+        await Click(phone, "[data-tab=todos]");
+        await phone.WaitForAsync("document.querySelectorAll('#panel-todos .todo-run .btn').length === 3", "실행 단추 셋");
+        Task Shows(int n, string text, TimeSpan? limit = null) => phone.WaitForAsync($"document.querySelector({ReactScreenTests.Js(items[n] + " .todo-run")})?.innerText.replace(/\\s+/g, ' ').trim() === {ReactScreenTests.Js(text)}", text, limit);
+        Task Enabled(int n) => phone.WaitForAsync($"document.querySelector({ReactScreenTests.Js(items[n] + " .todo-run .btn")})?.disabled === false", "단추가 풀림", TimeSpan.FromSeconds(15));
+        const string Ask = "PC에서 바로 돌려요. 결과는 지휘자에게 가고, 지휘자가 이어서 일해요. 취소 돌리기";
+
+        Assert.True(await phone.EvalAsync<bool>($"(c => c.scrollWidth <= c.clientWidth && c.scrollHeight <= c.clientHeight && c.getBoundingClientRect().bottom <= c.closest('li').querySelector('.todo-run').getBoundingClientRect().top)(document.querySelector({ReactScreenTests.Js(items[2] + " .todo-cmd code")}))"), "긴 명령도 다 보이고 단추는 그 아래");
+        await ShotAsync(phone, "phone-todos");
+
+        // 같은 자리를 두 번 두드려도 묻기만 한다
+        var at = await phone.EvalAsync($"(e => {{ e.scrollIntoView({{ block: 'center' }}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})(document.querySelector({ReactScreenTests.Js(items[0] + " .todo-run .btn")}))");
+        for (var tap = 0; tap < 2; tap++)
+        {
+            await phone.MouseAsync("mousePressed", (double)at![0]!, (double)at[1]!);
+            await phone.MouseAsync("mouseReleased", (double)at![0]!, (double)at[1]!);
+            await Shows(0, Ask);
+        }
+        await ShotAsync(phone, "phone-todos-ask");
+        await Click(phone, items[0] + " .todo-run .btn", "취소");
+        await Shows(0, "▶ 실행");
+        Assert.Equal((TodoState.Left, false), (todos.Of(room.Id)[0].State, hub.ShellBusy(room.Id)));
+        await Click(phone, items[0] + " .todo-run .btn");
+        await Click(phone, items[0] + " .todo-run .btn", "돌리기");
+        await phone.WaitForAsync("document.querySelectorAll('#panel-todos .done li').length === 1", "저절로 체크", ChatPage.TurnWait);
+
+        await Enabled(1);
+        await Click(phone, items[1] + " .todo-run .btn");
+        await Click(phone, items[1] + " .todo-run .btn", "돌리기");
+        await Shows(1, "도는 중 중지", ChatPage.TurnWait);
+        await ShotAsync(phone, "phone-todos-running");
+        Assert.True(await phone.EvalAsync<bool>($"document.querySelector({ReactScreenTests.Js(items[2] + " .todo-run .btn")}).disabled"), "방마다 하나씩만 돈다");
+        await Click(phone, items[1] + " .todo-run .btn", "중지");
+        await phone.WaitForAsync($"document.querySelector({ReactScreenTests.Js(items[1] + " .todo-ran")})?.textContent.startsWith('중지했어요')", "중지", ChatPage.TurnWait);
+        await Shows(1, "▶ 다시");
+
+        for (var until = DateTime.UtcNow + ChatPage.TurnWait; hub.IsBusy(room.Id); await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, "앞 답이 끝나지 않음");
+        Assert.Null(hub.Send(room.Id, "sleep")); // 답이 끝나면 화면이 어차피 목록을 다시 받는다 — 답하는 동안에 풀리는지 본다
+        Assert.Null(hub.RunShell(room.Id, "ping -n 3 127.0.0.1", App.Dir));
+        await phone.WaitForAsync($"document.querySelector({ReactScreenTests.Js(items[1] + " .todo-run .btn")}).disabled", "PC에서 친 명령이 도는 동안 잠긴다");
+        await Enabled(1);
+        Assert.True(hub.IsBusy(room.Id));
+        hub.Stop(room.Id);
+        phone.AssertNoErrors();
+    }
+
+    private static async Task ShotAsync(ChatPage page, string name)
+    {
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is not { } shots) return;
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+            await page.ScreenshotAsync(Path.Combine(shots, $"{name}-{theme}.png"));
+        }
     }
 
     /// <summary>긴 명령의 뒤쪽을 못 보고 허용하지 않게 — 폰에서는 끝까지 내려야 단추가 열린다.</summary>

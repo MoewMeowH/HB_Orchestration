@@ -18,6 +18,6 @@ public sealed partial class IndexModel
             .Select(g => (Room: store.Get(g.Key), Items: g.ToList(), ToTell: hub.TodosToTell(g.Key).Count))
             .Where(g => g.Room is { DeletedAt: null } room && (quick || !room.Quick) && (g.ToTell > 0 || g.Items.Exists(t => t.State == TodoState.Left)))
             .OrderByDescending(g => g.Items.Max(t => t.At))
-            .Select(g => new TodoRoomJson(g.Room!.Id, TitleOf(g.Room), g.Room.Workspace, [.. g.Items.Where(t => t.State == TodoState.Left).Select(UserTodoJson.Of)], g.ToTell, hub.ShellBusy(g.Room.Id)))], todos.LoadError));
+            .Select(g => new TodoRoomJson(g.Room!.Id, TitleOf(g.Room), g.Room.Workspace, [.. g.Items.Where(t => t.State == TodoState.Left).Select(t => UserTodoJson.Of(t, hub.Shell.Running(g.Room.Id)))], g.ToTell, hub.ShellBusy(g.Room.Id)))], todos.LoadError));
     }
 }
