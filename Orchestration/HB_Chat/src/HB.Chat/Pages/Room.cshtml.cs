@@ -263,7 +263,7 @@ public sealed partial class RoomModel(
                     stale = true;
                     return r;
                 }
-                return r with { Model = model, Effort = cleanEffort, Level = lv };
+                return r with { Model = model, Effort = cleanEffort, Level = lv, Rnd = r.Rnd && r.Level == lv };
             });
             if (updated is null) return NotFound();
         }
@@ -328,6 +328,15 @@ public sealed partial class RoomModel(
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있어요.");
         return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했어요");
+    }
+
+    /// <summary>"RND 사이클" 켜기 · 끄기 (<see cref="RndCycle"/>). 켜기는 앱 단계의 보통 방에서만, 끄기는 늘. 자동 허용은 지금 도는 답에도 바로 따라온다.</summary>
+    public IActionResult OnPostRnd(string id, bool on)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
+        if (on && !room.CanRnd) return BadRequest("RND 사이클은 앱 단계의 보통 방에서만 쓸 수 있어요 (하위 방 · 예약 방은 안 돼요).");
+        return Change(id, r => r with { Rnd = on }, "RND 사이클을 바꾸지 못했어요");
     }
 
     /// <summary>+ 요청 창의 모드 · 에이전트 목록. 읽지 못하면 빈 목록과 error.</summary>

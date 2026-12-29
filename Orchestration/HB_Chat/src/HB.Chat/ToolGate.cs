@@ -46,6 +46,9 @@ internal interface IGateHost
     /// <summary>이 방에 남은 부탁한 일의 수.</summary>
     int TodosLeft { get; }
 
+    /// <summary>RND 사이클이 카드 없이 부른 수를 하나 센다. 한도가 찼거나 오늘 몫을 다 썼으면 세지 않고 까닭.</summary>
+    string? TakeRnd();
+
     /// <summary>이 방의 하위 방으로 넣거나 뺄 방을 이름 · id로 찾는다. 하나로 찾지 못하면 null.</summary>
     LinkTarget? FindLink(string name, bool add);
 }
@@ -474,6 +477,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     /// run_mode 모델 선택 카드 (작업 모드가 아닌 모드): 외부 요청 전에 묻기를 켰거나 + 요청 창 값을 싣고 시작한 실행 · 앱 단계에서만 카드,
     /// 그 밖은 카드 없이 허용 (예전에 CLI가 미리 허용하던 경우 그대로).
     /// 허가하면 고른 교체 · 강도를 agents · reasoning에 다시 써서 돌려준다. + 요청 창 값은 같은 모드의 첫 카드 한 번만 미리 채운다.
+    /// RND 사이클을 켠 방의 rnd_main은 앱 단계여도 카드 없이 (<see cref="IsRnd"/>).
     /// </summary>
     private async Task<string> DecideRunModeAsync(ToolPermission ask, CancellationToken aborted, string workspace)
     {
@@ -483,11 +487,29 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (card.Prefilled) host.UsePick();
         // 기록(approvals.jsonl)에 모드 이름이 남게 요약 첫 줄로
         var request = new ApprovalRequest(ask.Tool, $"{card.Mode}\n{card.InputHead}", card.Reason) { Mode = card };
+        if (IsRnd(card))
+        {
+            if ((RndCycle.WhyCard(card, list, ask.InputJson) ?? host.TakeRnd()) is not { } why)
+            {
+                host.Log?.Write(room.Id, request, "허용 (RND 자동" + (card.Files.Count > 0 ? $" · 파일 {string.Join(", ", card.Files)})" : ")"));
+                return PermissionDecision.Allow(ask.InputJson);
+            }
+            // 사용자가 돌아왔을 때 왜 멈췄는지 보이게 — 알림은 다음 턴에 지워져 기록에도 남긴다
+            host.Notice($"RND 사이클이 외부 요청을 카드로 물어요 — {why}.");
+            request = request with { Summary = $"{card.Mode} (RND 카드: {why})\n{card.InputHead}" };
+        }
         var answer = await AskAsync(request, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         if (host.Store.Get(room.Id) is null) return PermissionDecision.Deny("이 방이 없어졌습니다 — 외부 에이전트를 부르지 않습니다.");
         return PermissionDecision.Allow(card.Apply(ask.InputJson, answer.Picks, answer.Call));
     }
+
+    /// <summary>
+    /// RND 사이클을 켠 방의 rnd_main인지 — 스위치는 지금 방 값으로 본다 (도는 중에 꺼도 다음 요청부터 카드). "외부 요청 전에 묻기"도 켰으면 묻기가 이긴다.
+    /// + 요청 창에서 고른 값은 그 값을 채울 첫 카드만 묻는다 — run.AskRunMode는 그 뒤에도 실행이 끝날 때까지 켜져 있어 보지 않는다.
+    /// </summary>
+    private bool IsRnd(ModeCard card) =>
+        card.Mode == RndCycle.Mode && !card.Prefilled && host.Store.Get(room.Id) is { RndOn: true, AskRunMode: false };
 
     /// <summary>mcp__서버__도구 → 서버 이름. MCP 도구가 아니면 null.</summary>
     public static string? McpServerOf(string tool)

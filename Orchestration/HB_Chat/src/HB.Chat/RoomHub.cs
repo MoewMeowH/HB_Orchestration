@@ -1394,7 +1394,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             AttachDir = attachDir,
             InheritedAttachDirs = inheritedDirs, // 갈래 방: 원래 방들의 첨부
             Effort = room.Effort, // 곁칸에서 바꾸면 다음 실행부터 (Claude 앱 기능 B)
-            AutoCompactWindow = o.AutoCompactWindow,
+            AutoCompactWindow = ContextUse.Window(room, o.AutoCompactWindow),
             Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null, // "계획 먼저" (C) — 명령 단계만
             AskRunMode = settings.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
             ProtectedWorkspaces = settings.ProtectedWorkspaces,

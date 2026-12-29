@@ -69,6 +69,16 @@ public sealed class RunSettingsTests : IDisposable
         Assert.NotEqual(before, Key(room));
     }
 
+    /// <summary>RND 사이클은 도는 중에 켜고 꺼도 도는 작업이 끝나지 않는다 (자동 허용은 그때의 방 값을 본다).</summary>
+    [Fact]
+    public void Rnd_KeepsKey()
+    {
+        var room = _store.Create("ws", PermissionLevel.App, "opus", null);
+        var before = Key(room);
+        _store.Update(room.Id, r => r with { Rnd = true });
+        Assert.Equal(before, Key(room));
+    }
+
     private static readonly Dictionary<string, Action<RunSettingsTests>> AppChanges = new()
     {
         ["폴더 밖 쓰기 묻기"] = t => Assert.Null(t._options.AppWrites!.SetAsk(false)),

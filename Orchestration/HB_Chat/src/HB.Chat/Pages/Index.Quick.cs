@@ -42,7 +42,7 @@ public sealed partial class IndexModel
     /// </summary>
     private bool IsBlankQuick(Room r, string workspace) =>
         r is { Quick: true, DeletedAt: null, LastRunAt: null, RunStartedAt: null, LastError: null, Level: PermissionLevel.Read, Title: null, Effort: null, UnityProject: null,
-            McpExtra.Count: 0, Chrome: false, Peers: false, AskRunMode: false, PlanNext: false }
+            McpExtra.Count: 0, Chrome: false, Peers: false, Rnd: false, AskRunMode: false, PlanNext: false }
         && r.Workspace == workspace && r.Model == options.Value.DefaultModel && r.McpOff.ToHashSet().SetEquals(store.StartOff(workspace))
         && DateTimeOffset.Now - r.CreatedAt < Trash.KeepFor - TimeSpan.FromDays(2)
         && !Directory.Exists(Attachments.Folder(options.Value.DataFolder, r.Id)) && !hub.IsBusy(r.Id) && transcripts.Size(r.SessionId) is null
