@@ -42,8 +42,8 @@ public static partial class RndCycle
     private static partial Regex SecretName();
 }
 
-/// <summary>오늘 카드 없이 허용한 수 — 데이터 폴더 rnd.json. 앱을 다시 켜도 이어 세고, 날이 바뀌면 0부터.</summary>
-public static class RndCalls
+/// <summary>오늘 카드 없이 허용한 수 — 데이터 폴더의 파일 하나(rnd.json · project.json). 앱을 다시 켜도 이어 세고, 날이 바뀌면 0부터.</summary>
+public static class DailyCalls
 {
     private sealed record Calls(string Day, int Count);
 
@@ -52,16 +52,16 @@ public static class RndCalls
     private static readonly Lock Gate = new();
 
     /// <summary>하나를 센다. 셀 수 없으면(다 씀 · 못 읽음 · 못 씀) 까닭, 세었으면 null.</summary>
-    public static string? Take(string dataFolder, DateTimeOffset now)
+    public static string? Take(string path, int max, DateTimeOffset now)
     {
         lock (Gate)
         {
-            var file = new JsonFile<Calls>(Path.Combine(dataFolder, "rnd.json"), Json);
+            var file = new JsonFile<Calls>(path, Json);
             var read = file.Read();
             if (read.State is not (JsonState.Ok or JsonState.Missing)) return file.Refusal(read.Error);
             var day = now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             var used = read.Value is { } last && last.Day == day ? last.Count : 0;
-            return used >= RndCycle.MaxPerDay ? $"오늘 {RndCycle.MaxPerDay}번을 다 씀" : file.TryWrite(new Calls(day, used + 1));
+            return used >= max ? $"오늘 {max}번을 다 씀" : file.TryWrite(new Calls(day, used + 1));
         }
     }
 }

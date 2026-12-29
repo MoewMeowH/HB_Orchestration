@@ -1526,6 +1526,36 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
 
     // ---- 머리 ----
 
+    /// <summary>프로젝트는 카드 없이 되는 것을 알리고 물은 뒤에만 켜진다. 그 폴더에 이미 있으면 켜지지 않고 까닭이 보인다.</summary>
+    [ReactFact]
+    public async Task Project_AsksBeforeTurningOn()
+    {
+        var room = app.Store.Create("ws", PermissionLevel.App, "opus", "총괄 방", effort: "high");
+        await using var page = await OpenAsync(room);
+        const string on = "[...document.querySelectorAll('.switch-chip')].find(b => b.textContent === '프로젝트')?.getAttribute('aria-checked')";
+        await page.WaitForAsync(on + " === 'false'", "스위치");
+        await page.EvalAsync("(() => { window.asked = []; window.confirm = t => { asked.push(t); return false; }; })()");
+        await ClickAsync(page, ".switch-chip", "프로젝트");
+        Assert.Contains("묻지 않고", await page.EvalAsync<string>("window.asked.join()"));
+        Assert.Equal("false", await page.EvalAsync<string>(on));
+        Assert.False(app.Store.Get(room.Id)!.Project);
+
+        await page.EvalAsync("window.confirm = () => true");
+        await ClickAsync(page, ".switch-chip", "프로젝트");
+        for (var i = 0; i < 100 && !app.Store.Get(room.Id)!.Project; i++) await Task.Delay(50);
+        Assert.Equal((true, "medium"), (app.Store.Get(room.Id)!.ProjectOn, app.Store.Get(room.Id)!.Effort));
+        await page.WaitForAsync(on + " === 'true' && !document.querySelector('.switch-chip[disabled]')", "켜짐");
+
+        var second = app.Store.Create("ws", PermissionLevel.App, "opus", "둘째");
+        await using var other = await OpenAsync(second);
+        await other.WaitForAsync(on + " === 'false'", "둘째 스위치");
+        await other.EvalAsync("window.confirm = () => true");
+        await ClickAsync(other, ".switch-chip", "프로젝트");
+        await other.WaitForAsync("document.body.textContent.includes('이미 프로젝트 방이 있어요')", "까닭");
+        await other.WaitForAsync(on + " === 'false'", "그대로");
+        Assert.Null(app.Services.GetRequiredService<RoomHub>().SetProject(room.Id, false));
+    }
+
     [ReactFact]
     public async Task Header_RenameForkTrashRestoreAndSwitch()
     {

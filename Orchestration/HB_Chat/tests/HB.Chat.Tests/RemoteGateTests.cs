@@ -63,7 +63,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get AttachedJson", "/Room Get BrowserPick", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
-        "/Room Post Peers", "/Room Post QuickDelete", "/Room Post QuickKeep", "/Room Post Redo", "/Room Post Restore", "/Room Post Rnd",
+        "/Room Post Peers", "/Room Post Project", "/Room Post QuickDelete", "/Room Post QuickKeep", "/Room Post Redo", "/Room Post Restore", "/Room Post Rnd",
         "/Room Post Shell", "/Room Post ShellStop", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",

@@ -170,8 +170,9 @@ public static class RoomOpen
             notes.Add($"지휘자가 이 방보다 높은 단계({LevelName(level)})를 냈어요 — 이 방 단계로 낮춰 채웠어요.");
             level = from.Level;
         }
-        var effort = from.Effort;
-        if (S("effort") is { } asked)
+        var sub = On("sub");
+        var effort = sub && from.ProjectOn ? ProjectRoom.Effort : from.Effort;
+        if (S("effort") is { } asked && !(sub && from.ProjectOn && string.IsNullOrWhiteSpace(asked)))
         {
             (effort, var effortError) = RoomEffort.Clean(asked);
             if (effortError is not null)
@@ -184,7 +185,7 @@ public static class RoomOpen
         return new RoomOpenCard(workspace, LevelName(level), model, string.IsNullOrEmpty(title) ? null : title, S("prompt") ?? "",
             workspaces, models, LevelNames, LevelName(from.Level), notes.Count == 0 ? null : string.Join(" ", notes))
         {
-            FromWorkspace = from.Workspace, Sub = On("sub"), Worktree = On("worktree"), Handover = On("handover"), Effort = effort ?? "", FromBranch = from.Worktree?.Branch,
+            FromWorkspace = from.Workspace, Sub = sub, Worktree = On("worktree"), Handover = On("handover"), Effort = effort ?? "", FromBranch = from.Worktree?.Branch,
         };
     }
 }
@@ -198,7 +199,7 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
 {
     [McpServerTool(Name = RoomOpen.ToolName)]
     [Description("새 채팅방을 열어 첫 말로 바로 시작한다 — 다른 일 · 긴 작업을 새 세션으로 넘길 때. 새 방은 이 대화를 모르므로 prompt에 인계할 내용" +
-                 "(목적 · 지금까지 결정 · 파일 · 다음 할 일)을 모두 쓴다. 사용자 승인 카드를 거치고, 사용자가 카드에서 값을 고칠 수 있다. " +
+                 "(목적 · 지금까지 결정 · 파일 · 다음 할 일)을 모두 쓴다. 사용자 승인 카드를 거치고, 사용자가 카드에서 값을 고칠 수 있다 (프로젝트를 켠 방의 작업방은 조건이 맞으면 카드 없이). " +
                  "큰 일을 나눠 맡길 때는 sub=true(하위 방 — 끝나거나 막히면 그 보고가 이 방에 온다)와 worktree=true(따로 브랜치 · 폴더)로 연다.")]
     public async Task<string> Open(
         [Description("작업 폴더 이름 (방 목록의 작업 폴더). 보통 이 방과 같은 것")] string workspace,
@@ -208,7 +209,7 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         [Description("새 방 제목 (200자까지, 비우면 첫 말로)")] string? title = null,
         [Description("하위 방으로 열기: 끝나거나 막히면 이 방에 보고가 온다. 하위 방은 또 방을 열지 못한다")] bool sub = false,
         [Description("새 워크트리에서 열기: 작업 폴더 저장소의 지금 커밋에서 새 브랜치를 만든다. 커밋하지 않은 변경은 따라가지 않는다")] bool worktree = false,
-        [Description("추론 강도: low · medium · high · xhigh · max. 안 쓰면 이 방과 같게")] string? effort = null,
+        [Description("추론 강도: low · medium · high · xhigh · max. 안 쓰면 이 방과 같게, 프로젝트의 작업방이면 medium")] string? effort = null,
         [Description("이 방의 일을 새 방이 이어받으면 true: 남은 '부탁한 일'도 옮긴다 (사용자가 카드에서 끌 수 있고, 하위 방이면 옮기지 않는다)")] bool handover = false)
     {
         string? token = http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader];
@@ -218,7 +219,13 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         var spec = new RoomOpenSpec(workspace.Trim(), lv, model.Trim(), string.IsNullOrWhiteSpace(title) ? null : title.Trim(), prompt,
             sub, worktree, string.IsNullOrWhiteSpace(effort) ? null : effort.Trim(), handover);
         if (RoomOpen.WhyNot(spec, from) is { } not) return "[거절] " + not;
-        if (!hub.TakeRoomOpen(from.Id, spec)) return "[거절] 승인 카드에서 허용되지 않은 방 열기입니다.";
+        if (!hub.TakeRoomOpen(from.Id, spec, out var project)) return "[거절] 승인 카드에서 허용되지 않은 방 열기입니다.";
+        try { return await OpenAsync(token, from, spec, project); }
+        finally { if (project) hub.ProjectStarted(from.Id, spec); }
+    }
+
+    private async Task<string> OpenAsync(string? token, Room from, RoomOpenSpec spec, bool project)
+    {
         if (RoomOpen.Check(spec, options.Value) is { } bad) return "[거절] " + bad;
         // 저장 직전에 여는 방을 다시 본다 — 워크트리를 만드는 동안 그 방을 중지하거나(실행 토큰을 거둠) 단계를 내리거나 지웠을 수 있다
         Room Shape(Room r)
@@ -248,7 +255,7 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         var name = opened.Title ?? opened.Id;
         hub.NoteRoomOpened(from.Id, opened.Id, name);
         var moved = spec is { Handover: true, Sub: false } ? hub.HandOverTodos(from.Id, opened.Id) : "";
-        return hub.Send(opened.Id, spec.Prompt) is { } why
+        return (project ? hub.Relay(opened.Id, spec.Prompt, project) : hub.Send(opened.Id, spec.Prompt)) is { } why
             ? $"[실패] 방 '{name}'(id {opened.Id})은 만들었지만 첫 말을 보내지 못했습니다: {why}{moved}"
             : $"열었음: '{name}' (방 id {opened.Id}{(opened.Worktree is { } wt ? $", 브랜치 {wt.Branch}" : "")}) — 첫 말로 시작했습니다.{moved} 사용자는 이 방 기록의 [열기]로 그 방에 갑니다.";
     }

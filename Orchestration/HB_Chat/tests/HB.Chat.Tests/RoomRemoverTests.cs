@@ -52,7 +52,7 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         app.Store.Update(source.Id, r => r with
         {
             StickerPack = "pack", Effort = "high", McpExtra = ["aimem"], McpOff = ["hb-chat"], UnityProject = "6.3", AttachFrom = ["0123456789ab"],
-            AskRunMode = true, Chrome = true, Peers = true, Rnd = true,
+            AskRunMode = true, Chrome = true, Peers = true, Rnd = true, Project = true,
         });
         Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{source.Id}?handler=Fork"));
 
@@ -61,7 +61,7 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(["aimem"], fork.McpExtra);
         Assert.Equal(["hb-chat"], fork.McpOff);
         Assert.Equal(["0123456789ab", source.Id], fork.AttachFrom);
-        Assert.False(fork.Chrome || fork.Peers || fork.Rnd); // 이어받지 않는다
+        Assert.False(fork.Chrome || fork.Peers || fork.Rnd || fork.Project); // 이어받지 않는다
         // 저장 한 번: 바로 앞 저장 상태에는 갈래가 없다 (설정이 빠진 갈래가 디스크에 있던 때가 없다)
         Assert.DoesNotContain(fork.Id, File.ReadAllText(Path.Combine(Data, "rooms.json.prev")));
     }

@@ -53,7 +53,7 @@ public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
 
         foreach (var (handler, form) in new (string, (string, string)[])[]
                  {
-                     ("PlanNext", [("on", "true")]), ("AskRunMode", [("on", "true")]), ("Chrome", [("on", "true")]), ("Peers", [("on", "true")]), ("Rnd", [("on", "true")]),
+                     ("PlanNext", [("on", "true")]), ("AskRunMode", [("on", "true")]), ("Chrome", [("on", "true")]), ("Peers", [("on", "true")]), ("Rnd", [("on", "true")]), ("Project", [("on", "true")]),
                      ("Fork", []), ("Unity", [("project", "M")]), ("EndRest", []),
                  })
         {

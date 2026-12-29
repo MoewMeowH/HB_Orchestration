@@ -81,7 +81,7 @@ public sealed record ChatJson(string Title, string Session, string Level, string
     long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, string? Dashboard, int? TrashDays, string? ForkOf, bool ForkSourceGrew, string? LastError,
     IReadOnlyList<RuleJson> InheritedRules, IReadOnlyDictionary<string, FaceJson> Faces, long FaceLeftMs, long EndFaceMs,
     PersonJson User, PersonJson Conductor, IReadOnlyDictionary<string, PersonJson> Subagents,
-    bool CanModeRequest, bool CanAskOutside, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers, SwitchJson? Rnd,
+    bool CanModeRequest, bool CanAskOutside, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers, SwitchJson? Rnd, SwitchJson? Project,
     int ReadUpTo, int MaxPromptChars, int MaxAttachments, long MaxAttachmentBytes);
 
 /// <summary>대화 칸의 JSON. 말풍선 글 · 자리 계산은 Room.cshtml.cs.</summary>
@@ -146,7 +146,7 @@ public sealed partial class RoomModel
             Person(profiles, ProfileStore.User, profiles.UserName), Person(profiles, ProfileStore.Conductor, profiles.ConductorName),
             profiles.Store.Subagents().ToDictionary(t => t, t => Person(profiles, ProfileStore.SubPrefix + t, profiles.SubName(t), t), StringComparer.Ordinal),
             CanModeRequest, live && hub.CanAskOutside(room), Switch(ClaudeArgs.PlanMode(room.Level) is not null && live && !room.IsCodexConductor, room.PlanNext),
-            Switch(CanModeRequest, room.AskRunMode), Switch(app, room.Chrome), Switch(app, room.Peers), Switch(live && room.CanRnd && (CanModeRequest || room.Rnd), room.Rnd),
+            Switch(CanModeRequest, room.AskRunMode), Switch(app, room.Chrome), Switch(app, room.Peers), Switch(live && room.CanRnd && (CanModeRequest || room.Rnd), room.Rnd), Switch(live && room.CanProject, room.Project),
             room.ReadUpTo ?? -1, RoomHub.MaxPromptChars, Attachments.MaxPerMessage, Attachments.MaxBytes));
     }
 

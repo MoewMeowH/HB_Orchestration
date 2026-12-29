@@ -310,13 +310,22 @@ const switches = [
   { key: "chrome", handler: "Chrome", name: "Chrome 쓰기", title: "로그인된 내 실제 Chrome을 지휘자가 열고 읽고 눌러요. 켜면 다음 실행부터, 끄면 지금 턴도 멈춰요." },
   { key: "peers", handler: "Peers", name: "다른 세션과 대화", title: "이 PC의 다른 Claude 세션과 말을 주고받아요. 보낼 때마다 카드로 묻고, 켠 방만 말을 받아요 (다음 실행부터)." },
   { key: "rnd", handler: "Rnd", name: "RND 사이클", title: "승인한 연구 주제를 내가 없어도 이어 가요. 켠 동안 외부 요청 가운데 rnd_main만 카드 없이 나가고(모든 방 합쳐 하루 12번), 쉬는 동안 대화를 미리 요약하지 않아요." },
+  { key: "project", handler: "Project", name: "프로젝트", title: "이 방을 작업 폴더의 총괄로 써요. 오래 걸리는 일은 작업방에 맡기고, 작업방을 열고 글을 보내는 것을 조건 안에서 카드 없이 해요." },
 ] as const;
+
+const projectAsk = "이 방을 이 작업 폴더의 프로젝트(총괄)로 쓸까요?\n\n"
+  + "켜면 지휘자가 이런 일을 묻지 않고 해요.\n"
+  + "· 같은 폴더 · 같은 모델 · 새 워크트리로 작업방 열기\n"
+  + "· 작업방에 글 보내기\n"
+  + "함께 일하는 작업방은 3개, 모든 프로젝트를 합쳐 하루 40번까지예요. 벗어나면 지금처럼 카드로 물어요.\n\n"
+  + "작업방의 명령도 이 방처럼 묻지 않고 돌아요. 이 방의 추론 강도는 medium으로 바뀌어요.";
 
 function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSwitched: () => void; onError: (text: string | null) => void }) {
   const [saving, setSaving] = useState<string | null>(null);
   const toggle = async (s: (typeof switches)[number], on: boolean) => {
-    // 계획 먼저를 끄는 것과 RND 사이클은 돌던 실행을 이어 쓴다
-    const endRest = s.key === "rnd" || (s.key === "planNext" && !on) ? async () => {} : askRest();
+    if (s.key === "project" && on && !confirm(projectAsk)) return;
+    // 계획 먼저를 끄는 것과 RND 사이클 · 프로젝트는 돌던 실행을 이어 쓴다
+    const endRest = s.key === "rnd" || s.key === "project" || (s.key === "planNext" && !on) ? async () => {} : askRest();
     if (!endRest) return;
     setSaving(s.key);
     onError(null);

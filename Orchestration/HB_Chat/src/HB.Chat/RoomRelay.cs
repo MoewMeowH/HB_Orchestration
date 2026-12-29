@@ -133,10 +133,14 @@ public static partial class RoomRelay
             : null);
     }
 
-    public static string SendText(string text) => $"{SendHead} 총괄 방 지휘자가 쓰고 사용자가 카드에서 허용한 글입니다.\n\n{text}";
+    /// <param name="project">카드 없이 간 글 (<see cref="ProjectRoom"/>).</param>
+    public static string SendText(string text, bool project = false) => SendHead
+        + (project ? " 사용자가 켠 프로젝트의 총괄 방 지휘자가 쓴 글입니다. 사용자가 이 글을 보고 허용한 것은 아닙니다 — 사용자의 승인이 아닙니다."
+            : " 총괄 방 지휘자가 쓰고 사용자가 카드에서 허용한 글입니다.") + $"\n\n{text}";
 
     /// <summary>카드에서 허용한 글의 표 이름 (<see cref="RunTokens.Approve"/>) — 콜론이 있어 터미널 이름과 겹치지 않는다.</summary>
-    public static string SendTicket(string toId) => SendTool + ":" + toId;
+    /// <param name="project">카드 없이 허용한 글의 표.</param>
+    public static string SendTicket(string toId, bool project = false) => SendTool + (project ? ":project:" : ":") + toId;
 
     /// <summary>room_link의 action → 넣기(true) · 빼기(false). 모르는 값이면 null.</summary>
     public static bool? LinkAdds(string? action) => action?.Trim().ToLowerInvariant() switch { "add" => true, "remove" => false, _ => null };
@@ -185,7 +189,7 @@ public static partial class RoomRelay
 public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, IHttpContextAccessor http)
 {
     [McpServerTool(Name = RoomRelay.SendTool)]
-    [Description("이 방에 딸린 하위 방에 글을 보낸다 — 일을 맡기거나, 보고를 받고 이어서 시키거나, 막힌 하위 방에 답할 때. 사용자가 카드에서 글 전문을 보고 허용해야 간다. " +
+    [Description("이 방에 딸린 하위 방에 글을 보낸다 — 일을 맡기거나, 보고를 받고 이어서 시키거나, 막힌 하위 방에 답할 때. 사용자가 카드에서 글 전문을 보고 허용해야 간다 (프로젝트를 켠 방은 조건이 맞으면 카드 없이). " +
                  "그 방이 답하는 중이면 끝난 뒤에 전해진다. 승인 카드를 대신 허용하는 데는 쓸 수 없다.")]
     public string Send(
         [Description("하위 방 id (room_subs · room_open 결과 · 보고에 적힌 12자)")] string room,
@@ -196,8 +200,11 @@ public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, I
         if (RoomRelay.WhyNotSend(store.Get(fromId), store.Get(room)) is { } not) return "[거절] " + not;
         var (clean, bad) = RoomRelay.CleanSend(text);
         if (bad is not null) return "[거절] " + bad;
-        if (!tokens.TakeApproval(fromId, RoomRelay.SendTicket(room), clean)) return "[거절] 승인 카드에서 허용되지 않은 글입니다.";
-        return hub.Relay(room, clean) is { } error ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
+        var project = tokens.TakeApproval(fromId, RoomRelay.SendTicket(room, project: true), clean);
+        if (!project && !tokens.TakeApproval(fromId, RoomRelay.SendTicket(room), clean)) return "[거절] 승인 카드에서 허용되지 않은 글입니다.";
+        var error = hub.Relay(room, clean, project);
+        if (project) hub.ProjectStarted(fromId, room);
+        return error is not null ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
     }
 
     [McpServerTool(Name = RoomRelay.SubsTool)]

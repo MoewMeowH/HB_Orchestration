@@ -40,14 +40,17 @@ internal interface IGateHost
     ModePick? Pick { get; }
     void UsePick();
 
-    /// <summary>새 방 카드에서 허용한 값의 표를 남긴다.</summary>
-    void ApproveRoomOpen(RoomOpenSpec pick);
+    /// <summary>허용한 새 방 값의 표를 남긴다. project = 카드 없이 허용했다.</summary>
+    void ApproveRoomOpen(RoomOpenSpec pick, bool project = false);
 
     /// <summary>이 방에 남은 부탁한 일의 수.</summary>
     int TodosLeft { get; }
 
     /// <summary>RND 사이클이 카드 없이 부른 수를 하나 센다. 한도가 찼거나 오늘 몫을 다 썼으면 세지 않고 까닭.</summary>
     string? TakeRnd();
+
+    /// <summary>프로젝트가 카드 없이 여는 것(값)이나 보내는 것(방 id)을 하나 센다. 세지 못하면 까닭.</summary>
+    string? TakeProject(object what);
 
     /// <summary>이 방의 하위 방으로 넣거나 뺄 방을 이름 · id로 찾는다. 하나로 찾지 못하면 null.</summary>
     LinkTarget? FindLink(string name, bool add);
@@ -559,7 +562,19 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var (text, bad) = RoomRelay.CleanSend(raw);
         if (bad is not null) return PermissionDecision.Deny(bad);
         var target = host.Store.Get(to)!;
-        var card = new ApprovalRequest(RoomSendCardTool, $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})\n\n{text}",
+        var about = $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})";
+        var allowed = PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { room = to, text }));
+        if (host.Store.Get(room.Id) is { ProjectOn: true } lead)
+        {
+            if ((ProjectRoom.WhyCard(target, lead) ?? host.TakeProject(to)) is not { } why)
+            {
+                host.Log?.Write(room.Id, new ApprovalRequest(RoomSendCardTool, $"{about}\n\n{text}", null), ProjectRoom.Label);
+                tokens.Approve(room.Id, RoomRelay.SendTicket(to, project: true), text);
+                return allowed;
+            }
+            about += ProjectRoom.CardNote(why);
+        }
+        var card = new ApprovalRequest(RoomSendCardTool, $"{about}\n\n{text}",
             "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일해요. 그 방의 승인 카드는 여전히 사용자가 답해요."
             + (RoomRelay.OnlyIn(target, host.Store.Get(room.Id)!) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")) { AppAction = true };
         var answer = await AskAsync(card, aborted);
@@ -567,7 +582,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         // 카드에 답하는 사이 관계 · 단계가 바뀌었으면 거절
         if (RoomRelay.WhyNotSend(host.Store.Get(room.Id), host.Store.Get(to)) is { } changed) return PermissionDecision.Deny(changed);
         tokens.Approve(room.Id, RoomRelay.SendTicket(to), text);
-        return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { room = to, text }));
+        return allowed;
     }
 
     /// <summary>하위 방 넣기 · 빼기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 하위 방으로 넣기: …").</summary>
@@ -640,6 +655,24 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         card = card with { Todos = host.TodosLeft };
         var head = card.Prompt.Length > 120 ? card.Prompt[..120] + "…" : card.Prompt;
         var request = new ApprovalRequest(ask.Tool, $"{card.Title ?? card.Workspace}\n{head}", null) { RoomOpen = card };
+        if (card.Sub && current.ProjectOn)
+        {
+            // 첫 말은 앱이 전한 글로 들어간다 — 사용자 화면에 보이는 것과 그 방이 받는 것이 같게 다듬는다
+            var spec = new RoomOpenSpec(card.Workspace, RoomOpen.ParseLevel(card.Level)!.Value, card.Model, card.Title ?? ProjectRoom.TitleFrom(card.Prompt), RoomRelay.CleanSend(card.Prompt).Text,
+                Sub: true, card.Worktree, string.IsNullOrEmpty(card.Effort) ? null : card.Effort);
+            // 지휘자가 낸 값을 바꿔 채웠으면(Note) 사용자가 본다
+            if ((card.Note ?? ProjectRoom.WhyCard(spec, current, host.Options) ?? host.TakeProject(spec)) is not { } why)
+            {
+                host.Log?.Write(room.Id, request, ProjectRoom.Label);
+                host.ApproveRoomOpen(spec, project: true);
+                return PermissionDecision.Allow(RoomOpen.Input(spec));
+            }
+            request = request with
+            {
+                Summary = $"{card.Title ?? card.Workspace}{ProjectRoom.CardNote(why)}\n{head}",
+                RoomOpen = why == card.Note ? card : card with { Note = $"프로젝트인데 카드로 묻는 까닭: {why}" },
+            };
+        }
         var answer = await AskAsync(request, aborted);
         if (answer is not { Allow: true, RoomPick: { } pick })
             return Reply(answer, ask);

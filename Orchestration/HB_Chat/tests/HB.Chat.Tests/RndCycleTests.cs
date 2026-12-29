@@ -14,12 +14,12 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
         Directory.CreateDirectory(dir);
         try
         {
-            for (var i = 0; i < RndCycle.MaxPerDay; i++) Assert.Null(RndCalls.Take(dir, Now));
-            Assert.Contains("다 씀", RndCalls.Take(dir, Now));
-            Assert.Null(RndCalls.Take(dir, Now.AddHours(1))); // 다음 날은 0부터
             var file = Path.Combine(dir, "rnd.json");
+            for (var i = 0; i < 3; i++) Assert.Null(DailyCalls.Take(file, 3, Now));
+            Assert.Contains("오늘 3번을 다 씀", DailyCalls.Take(file, 3, Now));
+            Assert.Null(DailyCalls.Take(file, 3, Now.AddHours(1))); // 다음 날은 0부터
             File.WriteAllText(file, "{ 깨짐");
-            Assert.NotNull(RndCalls.Take(dir, Now));
+            Assert.NotNull(DailyCalls.Take(file, 3, Now));
             Assert.Equal("{ 깨짐", File.ReadAllText(file)); // 덮지 않는다
         }
         finally { Directory.Delete(dir, recursive: true); }

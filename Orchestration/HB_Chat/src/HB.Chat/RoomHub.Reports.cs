@@ -32,8 +32,8 @@ public sealed partial class RoomHub
         return null;
     }
 
-    /// <summary>카드에서 허용한 총괄 방 글을 하위 방에 보낸다. 기다리다 차례가 오면 관계 · 권한을 다시 본다. 까닭, 되면 null.</summary>
-    internal string? Relay(string subId, string text) => Enqueue(subId, RoomRelay.SendText(text), interrupt: false, fromLead: true);
+    /// <summary>총괄 방 글을 하위 방에 보낸다 (project = 카드 없이 허용한 것). 기다리다 차례가 오면 관계 · 권한을 다시 본다. 까닭, 되면 null.</summary>
+    internal string? Relay(string subId, string text, bool project = false) => Enqueue(subId, RoomRelay.SendText(text, project), interrupt: false, fromLead: true);
 
     /// <summary>
     /// 전하지 않은 보고를 총괄 방에 보낸다. force = 사용자가 직접 누름 — 깨우기를 껐거나 중지한 뒤여도 보낸다.
@@ -78,9 +78,11 @@ public sealed partial class RoomHub
         lock (_reportGate)
         {
             if (store.Get(oldId) is not { } old || store.Get(freshId) is not { } fresh) return;
-            if (old.Lead is null && old.IsSub == fresh.IsSub && !store.All().Any(r => r.Lead == oldId)) return;
+            if (old.Lead is null && old.IsSub == fresh.IsSub && !old.Project && !store.All().Any(r => r.Lead == oldId)) return;
             store.UpdateAll(r =>
                 r.Lead == oldId ? r with { Lead = freshId }
+                : r.Id == freshId && old.Project ? r with { Project = true }
+                : r.Id == oldId && old.Project ? r with { Project = false }
                 : r.Id == freshId && old.Lead is null ? r with { IsSub = old.IsSub }
                 : old.Lead is null ? r
                 : r.Id == freshId ? r with { IsSub = true, Lead = old.Lead, Report = old.Report, AskRunMode = old.AskRunMode }

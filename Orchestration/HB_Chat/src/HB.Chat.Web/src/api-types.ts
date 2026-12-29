@@ -196,6 +196,7 @@ export interface ChatJson {
   chrome?: SwitchJson | null;
   peers?: SwitchJson | null;
   rnd?: SwitchJson | null;
+  project?: SwitchJson | null;
   readUpTo: number;
   maxPromptChars: number;
   maxAttachments: number;

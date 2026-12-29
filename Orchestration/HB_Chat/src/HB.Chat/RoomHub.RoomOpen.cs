@@ -2,7 +2,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 지휘자가 새 방 열기 (room_open): 호스트가 고칠 수 있는 카드로 묻고, 허용하면 그 값의 표를 남긴다. 앱 MCP 도구(<see cref="RoomTools"/>)는 같은 방 ·
-/// 같은 값의 표를 하나 써야 연다 (터미널 시작과 같은 길). 모든 단계 방에서 쓴다 — 늘 카드.
+/// 같은 값의 표를 하나 써야 연다 (터미널 시작과 같은 길). 모든 단계 방에서 쓴다 — 카드로 묻되, 프로젝트의 작업방은 조건이 맞으면 카드 없이 (<see cref="ProjectRoom"/>).
 /// </summary>
 public sealed partial class RoomHub
 {
@@ -14,7 +14,7 @@ public sealed partial class RoomHub
     /// 허용 뒤 <see cref="RoomOpenTicketLife"/>가 지나도 버린다 — 남으면 사용자가 중지로 취소한 열기를 다음 실행이 토큰으로 직접 불러 카드 없이 열 수 있었다
     ///. 방마다 상한도 둔다.
     /// </summary>
-    private readonly Dictionary<string, List<(RoomOpenSpec Spec, DateTimeOffset At)>> _roomOpenTickets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<(RoomOpenSpec Spec, DateTimeOffset At, bool Project)>> _roomOpenTickets = new(StringComparer.Ordinal);
     private readonly Lock _roomOpenGate = new();
     private const int MaxRoomOpenTickets = 4;
     internal static readonly TimeSpan RoomOpenTicketLife = TimeSpan.FromMinutes(5);
@@ -22,26 +22,35 @@ public sealed partial class RoomHub
     /// <summary>표 시각 (시험이 바꾼다).</summary>
     internal Func<DateTimeOffset> RoomOpenClock { get; set; } = () => DateTimeOffset.Now;
 
-    internal void ApproveRoomOpen(string roomId, RoomOpenSpec spec)
+    /// <param name="project">카드 없이 허용했다 (<see cref="ProjectRoom"/>) — 첫 말이 사용자가 허용한 글이 아니다.</param>
+    internal void ApproveRoomOpen(string roomId, RoomOpenSpec spec, bool project = false)
     {
         lock (_roomOpenGate)
         {
             if (!_roomOpenTickets.TryGetValue(roomId, out var list)) _roomOpenTickets[roomId] = list = [];
             if (list.Count >= MaxRoomOpenTickets) list.RemoveAt(0);
-            list.Add((spec, RoomOpenClock()));
+            list.Add((spec, RoomOpenClock(), project));
         }
     }
 
     /// <summary>카드에서 허용한 것과 같은 값의 표 하나를 쓴다 (지난 표는 먼저 버린다). 없으면 false.</summary>
-    public bool TakeRoomOpen(string roomId, RoomOpenSpec spec)
+    public bool TakeRoomOpen(string roomId, RoomOpenSpec spec) => TakeRoomOpen(roomId, spec, out _);
+
+    /// <param name="project">카드 없이 허용한 표였는지.</param>
+    internal bool TakeRoomOpen(string roomId, RoomOpenSpec spec, out bool project)
     {
+        project = false;
         lock (_roomOpenGate)
         {
             if (!_roomOpenTickets.TryGetValue(roomId, out var list)) return false;
             var now = RoomOpenClock();
             list.RemoveAll(t => now - t.At > RoomOpenTicketLife);
             var at = list.FindIndex(t => t.Spec == spec);
-            if (at >= 0) list.RemoveAt(at);
+            if (at >= 0)
+            {
+                project = list[at].Project;
+                list.RemoveAt(at);
+            }
             if (list.Count == 0) _roomOpenTickets.Remove(roomId);
             return at >= 0;
         }
@@ -51,6 +60,7 @@ public sealed partial class RoomHub
     internal void ForgetRoomOpen(string roomId)
     {
         lock (_roomOpenGate) _roomOpenTickets.Remove(roomId);
+        lock (_projectStartsGate) _projectStarts.RemoveAll(s => s.Lead == roomId);
     }
 
     /// <summary>

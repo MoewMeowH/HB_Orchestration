@@ -47,15 +47,15 @@ public sealed partial class RoomHub
         public bool PlanApproved { get { lock (live.Gate) return live.PlanApprovedGeneration == run.Generation; } }
         public ModePick? Pick { get { lock (live.Gate) return live.Generation == run.Generation && !live.PickUsed ? live.CurrentPick : null; } }
         public void UsePick() { lock (live.Gate) live.PickUsed = true; }
-        public void ApproveRoomOpen(RoomOpenSpec pick) => hub.ApproveRoomOpen(live.Id, pick);
+        public void ApproveRoomOpen(RoomOpenSpec pick, bool project) => hub.ApproveRoomOpen(live.Id, pick, project);
         public int TodosLeft => hub.Todos?.Of(live.Id).Count(t => t.State == TodoState.Left) ?? 0;
         public LinkTarget? FindLink(string name, bool add) => hub.FindLink(live.Id, name, add);
         public string? TakeRnd()
         {
             var now = DateTimeOffset.Now;
-            if (hub.Limits?.Claude() is null) return "Claude 한도를 읽지 못함";
-            return hub.Limits.ClaudeFull(RndCycle.LimitPercent, now) is { } full ? $"Claude {full.Label} 한도 {Math.Floor(full.Percent!.Value)}%" : RndCalls.Take(Options.DataFolder, now);
+            return hub.ClaudeFull(RndCycle.LimitPercent, now) ?? DailyCalls.Take(Path.Combine(Options.DataFolder, "rnd.json"), RndCycle.MaxPerDay, now);
         }
+        public string? TakeProject(object what) => hub.TakeProject(live.Id, what);
     }
 
     /// <summary>턴 시작에 hb-orchestration env에 넣을 작업 환경. 작업 모드를 쓸 수 없는 방이면 null.</summary>

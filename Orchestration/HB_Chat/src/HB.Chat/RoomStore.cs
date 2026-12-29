@@ -83,10 +83,21 @@ public sealed record Room
 
     /// <summary>RND 사이클을 켤 수 있는 방: 앱 단계의 보통 Claude 방 (하위 방 · 예약 방 아님).</summary>
     [JsonIgnore]
-    public bool CanRnd => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null;
+    public bool CanRnd => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null && !Project;
 
     [JsonIgnore]
     public bool RndOn => Rnd && CanRnd;
+
+    /// <summary>"프로젝트" 스위치 (<see cref="ProjectRoom"/>) — 켜기는 <see cref="RoomHub.SetProject"/>로만 (작업 폴더마다 하나). 단계를 바꾸거나 하위 방에서 빼거나 휴지통에서 꺼내면 꺼진다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Project { get; init; }
+
+    /// <summary>프로젝트를 켤 수 있는 방: 앱 단계의 보통 Claude 방. 작업방의 워크트리는 원래 폴더에서 갈라지므로 워크트리 방은 아니다.</summary>
+    [JsonIgnore]
+    public bool CanProject => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null && !Quick && Worktree is null && !Rnd;
+
+    [JsonIgnore]
+    public bool ProjectOn => Project && CanProject;
 
     /// <summary>
     /// 이 방에 더 붙일 작업 폴더 .mcp.json의 MCP 서버 이름 (Notion E). 읽기 이상 단계에서만 붙는다.
@@ -177,8 +188,8 @@ public sealed record Room
     [JsonIgnore]
     public bool Unattended => Schedule is { Taken: false };
 
-    /// <summary>휴지통에서 꺼낸 방. 꺼낸 예약 방은 목록에 보인다.</summary>
-    public Room Restored() => this with { DeletedAt = null, Schedule = Schedule is { } mark ? mark with { Shown = true } : null };
+    /// <summary>휴지통에서 꺼낸 방. 꺼낸 예약 방은 목록에 보인다. 그사이 그 폴더의 다른 방이 프로젝트가 됐을 수 있어 프로젝트는 꺼진다.</summary>
+    public Room Restored() => this with { DeletedAt = null, Project = false, Schedule = Schedule is { } mark ? mark with { Shown = true } : null };
 
     /// <summary>이 하위 방의 마지막 보고.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
