@@ -8,6 +8,10 @@
 * `Orchestration/HB_Chat` — 대화형 채팅 앱(HB.Chat) · 데스크톱 껍데기(HB.Chat.Desktop).
 * 둘에 걸친 작업은 주로 고치는 쪽에 두고, 다른 쪽 변경도 계획서에 적는다. `Orchestration/Perf`는 프로젝트가 아니다 (git 밖 preflight 자료).
 
+## 커밋 뒤 자동 시험
+
+커밋 뒤 자동 시험 결과를 보고 이어 갈 일이 있으면 `python -I .claude/scripts/commit_gate.py --wait <커밋>`을 `run_in_background`로 띄우고 답을 끝낸다. 시험 기록을 들여다보거나 자며 기다리지 않는다. 종료 코드는 0 통과 · 1 실패 · 3 시험 없음이나 끊김. 이어 갈 일이 없으면 띄우지 않는다 (실패는 훅이 알린다).
+
 ## project-files 원본을 바꿀 때 (동기화 대상 확인)
 
 공통 CLAUDE.md · AGENTS.md · `.claude/commands|scripts|agents|mistakes` · 기본 리뷰 지침의 원본은 HB_Orchestration `project-files/`이고, 각 프로젝트에는 `tools/Sync-ProjectFiles.ps1`로 복사한 사본이 있다. 이 저장소에서만 원본을 고친다 (다른 프로젝트 세션에서 고칠 것이 생기면 여기서).
