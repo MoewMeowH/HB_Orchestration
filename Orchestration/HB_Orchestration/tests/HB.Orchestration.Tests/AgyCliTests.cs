@@ -8,7 +8,7 @@ namespace HB.Orchestration.Tests;
 public sealed class AgyCliTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("agycli_").FullName;
-    private readonly string _settings, _exe;
+    private readonly string _settings, _exe, _home;
 
     public AgyCliTests()
     {
@@ -16,6 +16,7 @@ public sealed class AgyCliTests : IDisposable
         File.WriteAllText(_settings, "{}");
         _exe = Path.Combine(_dir, "agy.exe");
         File.WriteAllText(_exe, "");
+        _home = Directory.CreateDirectory(Path.Combine(_dir, "home")).FullName;
     }
 
     public void Dispose()
@@ -39,14 +40,14 @@ public sealed class AgyCliTests : IDisposable
                 VersionCalls++;
                 return Task.FromResult(new CliProcessResult(0, version + "\n", ""));
             }
-            var file = inv.Arguments[1].Split('를')[0];
+            var file = inv.Arguments[2].Split('를')[0];
             Seen.Add((inv, File.ReadAllText(Path.Combine(inv.WorkingDirectory, file))));
             return Task.FromResult(answer(inv));
         }
     }
 
     private AgyCliChatClient Client(Runner runner, string model = "gemini-4-carbon-high", AgySandbox? box = null) =>
-        new(new AgyCliSettings(model, TimeSpan.FromMinutes(1)), () => box ?? new AgySandbox(_settings, _dir, _exe, "1.5.21"), runner.Run);
+        new(new AgyCliSettings(model, TimeSpan.FromMinutes(1)), () => box ?? new AgySandbox(_settings, _dir, _home, _exe, "1.5.21"), runner.Run);
 
     private static CliProcessResult Ok(string response) =>
         new(0, $$"""{"conversation_id":"c","status":"SUCCESS","response":{{System.Text.Json.JsonSerializer.Serialize(response)}},"num_turns":1}""" + "\n", "");
@@ -55,14 +56,35 @@ public sealed class AgyCliTests : IDisposable
     public async Task NoSandboxEnvironment_FailsAtOnce_WithoutRunning()
     {
         var runner = new Runner(_ => Ok("x"));
-        var ex = await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(null, _dir, _exe, "1.5.21")).GetResponseAsync(Ask, Options));
+        var ex = await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(null, _dir, _home, _exe, "1.5.21")).GetResponseAsync(Ask, Options));
         Assert.False(ex.Retryable);
         Assert.Contains("카나리를 통과했을 때만", ex.Message);
-        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, _dir, _exe, null)).GetResponseAsync(Ask, Options));
-        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, Path.Combine(_dir, "none"), _exe, "1.5.21")).GetResponseAsync(Ask, Options));
-        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, _dir, "agy.exe", "1.5.21")).GetResponseAsync(Ask, Options)); // 상대 경로
+        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, _dir, _home, _exe, null)).GetResponseAsync(Ask, Options));
+        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, Path.Combine(_dir, "none"), _home, _exe, "1.5.21")).GetResponseAsync(Ask, Options));
+        await Assert.ThrowsAsync<CliException>(() => Client(runner, box: new AgySandbox(_settings, _dir, _home, "agy.exe", "1.5.21")).GetResponseAsync(Ask, Options)); // 상대 경로
         Assert.Empty(runner.Seen);
         Assert.Equal(0, runner.VersionCalls);
+    }
+
+    /// <summary>agy는 --gemini_dir가 절대 경로가 아니면 말없이 ~/.gemini를 쓴다 — 전용 폴더 값이 확실할 때만 띄운다.</summary>
+    [Theory]
+    [InlineData(null, "전용 폴더를 받지 못했습니다")]
+    [InlineData(" ", "전용 폴더를 받지 못했습니다")]
+    [InlineData("home", "전용 폴더가 없습니다")]
+    [InlineData(@"\home", "전용 폴더가 없습니다")]
+    [InlineData("C:home", "전용 폴더가 없습니다")]
+    [InlineData("<없는 폴더>", "전용 폴더가 없습니다")]
+    public async Task OwnHomeMissingRelativeOrGone_FailsWithReason_WithoutRunning(string? home, string says)
+    {
+        var runner = new Runner(_ => Ok("x"));
+        var box = new AgySandbox(_settings, _dir, home == "<없는 폴더>" ? Path.Combine(_dir, "none") : home, _exe, "1.5.21");
+        Assert.Contains(says, await AgyCliChatClient.WhyNotNowAsync(box, runner.Run, default));
+        var ex = await Assert.ThrowsAsync<CliException>(() => Client(runner, box: box).GetResponseAsync(Ask, Options));
+        Assert.Contains(says, ex.Message);
+        Assert.False(ex.Retryable);
+        Assert.Empty(runner.Seen);
+        Assert.Equal(0, runner.VersionCalls);
+        Assert.Empty(Directory.GetFiles(_dir, "request-*.md"));
     }
 
     [Fact]
@@ -81,7 +103,7 @@ public sealed class AgyCliTests : IDisposable
     public async Task WhyNotNow_SameReasonsAsCall_WithoutSendingRequest()
     {
         var runner = new Runner(_ => Ok("x"));
-        var box = new AgySandbox(_settings, _dir, _exe, "1.5.21");
+        var box = new AgySandbox(_settings, _dir, _home, _exe, "1.5.21");
         Assert.Null(await AgyCliChatClient.WhyNotNowAsync(box, runner.Run, default));
         Assert.Contains("카나리를 통과했을 때만", await AgyCliChatClient.WhyNotNowAsync(box with { Settings = null }, runner.Run, default));
         Assert.Contains("실행 파일이 없습니다", await AgyCliChatClient.WhyNotNowAsync(box with { WorkDir = Path.Combine(_dir, "none") }, runner.Run, default));
@@ -124,8 +146,8 @@ public sealed class AgyCliTests : IDisposable
         var (inv, request) = Assert.Single(runner.Seen);
         Assert.Equal(_exe, inv.Executable); // HB_Chat이 카나리로 확인한 실행 파일
         Assert.Equal(_dir, inv.WorkingDirectory);
-        Assert.Equal("-p", inv.Arguments[0]);
-        Assert.Matches("^request-[0-9a-f]{32}\\.md를 읽고 그대로 해줘$", inv.Arguments[1]);
+        Assert.Equal([$"--gemini_dir={_home}", "-p"], inv.Arguments.Take(2)); // 사용자의 ~/.gemini가 아니라 전용 폴더
+        Assert.Matches("^request-[0-9a-f]{32}\\.md를 읽고 그대로 해줘$", inv.Arguments[2]);
         Assert.Contains("--sandbox", inv.Arguments);
         Assert.Equal(_settings, inv.Arguments[inv.Arguments.ToList().IndexOf("--settings") + 1]);
         Assert.Equal("json", inv.Arguments[inv.Arguments.ToList().IndexOf("--output-format") + 1]);
@@ -205,14 +227,14 @@ public sealed class AgyCliTests : IDisposable
     {
         Task<CliProcessResult> Throwing(CliInvocation inv, Exception ex) =>
             inv.Arguments is ["--version"] ? Task.FromResult(new CliProcessResult(0, "1.5.21", "")) : throw ex;
-        var timeout = new AgyCliChatClient(new AgyCliSettings("antigravity", TimeSpan.FromMinutes(1)), () => new AgySandbox(_settings, _dir, _exe, "1.5.21"),
+        var timeout = new AgyCliChatClient(new AgyCliSettings("antigravity", TimeSpan.FromMinutes(1)), () => new AgySandbox(_settings, _dir, _home, _exe, "1.5.21"),
             (inv, _, _) => Throwing(inv, new TimeoutException()));
         var ex = await Assert.ThrowsAsync<CliException>(() => timeout.GetResponseAsync(Ask, Options));
         Assert.Equal(ErrorKind.Timeout, ex.Kind);
         Assert.False(ex.Retryable);
         Assert.Empty(Directory.GetFiles(_dir, "request-*.md"));
 
-        var start = new AgyCliChatClient(new AgyCliSettings("antigravity", TimeSpan.FromMinutes(1)), () => new AgySandbox(_settings, _dir, _exe, "1.5.21"),
+        var start = new AgyCliChatClient(new AgyCliSettings("antigravity", TimeSpan.FromMinutes(1)), () => new AgySandbox(_settings, _dir, _home, _exe, "1.5.21"),
             (inv, _, _) => Throwing(inv, new CliException("'x'를 실행하지 못했습니다 (없음). CLI 설치 · 제공사 ExecutablePath를 확인하세요.", null, false)));
         var failed = await Assert.ThrowsAsync<CliException>(() => start.GetResponseAsync(Ask, Options));
         Assert.StartsWith("[agy-cli]", failed.Message);

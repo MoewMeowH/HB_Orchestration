@@ -131,15 +131,13 @@ public sealed class LimitAlertsTests : IDisposable
 
     private static readonly string RelayJson = AgyCheck.RelaySettings([@"C:\Users"], [], @"C:\relay\current", @"C:\Data", @"C:\relay\ask-home");
 
-    private static AgyCheck.Result Inspect(string json, string script) => AgyCheck.Inspect(json, RelayJson, @"C:\relay\current", script);
-
     [Fact]
     public void Check_StatusLine_SuggestsOnlyWhenMissing()
     {
         var script = @"C:\Data\agy-status\statusline.ps1";
         var command = AgyLimits.Command(script);
 
-        var missing = Inspect(GoodSettings, script);
+        var missing = AgyCheck.Inspect(GoodSettings, script);
         Assert.True(missing.Ok); // 막지 않는다
         Assert.True(missing.OpenSuggestion); // 넣을 JSON을 펼쳐 보임
         Assert.Contains(missing.Warnings, w => w.Contains("statusLine이 없어요"));
@@ -155,21 +153,19 @@ public sealed class LimitAlertsTests : IDisposable
             root["statusLine"] = statusLine;
             return root.ToJsonString();
         }
-        var done = Inspect(With(new() { ["type"] = "command", ["command"] = command }), script);
+        var done = AgyCheck.Inspect(With(new() { ["type"] = "command", ["command"] = command }), script);
         Assert.DoesNotContain(done.Warnings, w => w.StartsWith("AGY", StringComparison.Ordinal));
         Assert.False(done.OpenSuggestion);
-        Assert.Contains(Inspect(With(new() { ["type"] = "command", ["command"] = command, ["enabled"] = false }), script).Warnings, w => w.Contains("꺼져"));
+        Assert.Contains(AgyCheck.Inspect(With(new() { ["type"] = "command", ["command"] = command, ["enabled"] = false }), script).Warnings, w => w.Contains("꺼져"));
 
         var other = With(new() { ["type"] = "command", ["command"] = "my-line.cmd" });
-        var otherResult = Inspect(other, script);
+        var otherResult = AgyCheck.Inspect(other, script);
         Assert.Contains(otherResult.Warnings, w => w.Contains("다른 statusLine"));
         Assert.Equal("my-line.cmd", JsonNode.Parse(otherResult.SuggestedJson)!["statusLine"]!["command"]!.GetValue<string>()); // 덮지 않음
 
-        var spaced = Inspect(GoodSettings, @"C:\Users\Jane Doe\AppData\Local\HB_Chat\agy-status\statusline.ps1");
+        var spaced = AgyCheck.Inspect(GoodSettings, @"C:\Users\Jane Doe\AppData\Local\HB_Chat\agy-status\statusline.ps1");
         Assert.Contains(spaced.Warnings, w => w.Contains("공백"));
         Assert.Null(JsonNode.Parse(spaced.SuggestedJson)!["statusLine"]);
-
-        Assert.DoesNotContain(AgyCheck.Inspect(GoodSettings, RelayJson, @"C:\relay\current").Warnings, w => w.StartsWith("AGY", StringComparison.Ordinal)); // 스크립트를 안 주면 보지 않음
     }
 
     // ---- 문턱 알림 ----

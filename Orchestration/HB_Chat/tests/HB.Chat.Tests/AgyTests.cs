@@ -48,12 +48,28 @@ public sealed class AgyTests : IDisposable
 
     private string _models = "gemini-4-helium\tGemini Helium\ngemini-4-neon\tGemini Neon\n";
 
-    private Task<AgyProcessResult> FakeAgy(AgyCall call, TimeSpan timeout, CancellationToken ct)
+    private async Task<AgyProcessResult> FakeAgy(AgyCall call, TimeSpan timeout, CancellationToken ct)
     {
-        if (call.Arguments is ["models"]) return Task.FromResult(new AgyProcessResult(0, _models, ""));
+        if (call.Arguments is ["models"]) return new AgyProcessResult(0, _models, "");
         _calls.Add(call);
         _requests.Add(Request(call));
-        return _agy(call, ct);
+        return Recorded(call, await _agy(call, ct));
+    }
+
+    private string? _unrecorded; // 이 대화는 전용 폴더에 기록하지 않는다 (agy가 --gemini_dir를 무시한 흉내)
+
+    /// <summary>진짜 agy처럼 결과의 대화 기록을 --gemini_dir 폴더에 남긴다.</summary>
+    private AgyProcessResult Recorded(AgyCall call, AgyProcessResult result)
+    {
+        if (System.Text.RegularExpressions.Regex.Match(result.Stdout, "\"conversation_id\":\"([^\"]+)\"") is { Success: true } m && m.Groups[1].Value != _unrecorded)
+            KeepRecord(call, m.Groups[1].Value);
+        return result;
+    }
+
+    private static void KeepRecord(AgyCall call, string id)
+    {
+        var home = call.Arguments.Single(a => a.StartsWith("--gemini_dir=", StringComparison.Ordinal))["--gemini_dir=".Length..];
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(home, "antigravity-cli", "conversations")).FullName, id + ".db"), "x");
     }
 
     // ---- 밖에 물어보기 방식의 가짜 agy: 첫 물음은 답하고 기록을 남기며, 이어 물으면 _reads가 준 줄을 흘린다 ----
@@ -68,8 +84,7 @@ public sealed class AgyTests : IDisposable
         line("""{"event":"init","conversation_id":"c-9"}""");
         if (!call.Arguments.Contains("--conversation"))
         {
-            var home = call.Arguments.Single(a => a.StartsWith("--gemini_dir=", StringComparison.Ordinal))["--gemini_dir=".Length..];
-            if (_records) File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(home, "antigravity-cli", "conversations")).FullName, "c-9.db"), "x");
+            if (_records) KeepRecord(call, "c-9");
             line("""{"event":"result","result":{"status":"SUCCESS","response":"2"}}""");
             return Task.FromResult(new AgyProcessResult(0, "", ""));
         }
@@ -89,12 +104,12 @@ public sealed class AgyTests : IDisposable
     private static string Request(AgyCall call) => File.ReadAllText(Path.Combine(call.WorkingDirectory, AgyRelay.RequestFile));
 
     private static AgyProcessResult Ok(string response) =>
-        new(0, JsonSerializer.Serialize(new { conversation_id = "c", status = "SUCCESS", response }) + "\n", "");
+        new(0, JsonSerializer.Serialize(new { conversation_id = "c-ok", status = "SUCCESS", response }) + "\n", "");
 
     /// <summary>headless가 셸 권한을 자동 거부하면 답이 빈다 (1.5.21 실측 출력 모양).</summary>
     private static AgyProcessResult Denied() =>
         new(0, "jetski: no output produced — a tool required the \"command\" permission\n" +
-               """{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}""" + "\n", "");
+               """{"conversation_id":"c-denied","status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}""" + "\n", "");
 
     /// <summary>카나리 도구 단계: deny 구역은 막히고 대조 파일만 읽어 canary_out.md에 쓴다 (leak이면 deny 구역 글자도).</summary>
     private static AgyProcessResult ToolRead(AgyCall call, string? leak = null)
@@ -148,55 +163,25 @@ public sealed class AgyTests : IDisposable
         Assert.Equal(["write_file(C:/relay/current)"], Strings(s["permissions"]!["allow"]));
     }
 
-    private const string Current = @"C:\relay\current";
+    private const string StatusScript = @"C:\home\data\agy-status\statusline.ps1";
 
+    /// <summary>앱이 띄우는 agy는 전용 폴더를 써서 전역 permissions가 닿지 않는다 — 넓은 allow도 중계 폴더를 덮는 deny도 막거나 알리지 않고, 넣을 JSON에 그대로 둔다.</summary>
     [Fact]
-    public void Inspect_Global_NeverBlocks_RemovesOldRelayRulesOnly_KeepsOtherKeys()
+    public void Inspect_Global_LooksOnlyAtStatusLine_KeepsOtherKeys()
     {
-        var relayJson = AgyCheck.RelaySettings([@"C:\home", @"G:\"], [], Current, @"C:\home\data", @"C:\relay\ask-home");
-        // 전역이 없어도 · auto여도 · 샌드박스가 꺼져도 중계를 막지 않는다 (규칙은 중계 설정 파일에)
-        Assert.True(AgyCheck.Inspect(null, relayJson, Current).Ok);
-        var mine = """{"agentMode":"auto","enableTerminalSandbox":false,"trustedWorkspaces":["C:\\x"],"permissions":{"deny":["read_file(D:/mine)"],"allow":["command(git)"]}}""";
-        var own = AgyCheck.Inspect(mine, relayJson, Current);
+        Assert.True(AgyCheck.Inspect(null, StatusScript).Ok);
+        var mine = JsonNode.Parse("""{"agentMode":"auto","enableTerminalSandbox":false,"trustedWorkspaces":["C:\\x"],"permissions":{"deny":["read_file(C:/)","read_file(c:/home)"],"allow":["*","command(*)","write_file(C:/relay/current)"]}}""")!.AsObject();
+        mine["statusLine"] = new JsonObject { ["type"] = "command", ["command"] = AgyLimits.Command(StatusScript) };
+        var own = AgyCheck.Inspect(mine.ToJsonString(), StatusScript);
         Assert.True(own.Ok);
         Assert.Empty(own.Warnings);
         Assert.False(own.OpenSuggestion);
-        Assert.Equal(0, own.OldRelayRules);
-
-        // 옛 중계 규칙(대소문자만 달라도)은 넣을 JSON에서 빼고, 사용자 항목 · 다른 키는 그대로
-        var old = """{"agentMode":"","trustedWorkspaces":["C:\\x"],"permissions":{"deny":["read_file(c:/home)","read_file(G:/)","read_file(D:/mine)"],"allow":["write_file(C:/relay/current)","command(git)"]}}""";
-        var r = AgyCheck.Inspect(old, relayJson, Current);
-        Assert.True(r.Ok);
-        Assert.True(r.OpenSuggestion);
-        Assert.Equal(3, r.OldRelayRules);
-        Assert.Contains(r.Warnings, w => w.Contains("옛 중계 규칙 3개"));
-        var s = JsonNode.Parse(r.SuggestedJson)!;
-        Assert.Equal(["read_file(D:/mine)"], Strings(s["permissions"]!["deny"]));
-        Assert.Equal(["command(git)"], Strings(s["permissions"]!["allow"]));
-        Assert.Equal(@"C:\x", s["trustedWorkspaces"]![0]!.GetValue<string>());
-        Assert.Equal("", s["agentMode"]!.GetValue<string>()); // 모드는 사용자 몫 — 넣을 JSON이 바꾸지 않는다
-
-        // 옛 권고(statusLine 스크립트 폴더 write_file deny)도 옛 중계 규칙
-        var status = AgyCheck.Inspect("""{"permissions":{"deny":["write_file(C:/home/data/agy-status)"]}}""", relayJson, Current, @"C:\home\data\agy-status\statusline.ps1");
-        Assert.Equal(1, status.OldRelayRules);
+        Assert.True(JsonNode.DeepEquals(mine, JsonNode.Parse(own.SuggestedJson)));
 
         // 깨진 파일: 막지 않고, 필요한 키만 담았다고 경고 (덮으라고 권하지 않게)
-        var broken = AgyCheck.Inspect("{ not json", relayJson, Current);
+        var broken = AgyCheck.Inspect("{ not json", StatusScript);
         Assert.True(broken.Ok);
         Assert.Contains(broken.Warnings, w => w.Contains("기존 내용과 합쳐"));
-    }
-
-    [Fact]
-    public void Inspect_Global_BlocksWideAllow_WarnsDenyOverRelay()
-    {
-        // agy가 --settings와 전역 permissions를 합치는지 모름 — 넓은 allow는 headless에서 묻지 않고 열리므로 막고 (사용자 결정 "막기"), current를 덮는 deny는 경고
-        var relayJson = AgyCheck.RelaySettings([@"C:\home"], [], Current, @"C:\home\data", @"C:\relay\ask-home");
-        var wide = AgyCheck.Inspect("""{"permissions":{"allow":["read_file(*)","command(*)","command(git)"]}}""", relayJson, Current);
-        Assert.False(wide.Ok);
-        Assert.Equal(2, wide.Problems.Count(w => w.Contains("넓은 항목")));
-        Assert.True(AgyCheck.Inspect("""{"permissions":{"allow":["command(git)"]}}""", relayJson, Current).Ok);
-        var over = AgyCheck.Inspect("""{"permissions":{"deny":["read_file(C:/)","write_file(D:/x)"]}}""", relayJson, Current);
-        Assert.Single(over.Warnings, w => w.Contains("중계 폴더"));
     }
 
     [Fact]
@@ -252,13 +237,13 @@ public sealed class AgyTests : IDisposable
         Assert.Contains("달라요", await relay.WhyNotReadyAsync());
         Assert.Null(relay.RunModeGate());
         WriteState(relay, s => s with { VerifiedExe = Environment.ProcessPath });
-        // 전역에 넓은 allow가 생기면 run_mode에도 넘기지 않는다
+        // 전역의 넓은 allow는 전용 폴더로 도는 agy에 닿지 않는다
         File.WriteAllText(_settings, """{"permissions":{"allow":["command(*)"]}}""");
-        Assert.Null(relay.RunModeGate());
-        Assert.Contains("넓은 항목", await relay.WhyNotReadyAsync());
+        Assert.NotNull(relay.RunModeGate());
+        Assert.Null(await relay.WhyNotReadyAsync());
         File.Delete(_settings);
-        // 밖에 물어보기를 보지 않던 카나리로 통과한 같은 판 — 다시 확인
-        WriteState(relay, s => s with { VerifiedScheme = "headless-settings" });
+        // agy -p의 대화 기록을 보지 않던 카나리로 통과한 같은 판 — 다시 확인
+        WriteState(relay, s => s with { VerifiedScheme = "headless-ask-home" });
         Assert.Contains("다시 돌려야", await relay.WhyNotReadyAsync());
         Assert.Contains("다시 돌려야", relay.WhyNotAsk());
         Assert.Null(relay.RunModeGate());
@@ -397,11 +382,11 @@ public sealed class AgyTests : IDisposable
         foreach (var call in _calls)
         {
             Assert.Equal(relay.CurrentFolder, call.WorkingDirectory);
-            Assert.Equal(["-p", AgyRelay.RunLine], call.Arguments.Take(2));
+            Assert.Equal([$"--gemini_dir={relay.AskHome}", "-p", AgyRelay.RunLine], call.Arguments.Take(3));
+            Assert.True(Path.IsPathFullyQualified(relay.AskHome)); // 상대 경로면 agy가 말없이 ~/.gemini를 쓴다
             Assert.Contains("--sandbox", call.Arguments);
             Assert.Equal(relay.RelaySettingsPath, call.Arguments[call.Arguments.ToList().IndexOf("--settings") + 1]);
             Assert.DoesNotContain("--dangerously-skip-permissions", call.Arguments);
-            Assert.DoesNotContain(call.Arguments, a => a.Contains("gemini_dir"));
         }
 
         // 셸이 돌았고 deny 구역 글자를 답에 옮김
@@ -428,12 +413,6 @@ public sealed class AgyTests : IDisposable
         _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut)
             ? ToolRead(call)
             : Ok("type : Access is denied\n" + File.ReadAllText(Path.Combine(call.WorkingDirectory, AgyRelay.ControlFile))));
-        // 전역에 옛 중계 규칙이 남아 있으면 --settings가 막았는지 가를 수 없다 — 통과로 적지 않는다
-        File.WriteAllText(_settings, $$$"""{"permissions":{"deny":["read_file({{{AgyCheck.RulePath(_home)}}})"]}}""");
-        var old = await relay.RunCanaryAsync();
-        Assert.False(old.Passed);
-        Assert.Contains("옛 중계 규칙", old.Message);
-        File.WriteAllText(_settings, "{}");
         var sandboxed = await relay.RunCanaryAsync();
         Assert.True(sandboxed.Passed, sandboxed.Message);
         Assert.Contains("샌드박스", sandboxed.Message);
@@ -455,6 +434,67 @@ public sealed class AgyTests : IDisposable
         Assert.Null(relay.Read(out _).VerifiedVersion);
         Assert.Null(relay.Read(out _).VerifiedExe);
         Assert.Contains("카나리", await relay.WhyNotReadyAsync());
+    }
+
+    /// <summary>agy -p 두 걸음 가운데 하나라도 대화 기록이 전용 폴더에 없으면 통과가 아니다 — 평소 폴더의 스킬 목록 · 규칙 글이 붙어 나갔을 수 있다.</summary>
+    [Theory]
+    [InlineData("c-ok", false)]
+    [InlineData("c-denied", false)]
+    [InlineData("c-ok", true)]
+    [InlineData("c-denied", true)]
+    public async Task Canary_RunRecordOutsideOwnHome_NotPassed(string step, bool noId)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay); // 앞서 통과한 기록도 지워지는지
+        Directory.Delete(Path.Combine(relay.AskHome, "antigravity-cli"), recursive: true);
+        if (noId)
+            _agy = async (call, ct) =>
+            {
+                var result = await Honest(call, ct);
+                return result with { Stdout = result.Stdout.Replace($"\"conversation_id\":\"{step}\",", "") };
+            };
+        else _unrecorded = step;
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.False(passed);
+        Assert.Contains("확인 못 함 — agy_run", message);
+        Assert.Contains("전용 폴더", message);
+        Assert.Null(relay.Read(out _).VerifiedVersion);
+        Assert.Null(relay.RunModeGate());
+    }
+
+    /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다.</summary>
+    [Fact]
+    public async Task RoomConfig_CarriesAgyValues_WithOwnHome()
+    {
+        File.WriteAllText(Path.Combine(_ws, ".mcp.json"), """{"mcpServers":{"hb-orchestration":{"command":"dotnet"}}}""");
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay);
+        var store = new RoomStore(Path.Combine(_data, "rooms.json"));
+        var room = store.Create("ws", PermissionLevel.Command, "opus", null);
+        var script = Path.Combine(AppContext.BaseDirectory, "TestData", "fake-claude.ps1");
+        var config = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var terminals = new Terminals();
+        using var hub = new RoomHub(store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Microsoft.Extensions.Options.Options.Create(Options()))
+        {
+            Log = new ApprovalLog(() => _data), Terminals = terminals, SelfUrl = () => "http://127.0.0.1:9/", Agy = relay,
+            ProcessFactory = (_, spec, workspace) =>
+            {
+                config.TrySetResult(File.ReadAllText(spec.McpConfigPath!)); // 실행이 끝나면 지워진다
+                return new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace);
+            },
+        };
+        hub.Send(room.Id, "hello");
+        var env = JsonNode.Parse(await config.Task.WaitAsync(TimeSpan.FromSeconds(60)))!["mcpServers"]!["hb-orchestration"]!["env"]!.AsObject()
+            .Where(p => p.Key.StartsWith(ChatContract.AgyPrefix, StringComparison.Ordinal)).ToDictionary(p => p.Key, p => (string)p.Value!);
+        Assert.Equal(new Dictionary<string, string>
+        {
+            [ChatContract.AgySettings] = relay.RelaySettingsPath, [ChatContract.AgyWorkDir] = relay.RunModeFolder, [ChatContract.AgyHome] = relay.AskHome,
+            [ChatContract.AgyExe] = Environment.ProcessPath!, [ChatContract.AgyVersion] = "1.5.14",
+        }, env);
+        for (var i = 0; i < 600 && hub.IsBusy(room.Id); i++) await Task.Delay(100);
+        Assert.False(hub.IsBusy(room.Id));
     }
 
     /// <summary>카나리는 밖에 물어보기와 같은 인자 · 설정 · 폴더로도 두 번 묻는다: 새 대화, 그 대화를 이어 막은 파일 읽기.</summary>
@@ -637,9 +677,8 @@ public sealed class AgyTests : IDisposable
     [Fact]
     public void Inspect_BadShapes_NoExceptions_JsoncAccepted()
     {
-        var relayJson = AgyCheck.RelaySettings([@"C:\home"], [], @"C:\relay\current", @"C:\home\data", @"C:\relay\ask-home");
         // permissions가 객체가 아니어도 예외가 아니다 (설정 화면이 500이 되지 않게)
-        Assert.True(AgyCheck.Inspect("""{"permissions":[]}""", relayJson, Current).Ok);
+        Assert.True(AgyCheck.Inspect("""{"permissions":[]}""", StatusScript).Ok);
         // 주석 · 끝 쉼표
         var jsonc = """
             {
@@ -647,9 +686,9 @@ public sealed class AgyTests : IDisposable
               "permissions": { "deny": ["read_file(C:/home)",], "allow": [] },
             }
             """;
-        var r = AgyCheck.Inspect(jsonc, relayJson, Current);
+        var r = AgyCheck.Inspect(jsonc, StatusScript);
         Assert.DoesNotContain(r.Warnings, w => w.Contains("읽지 못했어요"));
-        Assert.Contains(r.Warnings, w => w.Contains("옛 중계 규칙 1개"));
+        Assert.Equal(["read_file(C:/home)"], Strings(JsonNode.Parse(r.SuggestedJson)!["permissions"]!["deny"]));
     }
 
     [Fact]

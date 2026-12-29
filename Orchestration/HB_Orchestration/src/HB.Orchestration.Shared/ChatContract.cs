@@ -6,9 +6,9 @@ namespace HB.Orchestration.Shared;
 /// </summary>
 public static class ChatContract
 {
-    /// <summary>agy를 켜고 카나리를 통과한 방에만 넣는 값: agy --settings 파일 · 작업 폴더 · 카나리로 확인한 실행 파일 · 판.</summary>
+    /// <summary>agy를 켜고 카나리를 통과한 방에만 넣는 값: agy --settings 파일 · 작업 폴더 · 전용 폴더(--gemini_dir) · 카나리로 확인한 실행 파일 · 판.</summary>
     public const string AgyPrefix = "HB_AGY_", AgySettings = AgyPrefix + "SETTINGS", AgyWorkDir = AgyPrefix + "WORKDIR",
-        AgyExe = AgyPrefix + "EXE", AgyVersion = AgyPrefix + "VERSION";
+        AgyHome = AgyPrefix + "HOME", AgyExe = AgyPrefix + "EXE", AgyVersion = AgyPrefix + "VERSION";
 
     /// <summary>작업 모드를 쓸 수 있는 방에만 넣는 값: 방 작업 폴더 · 방 id · 승인 파일 폴더.</summary>
     public const string WorkPrefix = "HB_WORK_", WorkRoot = WorkPrefix + "ROOT", WorkRoomId = WorkPrefix + "ROOM_ID",

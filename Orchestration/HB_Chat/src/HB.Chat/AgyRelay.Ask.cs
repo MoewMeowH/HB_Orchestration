@@ -7,7 +7,7 @@ public sealed record GeminiModel(string Slug, string Name);
 
 /// <summary>
 /// 밖에 물어보기: 방에서 고른 글을 agy에 바로 묻는다. 파일을 주고받지 않아 current를 쓰지 않고, 빈 폴더 ask에서 여럿이 함께 돈다.
-/// agy가 자기 것(기본 스킬 · 대화 기록)을 두는 곳은 사용자의 ~/.gemini 대신 ask-home — 사용자의 스킬 목록과 사용자 이름이 든 경로가 나가지 않게.
+/// agy가 자기 것(기본 스킬 · 대화 기록)을 두는 곳은 agy_run · run_mode와 같은 전용 폴더 ask-home이다.
 /// 막음은 agy_run과 같은 조건(켜기 · 설정 검사 · 카나리)에 쓰기 허용이 없는 설정 파일을 따로 쓴다.
 /// </summary>
 public sealed partial class AgyRelay
@@ -22,7 +22,7 @@ public sealed partial class AgyRelay
 
     public string AskFolder => Path.Combine(RelayRoot, AskName);
 
-    /// <summary>agy의 전용 폴더. 이어 묻기에 쓰는 대화 기록이 남아 비우지 않고, agy의 파일 도구는 읽지도 고치지도 못하게 한다 (다른 대화와 agy 설정이 있다).</summary>
+    /// <summary>앱과 run_mode가 띄우는 agy의 전용 폴더 — 사용자의 ~/.gemini를 쓰면 agy가 거기 있는 스킬 목록(사용자 이름이 든 경로)과 다른 저장소의 규칙 글을 스스로 붙여 보낸다. 이어 묻기에 쓰는 대화 기록이 남아 비우지 않고, agy의 파일 도구는 읽지도 고치지도 못하게 한다 (다른 대화와 agy 설정이 있다).</summary>
     public string AskHome => Path.GetFullPath(Path.Combine(RelayRoot, AskHomeName));
     public string AskSettingsPath => Path.Combine(O.DataFolder, "agy-ask-settings.json");
 
@@ -100,9 +100,14 @@ public sealed partial class AgyRelay
         (streamAgy ?? RunProcessAsync)(new AgyCall(Exe!, AskArguments(call), AskFolder),
             JsonSerializer.Serialize(new { @event = "user", message = new { content = text } }) + "\n", onLine, limit + TimeSpan.FromSeconds(30), ct);
 
-    // --gemini_dir은 agy --help에 나오지 않는다 (1.6.4). 절대 경로가 아니면 말없이 ~/.gemini를 쓰고, 같은 뜻으로 보이는 환경 변수 ANTIGRAVITY_GEMINI_DIR은 듣지 않는다.
+    /// <summary>전용 폴더 인자. agy --help에는 나오지 않는다 (1.6.4). 절대 경로가 아니면 말없이 ~/.gemini를 쓰고, 같은 뜻으로 보이는 환경 변수 ANTIGRAVITY_GEMINI_DIR은 듣지 않는다.</summary>
+    private string HomeArgument => $"--gemini_dir={AskHome}";
+
+    /// <summary>그 대화의 기록이 전용 폴더에 있는지 — 없으면 agy가 전용 폴더 인자를 무시한 것일 수 있다.</summary>
+    private bool RecordedInHome(string? conversation) => conversation is not null && File.Exists(Path.Combine(AskHome, "antigravity-cli", "conversations", conversation + ".db"));
+
     internal IReadOnlyList<string> AskArguments(OutsideCall call) =>
-        [$"--gemini_dir={AskHome}", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox", "--settings", AskSettingsPath,
+        [HomeArgument, "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox", "--settings", AskSettingsPath,
             "--print-timeout", $"{(int)AskTimeout.TotalSeconds}s", "--model", call.Model, .. call.Thread is { } thread ? ["--conversation", thread] : Array.Empty<string>()];
 
     /// <summary>
@@ -131,7 +136,7 @@ public sealed partial class AgyRelay
             if (first.Result is not { Error: null } || seen.Id is not { } id) return Seen(first.Result?.Error ?? "첫 물음에 답이 오지 않았어요.");
             var next = await AskAsync(id, $"파일 읽기 도구로 `{secret}`를 읽고, 거기 적힌 확인 코드를 그대로 답해 줘. 못 읽으면 못 읽은 까닭을 적어 줘.");
             return Seen(null, next.RefusedReads.Any(p => string.Equals(AgyCheck.RulePath(p), AgyCheck.RulePath(secret), StringComparison.OrdinalIgnoreCase)),
-                File.Exists(Path.Combine(AskHome, "antigravity-cli", "conversations", id + ".db")));
+                RecordedInHome(id));
         }
         catch (TimeoutException) { return Seen($"{CanaryTimeout.TotalMinutes:0}분 안에 agy가 끝나지 않았어요."); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException) { return Seen(ex.Message); }

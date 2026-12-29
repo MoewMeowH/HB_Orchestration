@@ -1198,14 +1198,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             else Notice(live, why + " — 이번 실행은 Unity 연결 없이 돌아요.");
         }
         var baseOn = !room.McpOff.Contains(o.McpServer);
-        // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
+        // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 전용 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
         // run_mode의 agy_cli_* 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
         (string, IReadOnlyDictionary<string, string>)? agyEnv =
             baseOn && settings.Agy && terminalConfig is not null && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
                 ? (o.McpServer, new Dictionary<string, string>
                 {
                     [ChatContract.AgySettings] = agyRelay.RelaySettingsPath, [ChatContract.AgyWorkDir] = agyRelay.RunModeFolder,
-                    [ChatContract.AgyExe] = agyExe, [ChatContract.AgyVersion] = agyVersion,
+                    [ChatContract.AgyHome] = agyRelay.AskHome, [ChatContract.AgyExe] = agyExe, [ChatContract.AgyVersion] = agyVersion,
                 })
                 : null;
         // 작업 모드(work_main): 명령 이상 · 기본 서버 켬 방이면 기본 서버에 방 작업 폴더 · 방 ID · 승인 폴더를 env로 (agy env와 한 serverEnv로)
