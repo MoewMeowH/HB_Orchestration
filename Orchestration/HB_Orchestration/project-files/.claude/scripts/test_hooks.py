@@ -100,7 +100,7 @@ with ThreadPoolExecutor(max_workers=8) as pool:
         code, out, took = job.result()
         ok &= code == 0
         print(out, end='')
-        print('----' if code == 0 else 'FAIL', title.strip('# ─'), f'{took:.1f}초')
+        print('----' if code == 0 else 'FAIL', title.strip('# ─'), f'{took:.1f}초', flush=True)  # 뒤 묶음이 멈춰 끊겨도 여기까지는 남게
 print('ALL', ok)
 sys.exit(0 if ok else 1)
 
@@ -1544,17 +1544,19 @@ try:
     pid_file = os.path.join(STATE, 'pid')
     stay = f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); open({pid_file!r}, 'w').write(str(p.pid)); "
     began = time.time()
-    good, detail = commit_gate.run_suite([[sys.executable, '-c', stay]], STATE)
-    expect_true('H14 손자가 남아도 시험이 끝나면 끝', good and time.time() - began < 10, f'{time.time() - began:.1f}초 {detail}')
+    state, detail = commit_gate.run_suite([[sys.executable, '-c', stay]], STATE)
+    expect_true('H14 손자가 남아도 시험이 끝나면 끝', state == 'passed' and time.time() - began < 10, f'{time.time() - began:.1f}초 {detail}')
     try:
         os.kill(int(open(pid_file).read()), signal.SIGTERM)  # 두면 STATE를 현재 폴더로 쥐고 있어 끝날 때 지우지 못한다
     except OSError:
         pass  # 느린 PC에서는 이미 끝났을 수 있다
     commit_gate.SUITE_TIMEOUT, limit, began = 2, commit_gate.SUITE_TIMEOUT, time.time()
-    good, detail = commit_gate.run_suite([[sys.executable, '-c', stay + 'time.sleep(20)']], STATE)
+    printed = "print('[xUnit.net 00:00:01.93]     A.B.C(x: 1) [FAIL]\\n  Failed A.B.C(x: 1)\\nFAIL H1 name', flush=True); "
+    state, detail = commit_gate.run_suite([[sys.executable, '-c', stay + printed + 'time.sleep(20)']], STATE)
     commit_gate.SUITE_TIMEOUT = limit
-    expect_true('H14 제한 시간을 넘으면 손자까지 끝냄', not good and '2초 넘음' in detail and time.time() - began < 10 and until(lambda: not alive(open(pid_file).read()), 5),
+    expect_true('H14 제한 시간을 넘으면 손자까지 끝냄', state == 'timeout' and time.time() - began < 10 and until(lambda: not alive(open(pid_file).read()), 5),
                 f'{time.time() - began:.1f}초 {detail}')
+    expect_true('H14 시간 초과면 그때까지 찍힌 실패의 이름', detail.endswith(': 2초 안에 못 끝남. 그때까지 찍힌 실패 2개: A.B.C(x: 1), H1 name'), detail)
 
     # 앱 · PC가 꺼져 시험이 끊김
     suites = commit_gate.load(c)['suites']
@@ -1567,6 +1569,21 @@ try:
     c = commit14('docs/a.md', b'3\n')
     code, out = ended(gate14('g3'))
     expect_true('H14 다음 커밋이 끊긴 시험을 이어받음', code == 2 and "FAIL value=b'good'" in out and list(commit_gate.load(c)['suites']) == ['app'], out)
+
+    # 시간 초과는 실패와 다르게 알리고, push는 똑같이 멈춘다
+    late = commit14('app/other.txt', b'late\n')
+    commit_gate.save({'commit': late, 'top': repo14, 'session': '', 'state': 'waiting', 'suites': {
+        'app': {'state': 'waiting', 'key': 'late', 'run': [[sys.executable, '-c', 'import time; time.sleep(20)']], 'detail': ''}}})
+    commit_gate.SUITE_TIMEOUT = 1
+    commit_gate.run(late)
+    commit_gate.SUITE_TIMEOUT = limit
+    out = commit_gate.report(commit_gate.load(late))
+    expect_true('H14 시간 초과는 실패와 다른 글', state14(late) == 'failed' and out.startswith('[H14 커밋 시험 시간 초과 commit-gate:' + late[:10])
+                and '1초 안에 못 끝남. 그때까지 찍힌 실패 0개 — PC가 바빴거나' in out and '고친 뒤' not in out, out)
+    expect('H14 push: 시간 초과면 멈춤', push14(), 2, 'app (' + late[:10] + '): 시간 초과 — ')
+    both = commit_gate.load(late)
+    both['suites']['other'] = {'state': 'failed', 'detail': 'FAIL x'}
+    expect_true('H14 실패와 시간 초과가 함께면 실패로', commit_gate.report(both).startswith('[H14 커밋 시험 실패 '), commit_gate.report(both))
 
     # 오래된 결과 치우기: 다른 프로세스가 쥔 파일은 넘기고 나머지는 지운다
     held = sorted((os.path.join(commit_gate.results_dir(), n) for n in os.listdir(commit_gate.results_dir()) if len(n) == 45), key=os.path.getmtime)
