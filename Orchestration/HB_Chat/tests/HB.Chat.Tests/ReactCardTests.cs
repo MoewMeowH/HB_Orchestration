@@ -258,6 +258,30 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>인계로 여는 카드: 남은 부탁을 옮기는 칸이 켜진 채 보이고, 하위 방이면 숨고, 끄면 꺼진 값이 간다.</summary>
+    [ReactFact]
+    public async Task RoomOpen_Handover_OffersTodos()
+    {
+        var room = app.Room("인계", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        Assert.Null(app.Services.GetRequiredService<UserTodos>().Apply(room.Id, [new("앱 다시 켜기"), new("그림 보기")], [], DateTimeOffset.Now).Error);
+        var events = Hub.Subscribe(room.Id);
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "roomhand please");
+        await page.WaitForAsync("document.querySelector('.room-fields')", "새 방 카드", ChatPage.TurnWait);
+        const string box = "[...document.querySelectorAll('.room-fields .opt')].find(e => e.textContent === '부탁한 일 2개도 옮기기')?.querySelector('input')";
+        Assert.True(await page.EvalAsync<bool>(box + ".checked"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "roomhand.png"));
+        await Click(page, ".room-fields input[type=checkbox]");
+        await page.WaitForAsync($"!({box})", "하위 방이면 숨음");
+        await Click(page, ".room-fields input[type=checkbox]");
+        await page.WaitForAsync(box, "다시 보임");
+        await page.EvalAsync(box + ".click()");
+        await page.WaitForAsync(box + ".checked === false", "꺼짐");
+        await Click(page, ".acts .btn", "허용");
+        Assert.False((bool)(await AllowedInput(events))["handover"]!);
+        page.AssertNoErrors();
+    }
+
     /// <summary>카드가 화면 밖이면 아래 띠로 알리고, 다른 방의 카드는 머리글 배지로 알린다.</summary>
     [ReactFact]
     public async Task WaitBar_WhenCardIsOutOfView_AndOtherRoomBadge()

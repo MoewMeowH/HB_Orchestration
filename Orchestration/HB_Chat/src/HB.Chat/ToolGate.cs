@@ -43,6 +43,9 @@ internal interface IGateHost
     /// <summary>새 방 카드에서 허용한 값의 표를 남긴다.</summary>
     void ApproveRoomOpen(RoomOpenSpec pick);
 
+    /// <summary>이 방에 남은 부탁한 일의 수.</summary>
+    int TodosLeft { get; }
+
     /// <summary>이 방의 하위 방으로 넣거나 뺄 방을 이름 · id로 찾는다. 하나로 찾지 못하면 null.</summary>
     LinkTarget? FindLink(string name, bool add);
 }
@@ -612,6 +615,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (current.IsSub) return PermissionDecision.Deny(RoomOpen.SubRefused);
         if (RoomOpen.Build(ask.InputJson, current, host.Options) is not { } card)
             return PermissionDecision.Deny("room_open 입력을 읽지 못해 거절했습니다.");
+        card = card with { Todos = host.TodosLeft };
         var head = card.Prompt.Length > 120 ? card.Prompt[..120] + "…" : card.Prompt;
         var request = new ApprovalRequest(ask.Tool, $"{card.Title ?? card.Workspace}\n{head}", null) { RoomOpen = card };
         var answer = await AskAsync(request, aborted);

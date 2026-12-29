@@ -1028,6 +1028,8 @@ export interface RoomOpenCard {
   worktree: boolean;
   effort: string;
   efforts: string[];
+  handover: boolean;
+  todos: number;
   fromBranch?: string | null;
 }
 

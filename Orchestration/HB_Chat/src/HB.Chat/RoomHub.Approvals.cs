@@ -48,6 +48,7 @@ public sealed partial class RoomHub
         public ModePick? Pick { get { lock (live.Gate) return live.Generation == run.Generation && !live.PickUsed ? live.CurrentPick : null; } }
         public void UsePick() { lock (live.Gate) live.PickUsed = true; }
         public void ApproveRoomOpen(RoomOpenSpec pick) => hub.ApproveRoomOpen(live.Id, pick);
+        public int TodosLeft => hub.Todos?.Of(live.Id).Count(t => t.State == TodoState.Left) ?? 0;
         public LinkTarget? FindLink(string name, bool add) => hub.FindLink(live.Id, name, add);
     }
 

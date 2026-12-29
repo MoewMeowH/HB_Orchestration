@@ -133,9 +133,21 @@ public sealed partial class UserTodos
         Change(file => (Edit(file, t => t.RoomId == roomId && told.Any(x => x.Id == t.Id), t => t with { Known = told.Last(x => x.Id == t.Id).State }), null));
 
     /// <summary>대화를 새로 시작했다 — 끝난 것까지 새 방으로.</summary>
-    public string? Move(string from, string to) => MoveWhere(t => t.RoomId == from, to);
+    public string? Move(string from, string to) => !All().Any(t => t.RoomId == from) ? null : Change(file => (Edit(file, t => t.RoomId == from, t => t with { RoomId = to }), null));
 
-    private string? MoveWhere(Func<UserTodo, bool> which, string to) => !All().Any(which) ? null : Change(file => (Edit(file, which, t => t with { RoomId = to }), null));
+    /// <summary>새 방이 일을 이어받았다 — 남은 것만. 새 방 지휘자는 앞에서 알린 것을 모르니 알릴 것 없이 시작한다. 옮긴 수, 저장하지 못한 까닭.</summary>
+    public (int Count, string? Error) HandOver(string from, string to)
+    {
+        bool Left(UserTodo t) => t.RoomId == from && t.State == TodoState.Left;
+        if (!All().Any(Left)) return (0, null);
+        var count = 0;
+        var error = Change(file =>
+        {
+            count = file.Items!.Count(Left);
+            return (Edit(file, Left, t => t with { RoomId = to, Known = TodoState.Left }), null);
+        });
+        return (count, error);
+    }
 
     /// <summary>완전히 지운 방의 것을 지운다.</summary>
     public string? Forget(string roomId) => Drop(t => t.RoomId == roomId);

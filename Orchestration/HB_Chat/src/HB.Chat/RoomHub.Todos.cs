@@ -57,6 +57,18 @@ public sealed partial class RoomHub
         else TodosChanged(oldId);
     }
 
+    /// <summary>지휘자가 일을 이어받을 새 방을 열었다 — 남은 부탁을 그 방으로. 도구 답에 붙일 글 (옮긴 것이 없으면 빈 글).</summary>
+    public string HandOverTodos(string fromId, string toId)
+    {
+        if (Todos is null) return "";
+        var (count, error) = Todos.HandOver(fromId, toId);
+        if (error is not null) return " 부탁한 일은 옮기지 못해 이 방에 남았습니다: " + error;
+        if (count == 0) return "";
+        TodosChanged(fromId);
+        TodosChanged(toId);
+        return $" 남은 부탁한 일 {count}개도 그 방으로 옮겼습니다.";
+    }
+
     void IShellRooms.Ran(string roomId, string command, string? note)
     {
         if (Todos?.Ran(roomId, command, note, DateTimeOffset.Now) is not { Changed: true } ran) return;

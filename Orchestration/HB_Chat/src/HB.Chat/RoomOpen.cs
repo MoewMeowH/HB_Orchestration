@@ -7,10 +7,10 @@ using ModelContextProtocol.Server;
 namespace HB.Chat;
 
 /// <summary>
-/// 새 방 하나의 값: 작업 폴더 이름 · 권한 단계 · 모델 · 제목(없으면 null) · 첫 말(인계 글) · 하위 방으로 열지 · 새 워크트리에서 돌지 · 추론 강도(null = CLI 기본).
+/// 새 방 하나의 값: 작업 폴더 이름 · 권한 단계 · 모델 · 제목(없으면 null) · 첫 말(인계 글) · 하위 방으로 열지 · 새 워크트리에서 돌지 · 추론 강도(null = CLI 기본) · 이 방에 남은 부탁한 일도 옮길지(하위 방이면 옮기지 않는다).
 /// </summary>
 public sealed record RoomOpenSpec(string Workspace, PermissionLevel Level, string Model, string? Title, string Prompt,
-    bool Sub = false, bool Worktree = false, string? Effort = null);
+    bool Sub = false, bool Worktree = false, string? Effort = null, bool Handover = false);
 
 /// <summary>
 /// 새 방 열기 카드 (지휘자 도구 room_open): 지휘자가 낸 값을 미리 채우고, 사용자가 작업 폴더 · 단계 · 모델 · 제목 · 첫 말을 고쳐 허용한다.
@@ -28,6 +28,12 @@ public sealed record RoomOpenCard(string Workspace, string Level, string Model, 
     /// <summary>추론 강도 (빈 글 = CLI 기본).</summary>
     public string Effort { get; init; } = "";
     public IReadOnlyList<string> Efforts { get; init; } = RoomEffort.Levels;
+
+    /// <summary>인계로 여는 방 — 남은 부탁한 일도 옮긴다.</summary>
+    public bool Handover { get; init; }
+
+    /// <summary>여는 방에 남은 부탁한 일의 수. 없으면 옮기는 칸이 없다.</summary>
+    public int Todos { get; init; }
 
     /// <summary>여는 방이 워크트리 방이면 그 브랜치 — 새 워크트리는 이 브랜치가 아니라 원래 폴더의 커밋에서 갈라진다고 알린다.</summary>
     public string? FromBranch { get; init; }
@@ -60,7 +66,7 @@ public static class RoomOpen
     public static readonly IReadOnlyList<string> LevelNames = ["read", "command", "app"];
 
     /// <summary>도구 입력 · 카드에서 고른 값 JSON → 값. 글자 칸이 아니거나 단계 이름을 모르면 null (검사는 <see cref="Check"/>).
-    /// 하위 방 · 워크트리 · 강도 칸이 빠져도 null — 기본값으로 채우면 이 칸을 모르는 옛 화면에서 허용할 때 말없이 다르게 열린다.</summary>
+    /// 하위 방 · 워크트리 · 강도 · 인계 칸이 빠져도 null — 기본값으로 채우면 이 칸을 모르는 옛 화면에서 허용할 때 말없이 다르게 열린다.</summary>
     public static RoomOpenSpec? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -71,10 +77,10 @@ public static class RoomOpen
             if (S("workspace") is not { } workspace || S("model") is not { } model || S("prompt") is not { } prompt || ParseLevel(S("level")) is not { } level)
                 return null;
             bool? B(string key) => o[key] is JsonValue v && v.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? o[key]!.GetValue<bool>() : null;
-            if (B("sub") is not { } sub || B("worktree") is not { } worktree || S("effort") is not { } effort) return null;
+            if (B("sub") is not { } sub || B("worktree") is not { } worktree || S("effort") is not { } effort || B("handover") is not { } handover) return null;
             var title = S("title");
             return new RoomOpenSpec(workspace.Trim(), level, model.Trim(), string.IsNullOrWhiteSpace(title) ? null : title.Trim(), prompt,
-                sub, worktree, string.IsNullOrWhiteSpace(effort) ? null : effort.Trim());
+                sub, worktree, string.IsNullOrWhiteSpace(effort) ? null : effort.Trim(), handover);
         }
         catch (JsonException)
         {
@@ -93,6 +99,7 @@ public static class RoomOpen
         ["sub"] = s.Sub,
         ["worktree"] = s.Worktree,
         ["effort"] = s.Effort ?? "",
+        ["handover"] = s.Handover,
     }.ToJsonString();
 
     /// <summary>여는 방이 지금 이 값으로 열 수 있는지. 하위 방은 방을 열지 못하고, 하위 방의 권한은 여는 방보다 높을 수 없다. 까닭, 되면 null.</summary>
@@ -177,7 +184,7 @@ public static class RoomOpen
         return new RoomOpenCard(workspace, LevelName(level), model, string.IsNullOrEmpty(title) ? null : title, S("prompt") ?? "",
             workspaces, models, LevelNames, LevelName(from.Level), notes.Count == 0 ? null : string.Join(" ", notes))
         {
-            FromWorkspace = from.Workspace, Sub = On("sub"), Worktree = On("worktree"), Effort = effort ?? "", FromBranch = from.Worktree?.Branch,
+            FromWorkspace = from.Workspace, Sub = On("sub"), Worktree = On("worktree"), Handover = On("handover"), Effort = effort ?? "", FromBranch = from.Worktree?.Branch,
         };
     }
 }
@@ -201,14 +208,15 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         [Description("새 방 제목 (200자까지, 비우면 첫 말로)")] string? title = null,
         [Description("하위 방으로 열기: 끝나거나 막히면 이 방에 보고가 온다. 하위 방은 또 방을 열지 못한다")] bool sub = false,
         [Description("새 워크트리에서 열기: 작업 폴더 저장소의 지금 커밋에서 새 브랜치를 만든다. 커밋하지 않은 변경은 따라가지 않는다")] bool worktree = false,
-        [Description("추론 강도: low · medium · high · xhigh · max. 안 쓰면 이 방과 같게")] string? effort = null)
+        [Description("추론 강도: low · medium · high · xhigh · max. 안 쓰면 이 방과 같게")] string? effort = null,
+        [Description("이 방의 일을 새 방이 이어받으면 true: 남은 '부탁한 일'도 옮긴다 (사용자가 카드에서 끌 수 있고, 하위 방이면 옮기지 않는다)")] bool handover = false)
     {
         string? token = http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader];
         if (tokens.RoomFor(token) is not { } fromId || store.Get(fromId) is not { } from)
             return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
         if (RoomOpen.ParseLevel(level) is not { } lv) return "[거절] 단계는 read · command · app 중 하나입니다.";
         var spec = new RoomOpenSpec(workspace.Trim(), lv, model.Trim(), string.IsNullOrWhiteSpace(title) ? null : title.Trim(), prompt,
-            sub, worktree, string.IsNullOrWhiteSpace(effort) ? null : effort.Trim());
+            sub, worktree, string.IsNullOrWhiteSpace(effort) ? null : effort.Trim(), handover);
         if (RoomOpen.WhyNot(spec, from) is { } not) return "[거절] " + not;
         if (!hub.TakeRoomOpen(from.Id, spec)) return "[거절] 승인 카드에서 허용되지 않은 방 열기입니다.";
         if (RoomOpen.Check(spec, options.Value) is { } bad) return "[거절] " + bad;
@@ -239,8 +247,9 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         hub.Touch(opened.Id); // 열린 화면들의 방 목록에 보이게
         var name = opened.Title ?? opened.Id;
         hub.NoteRoomOpened(from.Id, opened.Id, name);
+        var moved = spec is { Handover: true, Sub: false } ? hub.HandOverTodos(from.Id, opened.Id) : "";
         return hub.Send(opened.Id, spec.Prompt) is { } why
-            ? $"[실패] 방 '{name}'(id {opened.Id})은 만들었지만 첫 말을 보내지 못했습니다: {why}"
-            : $"열었음: '{name}' (방 id {opened.Id}{(opened.Worktree is { } wt ? $", 브랜치 {wt.Branch}" : "")}) — 첫 말로 시작했습니다. 사용자는 이 방 기록의 [열기]로 그 방에 갑니다.";
+            ? $"[실패] 방 '{name}'(id {opened.Id})은 만들었지만 첫 말을 보내지 못했습니다: {why}{moved}"
+            : $"열었음: '{name}' (방 id {opened.Id}{(opened.Worktree is { } wt ? $", 브랜치 {wt.Branch}" : "")}) — 첫 말로 시작했습니다.{moved} 사용자는 이 방 기록의 [열기]로 그 방에 갑니다.";
     }
 }

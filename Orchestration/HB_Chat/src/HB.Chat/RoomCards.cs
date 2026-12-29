@@ -414,6 +414,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
         if (pick.Sub != card.Sub) changes.Add(pick.Sub ? "하위 방으로" : "하위 방 아님");
         if (pick.Worktree != card.Worktree) changes.Add(pick.Worktree ? "워크트리에서" : "워크트리 없이");
         if ((pick.Effort ?? "") != card.Effort) changes.Add("강도 " + (pick.Effort ?? "기본"));
+        if (card is { Handover: true, Todos: > 0 } && !pick.Sub && !pick.Handover) changes.Add("부탁한 일은 두고");
         return changes.Count == 0 ? "허용" : $"허용 (고침: {string.Join(", ", changes)})";
     }
 

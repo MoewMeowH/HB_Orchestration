@@ -9,7 +9,7 @@ const levelName = (level: string) => levelNames[level] ?? level;
 /** 지휘자가 새 방을 열겠다는 요청. 값을 고쳐 허용할 수 있고, 이 방보다 넓은 권한이면 경고한다. */
 export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: string; id: string; expires: string; r: RoomOpenCard; onClose: (id: string) => void }) {
   const { locked, error, allow, deny } = useAnswer(room, id, onClose);
-  const [v, setV] = useDraft(id, "room", () => ({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt, sub: r.sub, worktree: r.worktree, effort: r.effort }));
+  const [v, setV] = useDraft(id, "room", () => ({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt, sub: r.sub, worktree: r.worktree, effort: r.effort, handover: r.handover }));
   const change = (part: Partial<typeof v>) => setV({ ...v, ...part });
   const lines = v.prompt.split("\n").length;
   const higher = r.levels.indexOf(v.level) > r.levels.indexOf(r.fromLevel);
@@ -34,6 +34,9 @@ export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: stri
           <div className="desc">
             {r.fromBranch ? `이 방 브랜치(${r.fromBranch})가 아니라 원래 폴더의 지금 커밋에서` : "작업 폴더의 지금 커밋에서"} 새 브랜치로 갈라져요. 커밋하지 않은 변경은 따라가지 않아요.
           </div>
+        )}
+        {r.handover && r.todos > 0 && !v.sub && (
+          <label className="opt"><input type="checkbox" checked={v.handover} onChange={(e) => change({ handover: e.target.checked })} />부탁한 일 {r.todos}개도 옮기기</label>
         )}
         <Field label="제목"><input className="field" type="text" maxLength={200} placeholder="비우면 첫 말로" value={v.title} onChange={(e) => change({ title: e.target.value })} /></Field>
         <Field label="첫 말"><textarea className="field" rows={5} value={v.prompt} onChange={(e) => change({ prompt: e.target.value })} /></Field>
