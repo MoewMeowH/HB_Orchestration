@@ -1979,7 +1979,7 @@ public sealed class ApprovalFlowTests : IDisposable
     public async Task Rnd_OnlyPlainRndMain_SkipsTheCard()
     {
         const string Rnd = """{"mode":"rnd_main","input":"brief"}""";
-        const string Full = """{"mode":"rnd_main","input":"brief","context":["a.md"],"files":[],"agents":[],"followUpOf":null,"second":false,"reason":"r","ownReview":"mine"}""";
+        const string Full = """{"mode":"rnd_main","input":"brief","context":["a.md"],"files":[],"agents":[],"followUp":null,"second":false,"reason":"r","ownReview":"mine"}""";
         const string Modes = """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]},"design_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""";
         var room = ModeRoom(PermissionLevel.App, ask: false);
         File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), Modes);
@@ -1995,7 +1995,7 @@ public sealed class ApprovalFlowTests : IDisposable
             ("에이전트 교체", """{"mode":"rnd_main","input":"x","agents":["gpt_main_sol=codex_cli_sol"]}""", null, "인자 agents"),
             ("강도", """{"mode":"rnd_main","input":"x","reasoning":["*=high"]}""", null, "인자 reasoning"),
             ("그림", """{"mode":"rnd_main","input":"x","images":["a.png"]}""", null, "인자 images"),
-            ("재질문", """{"mode":"rnd_main","input":"x","followUpOf":"0123456789"}""", null, "인자 followUpOf"),
+            ("재질문", """{"mode":"rnd_main","input":"x","followUp":{"runId":"0123456789","step":1,"requests":["1-N1"]}}""", null, "인자 followUp"),
             ("작업 폴더 모드 파일", Rnd, () => File.WriteAllText(own, Modes), "기본 모드 파일이 아님"),
             ("스위치 끔", Rnd, () => { File.Delete(own); Set(r => r with { Rnd = false }); }, ""),
             ("묻기도 켬", Rnd, () => Set(r => r with { Rnd = true, AskRunMode = true }), ""),
