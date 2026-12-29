@@ -206,9 +206,10 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
     public IReadOnlyList<int> Running(string roomId) => _runs.TryGetValue(roomId, out var run) ? run.Todos : [];
 
     /// <summary>[중지]: 도는 '!' 명령을 프로세스 트리째 끈다. 결과(지금까지 출력 + 중지)는 그대로 지휘자에게 간다.</summary>
-    public bool Stop(string roomId)
+    /// <param name="todo">주면 이 부탁한 일의 명령일 때만 끈다 — 누르는 사이 그것이 끝나고 다른 명령이 시작됐을 수 있다.</param>
+    public bool Stop(string roomId, int? todo = null)
     {
-        if (!_runs.TryGetValue(roomId, out var run)) return false;
+        if (!_runs.TryGetValue(roomId, out var run) || todo is { } id && !run.Todos.Contains(id)) return false;
         Stop(run);
         return true;
     }

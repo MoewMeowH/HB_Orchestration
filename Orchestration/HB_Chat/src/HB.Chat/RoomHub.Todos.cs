@@ -39,6 +39,9 @@ public sealed partial class RoomHub
         { Command: var command } => RunShell(roomId, command, workspace),
     };
 
+    /// <summary>도는 것이 이 부탁의 명령이면 끈다.</summary>
+    public bool StopTodo(string roomId, int id) => Shell.Stop(roomId, id);
+
     /// <summary>체크한 것을 다음 말을 기다리지 않고 지금 보낸다. 답하는 중이면 기다리는 말로. 까닭, 되면 null.</summary>
     public string? TellTodos(string roomId)
     {

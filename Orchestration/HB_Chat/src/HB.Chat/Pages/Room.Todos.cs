@@ -42,6 +42,12 @@ public sealed partial class RoomModel
         return hub.RunTodo(id, todo, workspace) is { } why ? BadRequest(why) : new JsonResult(new { ok = true });
     }
 
+    public IActionResult OnPostTodoStop(string id, int todo)
+    {
+        if (!RoomStore.IsRoomId(id)) return NotFound();
+        return hub.StopTodo(id, todo) ? new JsonResult(new { ok = true }) : BadRequest("이 부탁의 명령은 지금 돌고 있지 않아요.");
+    }
+
     /// <summary>체크한 것을 다음 말을 기다리지 않고 지금 지휘자에게 보낸다.</summary>
     public IActionResult OnPostTodoTell(string id)
     {

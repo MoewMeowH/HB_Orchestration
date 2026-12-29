@@ -64,7 +64,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",
         "/Room Post Peers", "/Room Post QuickDelete", "/Room Post QuickKeep", "/Room Post Redo", "/Room Post Restore", "/Room Post Rnd",
-        "/Room Post Shell", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
+        "/Room Post Shell", "/Room Post ShellStop", "/Room Post SideAsk", "/Room Post SideAskClose", "/Room Post SideAskStop", "/Room Post SlashSetting", "/Room Post StickerPack", "/Room Post SubLink", "/Room Post SubNew",
         "/Room Post SubReports", "/Room Post SubUnlink", "/Room Post SubWake", "/Room Post TerminalClose", "/Room Post TerminalInput",
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
         "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
@@ -203,7 +203,8 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         using var phone = await Listen($"http://127.0.0.1:{remote.Port}/events/{room.Id}", RemoteApp.Host, limit.Token);
         Assert.Equal((HttpStatusCode.OK, """{"ok":true}"""), await Post("TodoRun", ("todo", id), ("command", "echo free")));
         Assert.All(await ReadUntil(phone, "todos", limit.Token), e => Assert.DoesNotContain("ping", e.ToJsonString()));
-        Assert.Equal(HttpStatusCode.OK, (await Post("ShellStop")).Code);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("ShellStop")).Code); // 무엇이 도는지 보지 않고 끄는 것은 막혀 있다
+        Assert.Equal(HttpStatusCode.OK, (await Post("TodoStop", ("todo", id))).Code);
         Assert.All(await ReadUntil(phone, "todos", limit.Token), e => Assert.DoesNotContain("ping", e.ToJsonString()));
         for (; todos.Of(room.Id)[0].Ran is null; await Task.Delay(50, limit.Token)) { }
         Assert.StartsWith("중지했어요", todos.Of(room.Id)[0].Ran);

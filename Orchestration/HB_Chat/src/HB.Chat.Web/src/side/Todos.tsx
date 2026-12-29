@@ -55,7 +55,7 @@ export function TodoItems({ room, left, closed = [], toTell, shellBusy, tellText
   };
   const running = shellBusy || started !== null;
   const runButton = (t: UserTodoJson) => t.running && started !== t.id // 두 번 눌러도 막 시작한 것을 멈추지 않게
-    ? <><span className="muted">도는 중</span><button type="button" className="btn" disabled={act.busy} onClick={() => void send("ShellStop")}>중지</button></>
+    ? <><span className="muted">도는 중</span><button type="button" className="btn" disabled={act.busy} onClick={() => void send("TodoStop", { todo: String(t.id) })}>중지</button></>
     : <button type="button" className={`btn${t.ran ? "" : " primary"}`} disabled={running} onClick={() => (phone ? setAsking(t.id) : void run(t))}
         title={running ? "이 방에서 명령이 돌고 있어요" : "승인 없이 바로 실행하고, 결과를 지휘자에게 보내요"}>{started === t.id ? "도는 중" : t.ran ? "▶ 다시" : "▶ 실행"}</button>;
   return (

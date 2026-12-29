@@ -36,7 +36,7 @@ public sealed class RemoteGate : IPageFilter
             "Send", "Interrupt", "Steer", "SteerQueued", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
             "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare",
-            "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell", "TodoRun", "ShellStop"),
+            "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell", "TodoRun", "TodoStop"),
     ];
 
     /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드 · 알림을 띄우는 코드 · 앱 정보와 아이콘. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>

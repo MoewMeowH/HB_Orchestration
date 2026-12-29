@@ -441,7 +441,9 @@ public sealed class UserTodoPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         Assert.Equal(HttpStatusCode.OK, await PostAsync(room, "TodoRun", ("todo", $"{ids[0]}")));
         Assert.Equal(("True False · True", "True False · True"), await Shown());
         Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(room, "TodoRun", ("todo", $"{ids[1]}"))); // 방마다 하나씩
-        Assert.Equal(HttpStatusCode.OK, await PostAsync(room, "ShellStop"));
+        Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(room, "TodoStop", ("todo", $"{ids[1]}"))); // 누르는 사이 다른 명령으로 바뀌었으면 그것을 끄지 않는다
+        Assert.Equal(("True False · True", "True False · True"), await Shown());
+        Assert.Equal(HttpStatusCode.OK, await PostAsync(room, "TodoStop", ("todo", $"{ids[0]}")));
         await UntilAsync(() => Todos.Of(room.Id)[0].Ran is not null, "중지한 까닭이 적힌다");
         Assert.StartsWith("중지했어요", Todos.Of(room.Id)[0].Ran);
         Assert.Equal(("False False · False", "False False · False"), await Shown());
