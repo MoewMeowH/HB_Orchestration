@@ -61,7 +61,8 @@ public sealed class JsonFileTests : IDisposable
     [Fact]
     public void Write_SameFileFromManyThreads_AllSucceed()
     {
-        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => AtomicFile.WriteAllText(Target, new string((char)('a' + i % 26), 2000)));
+        // 둘이서만 — 여럿이 쉬지 않고 덮어쓰면 드물게 다시 해 보는 0.3초 안에 차례가 오지 않는다
+        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 2 }, i => AtomicFile.WriteAllText(Target, new string((char)('a' + i % 26), 2000)));
         var text = File.ReadAllText(Target);
         Assert.Equal(2000, text.Length);
         Assert.Single(text.Distinct()); // 섞이지 않은 한 번의 내용

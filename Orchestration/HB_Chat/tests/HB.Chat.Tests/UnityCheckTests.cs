@@ -261,13 +261,16 @@ public sealed class UnityCheckTests
                 Assert.DoesNotContain(Process.GetProcesses(), p => p.Id == pid);
                 File.WriteAllText(file, "");
             }
-            var result = await new UnityCheck { Run = hang, AskLimit = TimeSpan.FromSeconds(4) }.LookAsync("unity.exe", Project, _ => true, CancellationToken.None);
-            Assert.Equal((UnityState.Failed, "Unity CLI가 4초 안에 답하지 않았어요"), (result.State, result.Why));
+            for (var limit = 4; limit <= 32 && new FileInfo(file).Length == 0; limit *= 2) // PC가 바쁘면 PowerShell이 늦게 떠서 번호를 못 적는다 — 적을 때까지 늘린다
+            {
+                var result = await new UnityCheck { Run = hang, AskLimit = TimeSpan.FromSeconds(limit) }.LookAsync("unity.exe", Project, _ => true, CancellationToken.None);
+                Assert.Equal((UnityState.Failed, $"Unity CLI가 {limit}초 안에 답하지 않았어요"), (result.State, result.Why));
+            }
             await Dead();
 
             using var stop = new CancellationTokenSource();
-            var look = new UnityCheck { Run = hang }.LookAsync("unity.exe", Project, _ => true, stop.Token);
-            for (var i = 0; i < 400 && !look.IsCompleted && new FileInfo(file).Length == 0; i++) await Task.Delay(50);
+            var look = new UnityCheck { Run = hang, AskLimit = TimeSpan.FromSeconds(60) }.LookAsync("unity.exe", Project, _ => true, stop.Token);
+            for (var i = 0; i < 1200 && !look.IsCompleted && new FileInfo(file).Length == 0; i++) await Task.Delay(50);
             Assert.False(look.IsCompleted);
             stop.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => look);

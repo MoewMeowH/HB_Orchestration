@@ -32,7 +32,7 @@
     {
       "name": "HB_Chat",
       "paths": ["Orchestration/HB_Chat/src/", "Orchestration/HB_Chat/tests/"],
-      "run": [["dotnet", "test", "Orchestration/HB_Chat/HB_Chat.slnx", "-c", "Debug"]]
+      "run": [["dotnet", "test", "Orchestration/HB_Chat/HB_Chat.slnx", "-c", "Debug", "--", "xUnit.MaxParallelThreads=8"]]
     }
   ]
 }
