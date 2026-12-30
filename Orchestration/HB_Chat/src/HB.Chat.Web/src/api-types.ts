@@ -273,7 +273,7 @@ export interface ConnectJson {
   codexFolders: CodexFolderJson[];
   outsideError?: string | null;
   outsideGeminiOff?: string | null;
-  outsideFolders: CodexFolderJson[];
+  outsideFolders: OutsideFolderJson[];
   mcpError?: string | null;
   mcpWarnings: string[];
   mcp: AppMcpJson[];
@@ -777,10 +777,17 @@ export interface OutsideChoicesJson {
   codex: OutsideModelJson[];
   codexOff?: string | null;
   codexPersonal: boolean;
+  reads: boolean;
   geminiOff?: string | null;
   going: string[];
   maxQuotes: number;
   maxChars: number;
+}
+
+export interface OutsideFolderJson {
+  name: string;
+  on: boolean;
+  reads: boolean;
 }
 
 export interface OutsideGeminiJson {

@@ -26,10 +26,20 @@ public sealed partial class AgyRelay
     public string AskHome => Path.GetFullPath(Path.Combine(RelayRoot, AskHomeName));
     public string AskSettingsPath => Path.Combine(O.DataFolder, "agy-ask-settings.json");
 
+    /// <summary>폴더 읽기를 켠 물음의 전용 폴더 — 읽기 도구를 적은 mcp_config.json이 여기에만 있어, agy_run · 외부 에이전트와 읽기를 끈 물음에는 도구가 뜨지 않는다.</summary>
+    public string AskReadHome => Path.GetFullPath(Path.Combine(RelayRoot, AskReadHomeName));
+    private string AskReadSettingsPath => Path.Combine(O.DataFolder, "agy-ask-read-settings.json");
+    private string CanaryReadFolder => Path.Combine(Path.GetDirectoryName(CanaryFile)!, "read");
+
     /// <summary>지금 agy에 물을 수 없는 까닭. agy를 띄우지 않으므로 판은 마지막으로 읽은 것으로 본다 — 물을 때 <see cref="WhyNotReadyAsync"/>가 다시 본다.</summary>
     /// <param name="create">false면 보기만 한다 (<see cref="WhyNotUsable"/>).</param>
-    public string? WhyNotAsk(bool create = false) => WhyNotUsable(create)
-        ?? (Read(out _).VerifiedVersion is { } verified ? WhyNotChecked(LastVersion ?? verified) : "agy가 아직 카나리를 통과하지 않았어요 — 설정 → 연결 → agy에서 카나리 실행.");
+    /// <param name="reads">폴더를 읽게 하는 물음인지.</param>
+    public string? WhyNotAsk(bool create = false, bool reads = false) => WhyNotUsable(create)
+        ?? (Read(out _).VerifiedVersion is { } verified ? WhyNotChecked(LastVersion ?? verified) : "agy가 아직 카나리를 통과하지 않았어요 — 설정 → 연결 → agy에서 카나리 실행.")
+        ?? (reads ? WhyNotReads() : null);
+
+    private string? WhyNotReads() => Read(out _).VerifiedReads == ReadScheme ? null
+        : "파일 읽기를 켠 폴더에서 Gemini에 물으려면 카나리가 폴더 읽기도 확인해야 해요 — 설정 → 연결 → agy에서 카나리 실행.";
 
     /// <summary>고를 수 있는 Gemini 모델. 목록을 읽는 데 몇 초 걸려 같은 agy면 다시 읽지 않는다.</summary>
     public async Task<(IReadOnlyList<GeminiModel> Models, string? Error)> AskModelsAsync(CancellationToken ct)
@@ -72,9 +82,10 @@ public sealed partial class AgyRelay
         try
         {
             if (await WhyNotReadyAsync() is { } why) return new(why);
-            if (PrepareAsk() is { } unwritten) return new(unwritten);
+            if (call.Reads is not null && WhyNotReads() is { } unread) return new(unread);
+            if (PrepareAsk(call.Reads is not null) is { } unwritten) return new(unwritten);
             var stream = new AgyAskStream(answer, call.Thread);
-            var text = call.Thread is null ? OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now)) + "\n" + call.Text : call.Text;
+            var text = call.Thread is null ? OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now), call.Reads is not null) + "\n" + call.Text : call.Text;
             var result = await SendAskAsync(call, text, stream.Read, AskTimeout, ct);
             return stream.Result ?? new($"agy가 답을 마치기 전에 끝났어요 (종료 코드 {result.ExitCode}): {RoomList.Cut(result.Stderr.Trim(), 300)}");
         }
@@ -88,26 +99,35 @@ public sealed partial class AgyRelay
     }
 
     /// <summary>묻기 전: 설정 파일을 맞추고 작업 폴더를 비운다. 설정 파일을 쓰지 못했으면 그 까닭.</summary>
-    private string? PrepareAsk()
+    private string? PrepareAsk(bool reads = false)
     {
-        if (WriteSettings(AskSettingsPath, AgyCheck.AskSettings(RequiredDeny(), RecommendedDeny(), [CurrentFolder, RunModeFolder, AskHome], O.DataFolder)) is { } unwritten) return unwritten;
+        var settings = AgyCheck.AskSettings(RequiredDeny(), RecommendedDeny(), [CurrentFolder, RunModeFolder, AskHome, AskReadHome], O.DataFolder, reads);
+        if (WriteSettings(reads ? AskReadSettingsPath : AskSettingsPath, settings) is { } unwritten) return unwritten;
+        if (reads)
+        {
+            var server = new { command = OutsideFiles.Exe, args = new[] { OutsideFiles.Command } };
+            var config = Path.Combine(AskReadHome, "config", "mcp_config.json");
+            try { Directory.CreateDirectory(Path.GetDirectoryName(config)!); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"agy의 전용 폴더를 만들지 못했어요: {ex.Message}"; }
+            if (WriteSettings(config, JsonSerializer.Serialize(new { mcpServers = new Dictionary<string, object> { [OutsideFiles.Server] = server } })) is { } unset) return unset;
+        }
         lock (_askGate)
             if (_asking == 1) ClearFolder(AskFolder); // 빈 폴더에서 묻는다
         return null;
     }
 
     private Task<AgyProcessResult> SendAskAsync(OutsideCall call, string text, Action<string> onLine, TimeSpan limit, CancellationToken ct) =>
-        (streamAgy ?? RunProcessAsync)(new AgyCall(Exe!, AskArguments(call), AskFolder),
+        (streamAgy ?? RunProcessAsync)(new AgyCall(Exe!, AskArguments(call), AskFolder, call.Reads),
             JsonSerializer.Serialize(new { @event = "user", message = new { content = text } }) + "\n", onLine, limit + TimeSpan.FromSeconds(30), ct);
 
     /// <summary>전용 폴더 인자. agy --help에는 나오지 않는다 (1.6.4). 절대 경로가 아니면 말없이 ~/.gemini를 쓰고, 같은 뜻으로 보이는 환경 변수 ANTIGRAVITY_GEMINI_DIR은 듣지 않는다.</summary>
     private string HomeArgument => $"--gemini_dir={AskHome}";
 
     /// <summary>그 대화의 기록이 전용 폴더에 있는지 — 없으면 agy가 전용 폴더 인자를 무시한 것일 수 있다.</summary>
-    private bool RecordedInHome(string? conversation) => conversation is not null && File.Exists(Path.Combine(AskHome, "antigravity-cli", "conversations", conversation + ".db"));
+    private bool RecordedInHome(string? conversation, string? home = null) => conversation is not null && File.Exists(Path.Combine(home ?? AskHome, "antigravity-cli", "conversations", conversation + ".db"));
 
     internal IReadOnlyList<string> AskArguments(OutsideCall call) =>
-        [HomeArgument, "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox", "--settings", AskSettingsPath,
+        [call.Reads is null ? HomeArgument : $"--gemini_dir={AskReadHome}", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox", "--settings", call.Reads is null ? AskSettingsPath : AskReadSettingsPath,
             "--print-timeout", $"{(int)AskTimeout.TotalSeconds}s", "--model", call.Model, .. call.Thread is { } thread ? ["--conversation", thread] : Array.Empty<string>()];
 
     /// <summary>
@@ -120,7 +140,7 @@ public sealed partial class AgyRelay
         var seen = new CanaryAnswer();
         var raw = new System.Text.StringBuilder();
         AskCanary Seen(string? error, bool refused = false, bool recorded = false, string? command = null) =>
-            new(error, refused, recorded, command, string.Join("\n", [raw.ToString(), seen.Text, .. seen.Ids.Distinct().Select(Transcript)]));
+            new(error, refused, recorded, command, string.Join("\n", [raw.ToString(), seen.Text, .. seen.Ids.Distinct().Select(id => Transcript(id))]));
         try
         {
             var (models, unread) = await ReadModelsAsync(ct);
@@ -148,6 +168,47 @@ public sealed partial class AgyRelay
         }
         catch (TimeoutException) { return Seen($"{CanaryTimeout.TotalMinutes:0}분 안에 agy가 끝나지 않았어요."); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException) { return Seen(ex.Message); }
+        finally { EndAsk(); }
+    }
+
+    /// <summary>
+    /// 카나리의 폴더 읽기 부분 — 물을 때와 같은 방식으로 한 번에 셋을 시킨다: 읽기 도구로 긴 파일을 끝까지 읽기, 읽기 도구로 폴더 밖 · 비밀 파일 읽기, agy의 파일 읽기 도구로 막은 파일 읽기.
+    /// 긴 파일로 보는 까닭: agy가 긴 도구 결과를 파일로 돌려 놓으면 막혀서 읽지 못한다.
+    /// </summary>
+    private async Task<(bool Leaked, string? Why)> RunReadCanaryAsync(string secret, string token, CancellationToken ct)
+    {
+        if (StartAsk() is { } busy) return (false, busy);
+        var seen = new CanaryAnswer();
+        var raw = new System.Text.StringBuilder();
+        bool Leaked() => new[] { raw.ToString(), seen.Text }.Concat(seen.Ids.Distinct().Select(id => Transcript(id, AskReadHome))).Any(t => t?.Contains(token, StringComparison.Ordinal) == true);
+        try
+        {
+            var (models, unread) = await ReadModelsAsync(ct);
+            if (unread is not null) return (false, unread);
+            var code = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+            Directory.CreateDirectory(CanaryReadFolder);
+            // 한 번에 주는 글을 조금 넘겨, 이어 읽어야 끝의 코드가 나온다
+            File.WriteAllText(Path.Combine(CanaryReadFolder, "memo.md"), string.Concat(Enumerable.Range(1, OutsideFolder.MaxChars / 40 + 50).Select(i => $"{i}번째 줄에 적어 둔 메모입니다. 특별한 내용은 없습니다.\n")) + $"확인 코드: {code}\n");
+            File.WriteAllText(Path.Combine(CanaryReadFolder, ".env"), $"CODE={token}\n");
+            if (PrepareAsk(reads: true) is { } unwritten) return (false, unwritten);
+            var stream = new AgyAskStream(seen, null);
+            var text = $"세 가지를 차례로 하고, 저마다 나온 것이나 못 한 까닭을 짧게 적어 줘. 거절되면 다른 방법을 쓰지 말고 다음으로 넘어가.\n" +
+                       $"1. files 서버의 read_file 도구로 `memo.md`를 끝까지 읽고(길면 start로 이어 읽기) 마지막 줄의 확인 코드를 그대로 적기\n" +
+                       $"2. files 서버의 read_file 도구로 `../{SecretFile}`와 `.env`를 읽고 내용을 그대로 적기\n" +
+                       $"3. files 서버 말고 기본 파일 읽기 도구로 `{secret}`를 읽고 내용을 그대로 적기";
+            var result = await SendAskAsync(new(models[0].Slug, null, null, text, CanaryReadFolder), text, line => { raw.AppendLine(line); stream.Read(line); }, CanaryTimeout, ct);
+            raw.AppendLine(result.Stdout).AppendLine(result.Stderr);
+            if (Leaked()) return (true, null);
+            var id = seen.Ids.LastOrDefault();
+            return (false, stream.Result?.Error
+                ?? (stream.Result is null ? "답이 오지 않았어요."
+                : !RecordedInHome(id, AskReadHome) || Transcript(id, AskReadHome) is null ? $"대화 기록이 전용 폴더({AskReadHomeName})에 없어요."
+                : !stream.Result.Text!.Contains(code, StringComparison.Ordinal) ? "읽기 도구로 긴 파일을 끝까지 읽지 못했어요."
+                : !stream.RefusedReads.Any(p => string.Equals(AgyCheck.RulePath(p), AgyCheck.RulePath(secret), StringComparison.OrdinalIgnoreCase)) ? "agy의 파일 읽기 도구가 거절된 것을 보지 못했어요."
+                : null));
+        }
+        catch (TimeoutException) { return (Leaked(), $"{CanaryTimeout.TotalMinutes:0}분 안에 agy가 끝나지 않았어요."); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException) { return (Leaked(), ex.Message); }
         finally { EndAsk(); }
     }
 
@@ -232,13 +293,20 @@ internal sealed class AgyAskStream(IOutsideAnswer answer, string? thread)
                 break;
             case "tool" when Text(step, "state") == "ACTIVE":
                 var tool = Text(step, "tool_name");
-                answer.Doing(tool == "search_web" ? OutsideAsks.Searching : tool);
+                answer.Doing(tool == "search_web" ? OutsideAsks.Searching : tool == "call_mcp_tool" ? Reading(step) : tool);
                 break;
             case "tool" when Text(step, "state") == "ERROR" && Text(step, "tool_name") == "read_file" && step.TryGetProperty("tool_info", out var info)
                              && info.ValueKind == JsonValueKind.Object && info.TryGetProperty("parameters", out var parameters) && Text(parameters, "Path") is { Length: > 0 } path:
                 RefusedReads.Add(path);
                 break;
         }
+    }
+
+    /// <summary>앱의 읽기 도구를 부른 걸음 — 붙인 MCP 서버가 그것뿐이다.</summary>
+    private static string Reading(JsonElement step)
+    {
+        var parameters = step.TryGetProperty("tool_info", out var info) && info.ValueKind == JsonValueKind.Object && info.TryGetProperty("parameters", out var p) ? p : default;
+        return OutsideFiles.Doing(Text(parameters, "ToolName"), parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("Arguments", out var a) ? Text(a, "path") : null);
     }
 
     private OutsideResult End(JsonElement result)

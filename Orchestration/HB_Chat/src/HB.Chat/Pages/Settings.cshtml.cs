@@ -10,7 +10,7 @@ namespace HB.Chat.Pages;
 /// </summary>
 public sealed partial class SettingsModel(
     RoomStore store, RoomHub hub, ChatTranscripts transcripts, IOptions<ChatOptions> options,
-    ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, OutsideAskSettings outsideSettings, CliVersions cliVersions, CliTools cliTools,
+    ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, OutsideAskSettings outsideSettings, OutsideReadSettings outsideReads, CliVersions cliVersions, CliTools cliTools,
     AgyRelay agy, Snippets snippets, RepoAdder repos, RemoteDevices remoteDevices, RemoteEntrance entrance, RemoteLink remoteLink) : PageModel
 {
     // ---- agy 헤드리스 실행 (설정 검사 · 카나리 · 켜기) — 앱은 전역 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
@@ -52,7 +52,7 @@ public sealed partial class SettingsModel(
         return Redirect("/Settings?done=agy-checked#agy");
     }
 
-    /// <summary>카나리 실행: 앱이 agy를 다섯 번 띄워 바로 판정한다 (몇 분).</summary>
+    /// <summary>카나리 실행: 앱이 agy를 여섯 번 띄워 바로 판정한다 (몇 분).</summary>
     public async Task<IActionResult> OnPostAgyCanary()
     {
         string message;
@@ -107,12 +107,15 @@ public sealed partial class SettingsModel(
     }
 
     /// <summary>밖에 물어볼 수 있는 작업 폴더 저장 — 허용 목록에 있는 이름만.</summary>
-    public IActionResult OnPostOutsideWorkspaces(string[]? names)
+    /// <param name="reads">그 가운데 두 AI가 파일도 읽을 수 있는 폴더.</param>
+    public IActionResult OnPostOutsideWorkspaces(string[]? names, string[]? reads)
     {
         var known = options.Value.AllWorkspaces.Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         try
         {
-            outsideSettings.Save((names ?? []).Where(known.Contains));
+            var asks = (names ?? []).Where(known.Contains).ToList();
+            outsideReads.Save((reads ?? []).Where(r => asks.Contains(r, StringComparer.OrdinalIgnoreCase)));
+            outsideSettings.Save(asks);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

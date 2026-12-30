@@ -78,7 +78,7 @@ public sealed class ChatApp : IDisposable
     /// <summary>가짜 agy가 준비된 앱 — 밖에 물어보기에서 Gemini까지 쓴다.</summary>
     internal static ChatApp WithAgy() => new(true, data => File.WriteAllText(Path.Combine(data, "agy.json"), JsonSerializer.Serialize(new AgyRelay.State
     {
-        Enabled = true, TelemetryOffAt = DateTimeOffset.Now, VerifiedVersion = "1.6.4", VerifiedScheme = AgyRelay.Scheme, VerifiedExe = Environment.ProcessPath,
+        Enabled = true, TelemetryOffAt = DateTimeOffset.Now, VerifiedVersion = "1.6.4", VerifiedScheme = AgyRelay.Scheme, VerifiedReads = AgyRelay.ReadScheme, VerifiedExe = Environment.ProcessPath,
     }, JsonSerializerOptions.Web)), [("Chat:AgyPath", Environment.ProcessPath!)]);
 
     private ChatApp(bool agy, Action<string>? prepare, (string Key, string Value)[] settings)

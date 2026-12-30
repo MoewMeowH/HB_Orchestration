@@ -7,8 +7,8 @@ namespace HB.Chat.Pages;
 /// <summary>고를 수 있는 Codex 모델. Efforts가 비면 강도를 고르지 않는다.</summary>
 public sealed record OutsideModelJson(string Slug, string Name, IReadOnlyList<string> Efforts);
 
-/// <summary>묻는 칸에 보일 것. CodexOff · GeminiOff는 지금 물을 수 없는 까닭, CodexPersonal은 Codex에 개인 지침도 같이 나가는지, Going은 이어 물을 대화가 있는 AI.</summary>
-public sealed record OutsideChoicesJson(IReadOnlyList<OutsideModelJson> Codex, string? CodexOff, bool CodexPersonal, string? GeminiOff, IReadOnlyList<string> Going, int MaxQuotes, int MaxChars);
+/// <summary>묻는 칸에 보일 것. CodexOff · GeminiOff는 지금 물을 수 없는 까닭, CodexPersonal은 Codex에 개인 지침도 같이 나가는지, Reads는 두 AI가 작업 폴더의 파일을 읽을 수 있는지, Going은 이어 물을 대화가 있는 AI.</summary>
+public sealed record OutsideChoicesJson(IReadOnlyList<OutsideModelJson> Codex, string? CodexOff, bool CodexPersonal, bool Reads, string? GeminiOff, IReadOnlyList<string> Going, int MaxQuotes, int MaxChars);
 
 /// <summary>agy가 쓸 수 있는 Gemini 모델. Error는 목록을 받지 못한 까닭.</summary>
 public sealed record OutsideGeminiJson(IReadOnlyList<GeminiModel> Models, string? Error);
@@ -25,7 +25,7 @@ public sealed partial class RoomModel
         Response.Headers.CacheControl = "no-store";
         if (!RoomStore.IsRoomId(id) || store.Get(id) is null) return NotFound();
         return Json(new OutsideChoicesJson([.. CodexModels.Available().Select(m => new OutsideModelJson(m.Slug, m.Name, m.Efforts))],
-            hub.WhyNoOutsideCodex(), OutsideCodex.SendsPersonal(options.Value.CodexHomeDir()), hub.WhyNoOutsideGemini(), hub.OutsideAsks.Going(id), OutsideAsks.MaxQuotes, OutsideAsks.MaxChars));
+            hub.WhyNoOutsideCodex(), OutsideCodex.SendsPersonal(options.Value.CodexHomeDir()), hub.OutsideReads(id) is not null, hub.WhyNoOutsideGemini(id), hub.OutsideAsks.Going(id), OutsideAsks.MaxQuotes, OutsideAsks.MaxChars));
     }
 
     /// <summary>agy에 목록을 묻는다 — 처음 한 번은 몇 초 걸려 묻는 칸을 연 뒤 따로 받는다.</summary>

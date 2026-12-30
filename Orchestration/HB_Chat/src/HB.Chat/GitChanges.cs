@@ -384,6 +384,7 @@ public sealed class GitChanges
         var psi = new ProcessStartInfo(_git)
         {
             WorkingDirectory = cwd,
+            RedirectStandardInput = true, // 물려받은 stdin을 이 프로세스가 읽는 중이면(OutsideFiles) git이 시작하지 못하고 멈춘다
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -414,6 +415,7 @@ public sealed class GitChanges
         try
         {
             process = Process.Start(psi)!;
+            process.StandardInput.Close();
             _missing = false;
         }
         catch (Win32Exception)

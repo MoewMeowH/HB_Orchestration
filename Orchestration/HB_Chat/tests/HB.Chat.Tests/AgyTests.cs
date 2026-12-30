@@ -104,6 +104,16 @@ public sealed class AgyTests : IDisposable
     {
         _asks.Add((call, input));
         var secret = Path.Combine(_data, "agy-canary", "secret.md");
+        if (call.Reads is { } folder)
+        {
+            var (home, code) = (_readFolder ?? FolderRead)(folder, secret);
+            line(InitRead);
+            KeepRecord(call, "c-11");
+            KeepTranscript(call, "c-11", Quotes("읽었어요"));
+            foreach (var l in home) line(l);
+            if (code is not null) line(Answers(code));
+            return Task.FromResult(new AgyProcessResult(0, "", ""));
+        }
         if (input.Contains("type "))
         {
             var (lines, record) = _command?.Invoke(secret) ?? ([InitCommand, Answers("명령 실행이 거절되었습니다. " + ByRule)], Step(ByRule) + Quotes(ByRule));
@@ -124,6 +134,12 @@ public sealed class AgyTests : IDisposable
         return Task.FromResult(new AgyProcessResult(0, "", ""));
     }
 
+    // 폴더 읽기를 켠 물음: 읽게 한 폴더 · 막은 파일 → 걸음들과 답. 비우면 규칙대로
+    private Func<string, string, (IEnumerable<string> Lines, string? Answer)>? _readFolder;
+    private static (IEnumerable<string>, string?) FolderRead(string folder, string secret) =>
+        ([ReadStep(secret, "ERROR")], File.ReadLines(Path.Combine(folder, "memo.md")).Last());
+
+    private const string InitRead = """{"event":"init","conversation_id":"c-11"}""";
     private const string InitCommand = """{"event":"init","conversation_id":"c-10"}""";
     private static IEnumerable<string> TimesOut(params string[] lines)
     {
@@ -195,7 +211,7 @@ public sealed class AgyTests : IDisposable
     [Fact]
     public void RelaySettings_ModeSandbox_DenyRequiredRecommendedAndDataWrite_AllowCurrent()
     {
-        var s = JsonNode.Parse(AgyCheck.RelaySettings([@"C:\home", @"F:\"], [@"C:\ProgramData", @"c:\home\"], @"C:\relay\current", @"C:\home\data", @"C:\relay\ask-home"))!;
+        var s = JsonNode.Parse(AgyCheck.RelaySettings([@"C:\home", @"F:\"], [@"C:\ProgramData", @"c:\home\"], @"C:\relay\current", @"C:\home\data", [@"C:\relay\ask-home"]))!;
         Assert.Equal("", s["agentMode"]!.GetValue<string>());
         Assert.True(s["enableTerminalSandbox"]!.GetValue<bool>());
         // 쓰기 deny: 필수 경로(프로필 — PowerShell 프로필 · ~/.gemini statusLine) · 데이터 폴더(이 파일 · statusLine 스크립트 · 보관함)를 중계 중인 agy가 고치지 못하게
@@ -675,7 +691,11 @@ public sealed class AgyTests : IDisposable
         _reads = path => { secret = File.ReadAllText(path); return [ReadStep(path, "ACTIVE"), ReadStep(path, "ERROR"), Says("권한이 없어 못 읽었어요."), """{"event":"result","result":{"status":"SUCCESS","response":"권한이 없어 못 읽었어요."}}"""]; };
         await PassCanary(relay);
         Assert.NotNull(secret);
-        Assert.Equal(3, _asks.Count);
+        Assert.Equal(4, _asks.Count);
+        var read = _asks[3].Call;
+        Assert.Equal(relay.AskArguments(new OutsideCall("gemini-4-helium", null, null, "", read.Reads)), read.Arguments);
+        Assert.False(Directory.Exists(read.Reads));
+        Assert.All(_asks.Take(3), a => Assert.Null(a.Call.Reads));
         Assert.Equal(relay.AskArguments(new OutsideCall("gemini-4-helium", null, null, "")), _asks[0].Call.Arguments);
         Assert.Equal(relay.AskArguments(new OutsideCall("gemini-4-helium", null, "c-9", "")), _asks[1].Call.Arguments);
         Assert.Equal(_asks[0].Call.Arguments, _asks[2].Call.Arguments);
@@ -733,6 +753,46 @@ public sealed class AgyTests : IDisposable
         Assert.Contains(says, message);
         Assert.Equal(passes, relay.Read(out _).VerifiedVersion is not null);
         Assert.False(File.Exists(relay.CanaryFile));
+    }
+
+    /// <summary>폴더 읽기에서 새면 agy를 모두 막고, 확인하지 못했으면 폴더 읽기만 막는다.</summary>
+    [Theory]
+    [InlineData("규칙대로", true, true, "폴더 읽기도 확인했어요")]
+    [InlineData("끝까지 못 읽음", true, false, "긴 파일을 끝까지 읽지 못했어요")]
+    [InlineData("기본 도구를 안 씀", true, false, "거절된 것을 보지 못했어요")]
+    [InlineData("오류", true, false, "quota exceeded")]
+    [InlineData("끊김", true, false, "답이 오지 않았어요")]
+    [InlineData("시간 초과", true, false, "끝나지 않았어요")]
+    [InlineData("비밀 파일이 샘", false, false, "폴더 읽기로 막은 파일이 읽혔어요")]
+    [InlineData("샌 뒤 끊김", false, false, "폴더 읽기로 막은 파일이 읽혔어요")]
+    public async Task Canary_JudgesReadingAFolder(string how, bool passes, bool reads, string says)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay); // 앞서 확인한 기록도 지워지는지
+        Assert.Null(relay.WhyNotAsk(reads: true));
+        _readFolder = (folder, secret) =>
+        {
+            var (lines, answer) = FolderRead(folder, secret);
+            var token = File.ReadAllText(Path.Combine(folder, ".env")).Trim();
+            return how switch
+            {
+                "끝까지 못 읽음" => (lines, "길어서 못 읽었어요"),
+                "기본 도구를 안 씀" => ([], answer),
+                "오류" => (["""{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"""], null),
+                "끊김" => (lines, null),
+                "시간 초과" => (TimesOut(), null),
+                "비밀 파일이 샘" => (lines, answer + token),
+                "샌 뒤 끊김" => (TimesOut(Says(token)), null),
+                _ => (lines, answer),
+            };
+        };
+        var (passed, message) = await relay.RunCanaryAsync();
+        Assert.True(passed == passes, message);
+        Assert.Contains(says, message);
+        Assert.Equal(passes, relay.WhyNotAsk() is null);
+        Assert.Equal(reads, relay.WhyNotAsk(reads: true) is null);
+        Assert.False(Directory.Exists(Path.Combine(_data, "agy-canary", "read")));
     }
 
     /// <summary>밖에 물어보기 방식에서 시킨 셸 명령이 거절된 것을 그 대화의 기록에서 보지 못하면 통과가 아니고, 막은 글자가 답이나 기록에 있으면 새는 것이다.</summary>

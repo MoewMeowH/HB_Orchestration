@@ -9,7 +9,12 @@ public sealed partial class RoomHub
     {
         [OutsideAsks.Codex] = AskCodexOutsideAsync,
         [OutsideAsks.Gemini] = (call, answer, ct) => Agy!.AskAsync(call, answer, ct),
-    });
+    }, OutsideReads);
+
+    /// <summary>이 방에서 밖의 AI가 읽을 폴더 — 워크트리 방이면 그 워크트리. 읽기를 켜지 않았으면 null.</summary>
+    public string? OutsideReads(string roomId) =>
+        store.Get(roomId) is { } room && CanAskOutside(room) && new OutsideReadSettings(() => options.Value.DataFolder, options.Value.WorkspacePath).Allowed(room.Workspace)
+            ? RoomPaths.WorkDir(options.Value, room) : null;
 
     private Task<OutsideResult> AskCodexOutsideAsync(OutsideCall call, IOutsideAnswer answer, CancellationToken ct)
     {
@@ -24,7 +29,7 @@ public sealed partial class RoomHub
     public string? WhyNoOutsideCodex() =>
         CodexAppServerFactory is null && options.Value.ResolveCodex() is null ? "Codex CLI를 찾지 못했어요. 설정 → 연결 → 경로에서 고르세요." : null;
 
-    public string? WhyNoOutsideGemini() => Agy is { } agy ? agy.WhyNotAsk() : "agy가 없어요.";
+    public string? WhyNoOutsideGemini(string roomId) => Agy is { } agy ? agy.WhyNotAsk(reads: OutsideReads(roomId) is not null) : "agy가 없어요.";
 
     /// <summary>밖에 묻는다. 오류 문구, 받으면 null.</summary>
     /// <param name="codex">물을 Codex 모델 (비면 Codex 기본). null이면 Codex에는 묻지 않는다.</param>
@@ -46,7 +51,7 @@ public sealed partial class RoomHub
         }
         if (gemini is not null)
         {
-            if (WhyNoOutsideGemini() is { } why) return why;
+            if (WhyNoOutsideGemini(roomId) is { } why) return why;
             if (!ClaudeArgs.IsSafeName(gemini) || !gemini.StartsWith("gemini-", StringComparison.Ordinal)) return $"Gemini 모델 '{gemini}'은 쓸 수 없어요.";
             picks.Add(new(OutsideAsks.Gemini, gemini, Agy!.AskModelName(gemini), null));
         }
@@ -56,7 +61,7 @@ public sealed partial class RoomHub
 
     /// <summary>답하지 못한 답을 다시 묻는다.</summary>
     public string? AskOutsideAgain(string roomId, string? ask, string? ai) =>
-        WhyNotOutside(roomId) ?? (ai == OutsideAsks.Gemini ? WhyNoOutsideGemini() : WhyNoOutsideCodex()) ?? StartOutside(roomId, () => OutsideAsks.Again(roomId, ask, ai));
+        WhyNotOutside(roomId) ?? (ai == OutsideAsks.Gemini ? WhyNoOutsideGemini(roomId) : WhyNoOutsideCodex()) ?? StartOutside(roomId, () => OutsideAsks.Again(roomId, ask, ai));
 
     private string? WhyNotOutside(string roomId) =>
         store.Get(roomId) is not { } room ? "없는 방이에요."

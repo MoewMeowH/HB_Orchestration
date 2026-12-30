@@ -3,6 +3,13 @@ using HB.Chat;
 using HB.Orchestration.ChatUi;
 using Microsoft.Extensions.Options;
 
+// 밖에 물어보기의 읽기 도구로 띄운 것 — 앱을 켜지 않는다
+if (args is [OutsideFiles.Command])
+{
+    await OutsideFiles.RunAsync(Environment.GetEnvironmentVariable(OutsideFiles.FolderVariable));
+    return;
+}
+
 // 설정은 켤 때 한 번만 읽는다: 명령 방이 설정 파일을 고쳐도(ClaudePath · Workspaces · AllowedHosts)
 // 돌고 있는 앱에는 반영되지 않는다. 명령 단계에서는 설정 파일이 편집 금지 경로(ClaudeArgs.EditDenied)이기도 하다 — 두 겹. 앱 단계는 이 금지가 없다 (사용자 결정).
 var builder = WebApplication.CreateBuilder([.. args, "--hostBuilder:reloadConfigOnChange=false"]);
@@ -167,6 +174,11 @@ builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<ChatOptions>>();
     return new OutsideAskSettings(() => options.Value.DataFolder, name => options.Value.WorkspacePath(name));
+});
+builder.Services.AddSingleton(sp =>
+{
+    var options = sp.GetRequiredService<IOptions<ChatOptions>>();
+    return new OutsideReadSettings(() => options.Value.DataFolder, name => options.Value.WorkspacePath(name));
 });
 builder.Services.AddSingleton<RoomList>();
 // 주체별 프로필 (3차 e): 데이터 폴더 profiles.json + profiles/ 그림

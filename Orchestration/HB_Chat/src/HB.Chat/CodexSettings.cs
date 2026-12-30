@@ -54,6 +54,9 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
 /// </summary>
 public sealed class OutsideAskSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null) : WorkspaceSwitches(dataFolder, "outside-ask.json", pathOf);
 
+/// <summary>밖에 물을 때 그 AI들이 파일을 읽을 수 있는 작업 폴더 — 데이터 폴더 outside-read.json. <see cref="OutsideAskSettings"/>에서도 켠 폴더만 듣는다.</summary>
+public sealed class OutsideReadSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null) : WorkspaceSwitches(dataFolder, "outside-read.json", pathOf);
+
 /// <summary>사용자가 작업 폴더마다 켜는 것 — 데이터 폴더의 파일 하나, 기본은 아무 데도 없음.</summary>
 /// <remarks>
 /// 허용은 이름 + 그때의 경로로 저장한다 — 같은 이름이 다른 경로로 바뀌면(작업 폴더를 빼고 다시 더함 · 설정 파일 수정) 다시 고르기 전까지 꺼진다

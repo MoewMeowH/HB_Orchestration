@@ -3,9 +3,10 @@ using System.Text.Json.Nodes;
 namespace HB.Chat;
 
 /// <summary>
-/// 밖에 물어보기의 Codex 한 턴 (<see cref="CodexConductor"/>를 빌린다). 글만 주고받는다 — 파일 · 명령 도구를 모두 끄고, 끄는 이름이 바뀌어 새 도구가 나타나면 멈춘다.
+/// 밖에 물어보기의 Codex 한 턴 (<see cref="CodexConductor"/>를 빌린다). 파일 · 명령 도구를 모두 끄고, 끄는 이름이 바뀌어 새 도구가 나타나면 멈춘다.
+/// 폴더 읽기를 켰으면 앱의 읽기 도구(<see cref="OutsideFiles"/>)만 준다 — Codex 샌드박스로 읽을 곳을 좁히면 명령이 통째로 막힌다 (0.180.0).
 /// </summary>
-internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSource halt) : ICodexTurnHost
+internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSource halt, CodexMcp.ServerSet servers) : ICodexTurnHost
 {
     /// <summary>
     /// <see cref="CodexConductor.DisabledFeatures"/> 말고도 끄는 도구. 셸만 끄면 view_image 같은 것으로 디스크의 그림 · 글을 읽었다 (0.180.0).
@@ -35,7 +36,21 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     });
 
-    private static readonly CodexMcp.ServerSet NoServers = CodexMcp.Build(PermissionLevel.Read, null, false, null, []);
+    /// <summary>Codex에 든 서버 — 읽기 도구를 주면 거기 자료가 있는지 먼저 물어보기도 한다. 붙인 서버가 그것뿐이라 나올 것이 없다.</summary>
+    private static readonly HashSet<string> Resources = ["list_mcp_resources", "list_mcp_resource_templates"];
+
+    private static CodexMcp.ServerSet Servers(string? reads)
+    {
+        if (reads is null) return CodexMcp.Build(PermissionLevel.Read, null, false, null, []);
+        var set = CodexMcp.Build(PermissionLevel.Read, null, false, null, [(OutsideFiles.Server, new JsonObject
+        {
+            ["command"] = OutsideFiles.Exe, ["args"] = new JsonArray(OutsideFiles.Command), ["env"] = new JsonObject { [OutsideFiles.FolderVariable] = reads },
+        })]);
+        set.Servers[OutsideFiles.Server]!["default_tools_approval_mode"] = "approve"; // 승인 요청은 모두 거절한다
+        return set;
+    }
+
+    private IReadOnlySet<string> _ours = new HashSet<string>(); // 이 턴에 붙인 서버 이름
 
     // 알림은 stdout 읽기 작업 하나에서만 온다
     private readonly List<string> _said = [];
@@ -48,8 +63,9 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
     {
         Directory.CreateDirectory(folder);
         using var halt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var host = new OutsideCodex(answer, halt);
-        var spec = new CodexTurnSpec(folder, call.Model, call.Effort, "never", "read-only", call.Thread, OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now)), call.Text, Overrides, NoServers.Env) { Disable = Disable };
+        var servers = Servers(call.Reads);
+        var host = new OutsideCodex(answer, halt, servers);
+        var spec = new CodexTurnSpec(folder, call.Model, call.Effort, "never", "read-only", call.Thread, OutsideAsks.Guide(DateOnly.FromDateTime(DateTime.Now), call.Reads is not null), call.Text, Overrides, servers.Env) { Disable = Disable };
         var outcome = await CodexConductor.RunAsync(spec, host, start, halt.Token);
         ct.ThrowIfCancellationRequested();
         if (host._blocked is { } tool) return new($"Codex가 막아 둔 도구({tool})를 쓰려고 해 멈췄어요. 다시 물으면 새 대화로 시작해요.", Lost: true);
@@ -62,9 +78,13 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
 
     public (JsonObject? Config, IReadOnlySet<string> Expected, string? Refusal) ShapeConfig(JsonObject effective)
     {
-        var (config, _, refusal) = CodexMcp.Shape(effective, NoServers, PermissionLevel.Read, null);
-        return (config, new HashSet<string>(), refusal);
+        var (config, set, refusal) = CodexMcp.Shape(effective, servers, PermissionLevel.Read, null);
+        _ours = (set?.Servers ?? []).Select(s => s.Key).ToHashSet();
+        return (config, _ours, refusal);
     }
+
+    private bool Reads(JsonObject item) => _ours.Count > 0 && (string?)item["type"] == "mcpToolCall"
+        && ((string?)item["server"] is { } server && _ours.Contains(server) || (string?)item["server"] == "codex" && Resources.Contains((string?)item["tool"] ?? ""));
 
     public void OnTurnStarted(string threadId) => answer.Thread(threadId);
 
@@ -82,12 +102,15 @@ internal sealed class OutsideCodex(IOutsideAnswer answer, CancellationTokenSourc
                 _item = id;
                 answer.Say(delta);
                 break;
-            case "item/started" or "item/completed" when type is not null && !Allowed.Contains(type):
-                _blocked ??= type;
+            case "item/started" or "item/completed" when type is not null && !Allowed.Contains(type) && !Reads(item!):
+                _blocked ??= type == "mcpToolCall" ? (string?)item!["tool"] ?? type : type;
                 halt.Cancel();
                 break;
             case "item/started" when type == "webSearch":
                 answer.Doing(OutsideAsks.Searching);
+                break;
+            case "item/started" when type == "mcpToolCall":
+                answer.Doing(OutsideFiles.Doing((string?)item!["tool"], (item["arguments"] as JsonObject)?["path"]?.ToString()));
                 break;
             // commentary는 일하는 중간에 하는 말이라 끝난 답에서 뺀다
             case "item/completed" when type == "agentMessage" && (string?)item!["phase"] != "commentary":

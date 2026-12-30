@@ -44,6 +44,14 @@ public sealed class OutsideAskPageTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Null(choices["codexOff"]);
         Assert.NotNull(choices["geminiOff"]); // 이 앱에는 agy가 없다
         Assert.Empty(choices["going"]!.AsArray());
+        Assert.False((bool)choices["reads"]!);
+
+        // 파일 읽기는 따로 켜고, 물을 수 없는 폴더에는 켜지지 않는다
+        await c.DoneAsync("/Settings?handler=OutsideWorkspaces", ("names", "ws"), ("reads", "ws"), ("reads", "없는 폴더"));
+        Assert.True((bool)(await Json(c, $"/Room/{room.Id}?handler=OutsideChoices"))["reads"]!);
+        await c.DoneAsync("/Settings?handler=OutsideWorkspaces", ("reads", "ws"));
+        await c.DoneAsync("/Settings?handler=OutsideWorkspaces", ("names", "ws"));
+        Assert.All((await Json(c, "/Settings?handler=ConnectJson"))["outsideFolders"]!.AsArray(), f => Assert.False((bool)f!["reads"]!));
     }
 
     [Fact]

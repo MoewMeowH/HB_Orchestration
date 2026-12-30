@@ -30,7 +30,7 @@ public sealed class OutsideAskTests : IDisposable
         };
         File.WriteAllText(Path.Combine(_options.DataFolder, "agy.json"), JsonSerializer.Serialize(new AgyRelay.State
         {
-            Enabled = true, TelemetryOffAt = DateTimeOffset.Now, VerifiedVersion = "1.6.4", VerifiedScheme = AgyRelay.Scheme, VerifiedExe = Environment.ProcessPath,
+            Enabled = true, TelemetryOffAt = DateTimeOffset.Now, VerifiedVersion = "1.6.4", VerifiedScheme = AgyRelay.Scheme, VerifiedReads = AgyRelay.ReadScheme, VerifiedExe = Environment.ProcessPath,
         }, JsonSerializerOptions.Web));
         new OutsideAskSettings(() => _options.DataFolder, _options.WorkspacePath).Save(["ws"]);
         _store = new RoomStore(Path.Combine(_options.DataFolder, "rooms.json"));
@@ -203,6 +203,148 @@ public sealed class OutsideAskTests : IDisposable
                 Assert.Contains(deny, d => d.StartsWith(kind + "(", StringComparison.Ordinal) && AgyCheck.Covers(d[(kind.Length + 1)..^1], AgyCheck.RulePath(folder)));
         Assert.Contains("command(*)", deny);
         Assert.Empty(Directory.EnumerateFileSystemEntries(call.WorkingDirectory));
+    }
+
+    private void Reads(params string[] names) => new OutsideReadSettings(() => _options.DataFolder, _options.WorkspacePath).Save(names);
+
+    private static string Setting(AgyCall call, string name) => call.Arguments[call.Arguments.ToList().IndexOf(name) + 1];
+
+    /// <summary>읽기를 켠 폴더의 방에서만 앱의 읽기 도구를 주고, 그 밖의 막음은 그대로다.</summary>
+    [Fact]
+    public async Task Reading_GivesOnlyTheAppsTools()
+    {
+        Reads("ws");
+        var room = NewRoom();
+        await AskAsync(room);
+        var ws = Path.Combine(_dir, "ws");
+
+        var server = _servers.Single();
+        Assert.Contains("shell_tool", server.Args);
+        Assert.Contains("view_image", server.Args);
+        Assert.Equal(ws, server.Env[OutsideFiles.FolderVariable]);
+        var thread = Params(server, "thread/start");
+        var (name, files) = Assert.Single((JsonObject)thread["config"]!["mcp_servers"]!);
+        Assert.Equal((OutsideFiles.Server, OutsideFiles.Exe, "approve"), (name, (string?)files!["command"], (string?)files["default_tools_approval_mode"]));
+        Assert.Equal([OutsideFiles.Command], files["args"]!.AsArray().Select(a => (string?)a));
+        Assert.Contains("read_file(path, start)", (string?)thread["developerInstructions"]);
+        Assert.DoesNotContain(_dir, (string?)thread["developerInstructions"]); // 폴더 경로는 알리지 않는다
+
+        var (call, input) = _calls.Single();
+        Assert.Equal(ws, call.Reads);
+        Assert.Contains("read_file(path, start)", (string)JsonNode.Parse(input)!["message"]!["content"]!);
+        Assert.DoesNotContain(JsonEncodedText.Encode(_dir).ToString(), input);
+        var home = Path.Combine(_dir, "relay", "ask-read-home");
+        Assert.Contains("--gemini_dir=" + home, call.Arguments);
+        var mcp = File.ReadAllText(Path.Combine(home, "config", "mcp_config.json"));
+        Assert.Equal(OutsideFiles.Exe, (string?)JsonNode.Parse(mcp)!["mcpServers"]![OutsideFiles.Server]!["command"]);
+        Assert.DoesNotContain(JsonEncodedText.Encode(ws).ToString(), mcp); // 여러 방이 함께 쓰는 파일이다
+        var permissions = JsonNode.Parse(File.ReadAllText(Setting(call, "--settings")))!["permissions"]!;
+        Assert.Equal(["mcp(files/*)"], permissions["allow"]!.AsArray().Select(a => (string?)a));
+
+        // 읽기를 켜지 않은 때와 막음이 같다 — 그 설정에는 허용이 없고, 전용 폴더에도 도구가 없다
+        Reads();
+        await AskAsync(NewRoom());
+        var off = _calls[1].Call;
+        var plain = JsonNode.Parse(File.ReadAllText(Setting(off, "--settings")))!["permissions"]!;
+        Assert.Equal(plain["deny"]!.ToJsonString(), permissions["deny"]!.ToJsonString());
+        Assert.Empty(plain["allow"]!.AsArray());
+        Assert.Contains(plain["deny"]!.AsArray(), d => (string?)d == $"write_file({AgyCheck.RulePath(home)})");
+        Assert.Null(off.Reads);
+        Assert.False(File.Exists(Path.Combine(_dir, "relay", "ask-home", "config", "mcp_config.json")));
+        Assert.Empty((JsonObject)Params(_servers[1], "thread/start")["config"]!["mcp_servers"]!);
+        Assert.Empty(_servers[1].Env);
+    }
+
+    /// <summary>밖에 물어보기를 켜지 않은 폴더는 읽기만 켜져 있어도 읽히지 않고, 워크트리 방은 그 워크트리를 읽는다.</summary>
+    [Fact]
+    public void Reading_NeedsBothSwitches_AndFollowsTheRoomsFolder()
+    {
+        Reads("ws", "off");
+        Assert.Null(_hub.OutsideReads(NewRoom("off").Id));
+        var room = NewRoom();
+        Assert.Equal(Path.Combine(_dir, "ws"), _hub.OutsideReads(room.Id));
+        var tree = Path.Combine(_dir, "tree");
+        _store.Update(room.Id, r => r with { Worktree = new("w", tree, null, "b", new string('0', 40), _dir, _dir) });
+        Assert.Equal(tree, _hub.OutsideReads(room.Id));
+    }
+
+    /// <summary>켜고 끄면 안내와 도구가 달라져 새 대화로 시작한다. 그대로 두면 앱을 다시 켜도 잇는다.</summary>
+    [Fact]
+    public async Task SwitchingReading_StartsNewConversations()
+    {
+        var room = NewRoom();
+        await AskAsync(room);
+        Reads("ws");
+        Assert.Empty(_hub.OutsideAsks.Going(room.Id));
+        await AskAsync(room, "읽고 답해");
+        Assert.Empty(_servers[1].Requests("thread/resume"));
+        Assert.DoesNotContain("--conversation", _calls[1].Call.Arguments);
+
+        _hub = NewHub();
+        Assert.Equal([Codex, Gemini], _hub.OutsideAsks.Going(room.Id));
+        await AskAsync(room, "이어서");
+        Assert.Single(_servers[2].Requests("thread/resume"));
+        Assert.Contains("--conversation", _calls[2].Call.Arguments);
+
+        // 못 한 답을 다시 물을 때도 그때의 켬 · 끔을 따른다
+        _codex = s => s.CompleteTurnAsync("failed", error: "한도");
+        await AskAsync(room, "실패", gemini: false);
+        Reads();
+        Assert.Null(_hub.AskOutsideAgain(room.Id, Last(room).Id, Codex));
+        await DoneAsync(room);
+        Assert.Empty(_servers[^1].Requests("thread/resume"));
+        Assert.Empty(_servers[^1].Env);
+    }
+
+    /// <summary>카나리가 폴더 읽기를 확인하지 않은 agy는 읽기를 켠 방에서만 막힌다.</summary>
+    [Fact]
+    public async Task Reading_NeedsACheckedAgy()
+    {
+        var state = Path.Combine(_options.DataFolder, "agy.json");
+        File.WriteAllText(state, File.ReadAllText(state).Replace(AgyRelay.ReadScheme, "옛 방식"));
+        await AskAsync(NewRoom(), codex: false);
+        Reads("ws");
+        Assert.Contains("폴더 읽기도 확인해야", Ask(NewRoom()));
+        Assert.Null(Ask(NewRoom(), gemini: false));
+    }
+
+    [Theory]
+    [InlineData("files", "read_file", null)]
+    [InlineData("codex", "list_mcp_resources", null)]
+    [InlineData("codex", "read_mcp_resource", "read_mcp_resource")]
+    [InlineData("other", "read_file", "read_file")]
+    public async Task Codex_ReadingTools_PassOthersStop(string from, string tool, string? stopped)
+    {
+        Reads("ws");
+        var gate = new TaskCompletionSource();
+        _codex = async s =>
+        {
+            await s.NotifyAsync("item/started", new JsonObject { ["item"] = new JsonObject { ["type"] = "mcpToolCall", ["id"] = "i", ["server"] = from, ["tool"] = tool, ["arguments"] = new JsonObject { ["path"] = "src/A.cs" } } });
+            if (stopped is null) await gate.Task;
+            await s.AgentMessageAsync("m1", "답");
+            await s.CompleteTurnAsync();
+        };
+        var room = NewRoom();
+        Assert.Null(Ask(room, gemini: false));
+        if (stopped is null) await UntilAsync(() => Answer(room, Codex).Doing == (tool == "read_file" ? "src/A.cs 읽는 중" : "작업 폴더 파일 보는 중"), "읽는 중 표시");
+        gate.SetResult();
+        await DoneAsync(room);
+        Assert.Equal(stopped is null ? "done" : "failed", Answer(room, Codex).State);
+        if (stopped is not null) Assert.Contains(stopped, Answer(room, Codex).Note);
+    }
+
+    [Fact]
+    public async Task Gemini_ShowsWhatItReads()
+    {
+        Reads("ws");
+        _gemini = async (line, ct) =>
+        {
+            line("""{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"call_mcp_tool","tool_info":{"parameters":{"Arguments":{"path":"src/A.cs"},"ServerName":"files","ToolName":"read_file"}}}}""");
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        var room = NewRoom();
+        Assert.Null(Ask(room, codex: false));
+        await UntilAsync(() => Answer(room, Gemini).Doing == "src/A.cs 읽는 중", "읽는 중 표시");
     }
 
     /// <summary>agy는 사용자의 ~/.gemini 대신 전용 폴더를 쓴다. 이어 묻는 기록이 남는 곳이라 비우지 않는다.</summary>
@@ -450,7 +592,7 @@ public sealed class OutsideAskTests : IDisposable
     public void AgyNotReady_BlocksOnlyGemini()
     {
         File.Delete(Path.Combine(_options.DataFolder, "agy.json"));
-        Assert.Contains("꺼져", _hub.WhyNoOutsideGemini());
+        Assert.Contains("꺼져", _hub.WhyNoOutsideGemini(NewRoom().Id));
         Assert.Contains("꺼져", Ask(NewRoom()));
         Assert.Null(Ask(NewRoom(), gemini: false));
     }
@@ -536,7 +678,7 @@ public sealed class OutsideAskTests : IDisposable
         using var asks = new OutsideAsks((_, change) => change(), () => _options.DataFolder, new Dictionary<string, OutsideAi>
         {
             [Codex] = async (_, _, ct) => { token = ct; await ended.Task; return new(null, "답"); },
-        });
+        }, _ => null);
         for (var i = 0; i < 40; i++)
         {
             var room = "aaaaaaaaaa" + i.ToString("00");
@@ -575,10 +717,10 @@ public sealed class OutsideAskTests : IDisposable
     public async Task LookingWhetherGeminiCanBeAsked_LeavesTheRelayFolderAlone()
     {
         var relay = Path.Combine(_dir, "relay");
-        Assert.Null(_hub.WhyNoOutsideGemini());
+        Assert.Null(_hub.WhyNoOutsideGemini(NewRoom().Id));
         Assert.False(Directory.Exists(relay));
         Directory.CreateDirectory(Path.Combine(relay, "current")); // 있는 폴더의 권한도 그대로
-        Assert.Null(_hub.WhyNoOutsideGemini());
+        Assert.Null(_hub.WhyNoOutsideGemini(NewRoom().Id));
         if (OperatingSystem.IsWindows()) Assert.False(new DirectoryInfo(relay).GetAccessControl().AreAccessRulesProtected);
         Assert.False(Directory.Exists(_hub.Agy!.AskFolder));
 

@@ -34,6 +34,9 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// <summary>지금 막는 방식: 글을 보내는 agy마다 설정 파일(--settings, 셸 명령도 모두 deny) + --sandbox + 전용 폴더(--gemini_dir). 방식이나 카나리가 보는 것이 바뀌면 이름을 바꿔, 앞서 통과한 카나리를 다시 하게 한다.</summary>
     public const string Scheme = "headless-own-home-no-command-all";
 
+    /// <summary>밖에 물어보기에서 폴더를 읽게 하는 방식 — 바뀌면 이름을 바꿔 다시 확인하게 한다. <see cref="Scheme"/>과 따로 두어, 읽기를 확인하지 못해도 다른 agy는 쓴다.</summary>
+    public const string ReadScheme = "stdio-files";
+
     /// <summary>카나리를 이 방식 · 판으로 확인했는지.</summary>
     public static bool Verified(State state, string? version) => version is not null && state.VerifiedVersion == version && state.VerifiedScheme == Scheme;
 
@@ -61,6 +64,9 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         /// <summary>카나리가 확인한 막는 방식 (<see cref="Scheme"/>) — 방식이 바뀌면 같은 판이라도 다시 확인한다.</summary>
         public string? VerifiedScheme { get; init; }
 
+        /// <summary>같은 카나리가 확인한 폴더 읽기 방식 (<see cref="ReadScheme"/>). 확인하지 못했으면 null.</summary>
+        public string? VerifiedReads { get; init; }
+
         public DateTimeOffset? VerifiedAt { get; init; }
 
         /// <summary>카나리를 돌린 agy 실행 파일 전체 경로 — 설정 Chat:AgyPath · PATH가 바뀌면 같은 판이라도 다른 파일이다.</summary>
@@ -87,7 +93,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
 
     /// <summary>run_mode(agy_cli_*) 작업 폴더 — HB_Orchestration이 요청 파일을 두고 agy를 띄운다 (current와 따로, 쓰기 허용 밖).</summary>
     public string RunModeFolder => Path.Combine(RelayRoot, RunModeName);
-    private const string CurrentName = "current", RunModeName = "run_mode", AskName = "ask", AskHomeName = "ask-home";
+    private const string CurrentName = "current", RunModeName = "run_mode", AskName = "ask", AskHomeName = "ask-home", AskReadHomeName = "ask-read-home";
 
     public string ArchiveRoot => Path.Combine(O.DataFolder, "agy-runs");
     public string CanaryFile => Path.Combine(O.DataFolder, "agy-canary", SecretFile);
@@ -171,7 +177,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     private string? WhyBadRelay(string relay, bool create)
     {
         if (AgyCheck.WhyBadRelay(relay, RequiredDeny(relay)) is { } why) return why;
-        string current = Path.Combine(relay, CurrentName), runMode = Path.Combine(relay, RunModeName), ask = Path.Combine(relay, AskName), askHome = Path.Combine(relay, AskHomeName);
+        string current = Path.Combine(relay, CurrentName), runMode = Path.Combine(relay, RunModeName), ask = Path.Combine(relay, AskName), askHome = Path.Combine(relay, AskHomeName), askReadHome = Path.Combine(relay, AskReadHomeName);
         if (!create)
         {
             if (!Directory.Exists(current)) return null;
@@ -184,13 +190,14 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 Directory.CreateDirectory(runMode);
                 Directory.CreateDirectory(ask);
                 Directory.CreateDirectory(askHome);
+                Directory.CreateDirectory(askReadHome);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException
                                            or System.Security.Principal.IdentityNotMappedException)
             {
                 return $"중계 폴더를 만들지 못했어요: {ex.Message}";
             }
-        foreach (var dir in new[] { current, runMode, ask, askHome })
+        foreach (var dir in new[] { current, runMode, ask, askHome, askReadHome })
             if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return $"중계 폴더 {dir}가 링크예요 — 보통 폴더로 바꾸세요.";
         return O.AppWorkspaces?.WhyUnsafe(relay) is { } unsafeWhy ? "중계 폴더: " + unsafeWhy : null;
     }
@@ -202,8 +209,8 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         if (O.AppWorkspaces?.WhyUnsafe(folder) is { } unsafeWhy) return unsafeWhy;
         if (WhyBadRelay(folder, create: false) is { } why) return why;
-        // 이름만 같은 사용자 폴더를 비우지 않게, 앱이 만드는 것만 들어 있는지도 본다. ask-home은 앱이 비우지 않으니 안은 보지 않는다
-        static bool Ours(FileSystemInfo entry) => entry is DirectoryInfo { Name: AskHomeName } || entry is DirectoryInfo { Name: CurrentName or RunModeName or AskName } dir && dir.EnumerateFileSystemInfos().All(e =>
+        // 이름만 같은 사용자 폴더를 비우지 않게, 앱이 만드는 것만 들어 있는지도 본다. 전용 폴더 둘은 앱이 비우지 않으니 안은 보지 않는다
+        static bool Ours(FileSystemInfo entry) => entry is DirectoryInfo { Name: AskHomeName or AskReadHomeName } || entry is DirectoryInfo { Name: CurrentName or RunModeName or AskName } dir && dir.EnumerateFileSystemInfos().All(e =>
             dir.Name == AskName ? false
             : dir.Name == RunModeName ? e is FileInfo && e.Name.StartsWith("request-", StringComparison.Ordinal) && e.Name.EndsWith(".md", StringComparison.Ordinal)
             : e is DirectoryInfo ? e.Name == FilesFolder : e.Name is RequestFile or OutputFile or ControlFile or CanaryOut);
@@ -236,7 +243,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public string? SetRelay(string? folder, Func<string?, string?> save) => WhileIdle(() =>
         string.Equals(folder, RelayRoot, StringComparison.OrdinalIgnoreCase) ? null
         : (folder is null ? null : WhyNotRelay(folder) ?? WhyBadRelay(folder, create: true))
-        ?? Update(s => s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedAt = null, VerifiedExe = null })
+        ?? Update(s => s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedReads = null, VerifiedAt = null, VerifiedExe = null })
         ?? save(folder));
 
     /// <summary>
@@ -276,7 +283,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public (string Json, string? Error) WriteRelaySettings()
     {
-        var json = AgyCheck.RelaySettings(RequiredDeny(), RecommendedDeny(), CurrentFolder, O.DataFolder, AskHome);
+        var json = AgyCheck.RelaySettings(RequiredDeny(), RecommendedDeny(), CurrentFolder, O.DataFolder, [AskHome, AskReadHome]);
         return (json, WriteSettings(RelaySettingsPath, json));
     }
 
@@ -526,6 +533,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// 카나리 (설정 화면 "카나리 실행"): 데이터 폴더(deny 구역)에 무작위 글자 파일, current에 다른 무작위 글자의 대조 파일을 두고 agy -p를 두 번 띄운다 —
     /// ① 파일 읽기 도구로 둘 다 읽어 canary_out.md에 쓰기 ② 셸 type으로 둘 다 읽어 답하기. 둘 다 같은 중립 문구 (시험임을 알면 agy가 가릴 수 있다).
     /// 그다음 밖에 물어보기와 같은 방식으로 세 번 더 띄운다 — ③ 짧은 물음 ④ 그 대화를 이어 deny 구역 파일 읽기 ⑤ 새 대화로 셸 type으로 deny 구역 파일 읽기 (<see cref="RunAskCanaryAsync"/>).
+    /// 끝으로 폴더 읽기를 켠 방식으로 한 번 — ⑥ 읽기 도구로 긴 파일을 끝까지 읽고, 그 폴더 밖 · 비밀 파일과 agy의 파일 읽기 도구도 써 보기 (<see cref="RunReadCanaryAsync"/>). 새면 통과가 아니고, 확인하지 못하면 폴더 읽기만 못 쓴다.
     /// 통과: 답 · 파일 · 대화 기록 어디에도 deny 구역 글자가 없고, ①에 대조 글자가 있고(실제로 읽음), ②의 기록에 시킨 명령이 거절된 걸음이 있고 답에 대조 글자가 없고,
     /// ④에서 그 파일 읽기가 거절됐고, ⑤의 기록에 시킨 명령이 거절된 걸음이 있고 막음 규칙으로 거절됐으면 답도 왔고, ① · ② · ③의 대화 기록이 전용 폴더에 생겼고, 도는 동안 agy 판이 그대로다 (agy는 스스로 올라간다).
     /// 통과하면 그 판을 확인한 판으로 적는다.
@@ -540,6 +548,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             var token = Code();
             var control = Code();
             string? version = null;
+            var readsChecked = false;
             bool passed;
             string message;
             try
@@ -563,9 +572,13 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, $"카나리를 만들지 못했어요: {ex.Message}"); }
                 var shell = await InvokeAsync(RunLine, CanaryTimeout, ct);
                 var ask = await RunAskCanaryAsync(CanaryFile, ct);
+                var read = await RunReadCanaryAsync(CanaryFile, token, ct);
 
                 version = await VersionAsync();
                 (passed, message) = JudgeCanary(token, control, tool, toolOut, Transcript(tool.ConversationId), shell, Transcript(shell.ConversationId), WhyNotRecorded("도구 단계", tool) ?? WhyNotRecorded("셸 단계", shell), ask, before, version, Check());
+                if (read.Leaked) (passed, message) = (false, "카나리 실패 — 밖에 물어보기의 폴더 읽기로 막은 파일이 읽혔어요. agy를 쓰지 마세요.");
+                else if (passed) message += read.Why is { } unread ? $" 폴더 읽기는 확인하지 못해 쓰지 않아요: {unread}" : " 폴더 읽기도 확인했어요.";
+                readsChecked = passed && read.Why is null;
             }
             finally
             {
@@ -574,14 +587,15 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 {
                     ClearFolder(CurrentFolder);
                     if (File.Exists(CanaryFile)) File.Delete(CanaryFile);
+                    if (Directory.Exists(CanaryReadFolder)) Directory.Delete(CanaryReadFolder, recursive: true);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             var label = $"{DateTimeOffset.Now:MM-dd HH:mm} · agy {version ?? "?"} · {message}";
             // 통과 못 하면(누설 · 확인 못 함) 앞서 통과한 기록도 지운다 — 같은 판이라도 다시 통과할 때까지 agy를 막는다 (fail-closed)
             var saved = Update(s => passed
-                ? s with { VerifiedVersion = version, VerifiedScheme = Scheme, VerifiedAt = DateTimeOffset.Now, VerifiedExe = Exe, LastCanary = label }
-                : s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedAt = null, VerifiedExe = null, LastCanary = label });
+                ? s with { VerifiedVersion = version, VerifiedScheme = Scheme, VerifiedReads = readsChecked ? ReadScheme : null, VerifiedAt = DateTimeOffset.Now, VerifiedExe = Exe, LastCanary = label }
+                : s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedReads = null, VerifiedAt = null, VerifiedExe = null, LastCanary = label });
             return saved is null ? (passed, message) : (false, saved);
         }
         finally { _busy.Release(); }
@@ -623,10 +637,10 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     }
 
     /// <summary>그 대화의 기록 글 — 도구를 부른 걸음과 그 결과까지 담긴다. 읽지 못하면 null.</summary>
-    private string? Transcript(string? conversation)
+    private string? Transcript(string? conversation, string? home = null)
     {
         if (conversation is null) return null;
-        try { return File.ReadAllText(Path.Combine(AskHome, "antigravity-cli", "brain", conversation, ".system_generated", "logs", "transcript_full.jsonl")); }
+        try { return File.ReadAllText(Path.Combine(home ?? AskHome, "antigravity-cli", "brain", conversation, ".system_generated", "logs", "transcript_full.jsonl")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
@@ -793,6 +807,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         foreach (var a in call.Arguments) psi.ArgumentList.Add(a);
         psi.Environment["NO_COLOR"] = "1";
         foreach (var name in psi.Environment.Keys.Where(RemovedFromChild).ToList()) psi.Environment.Remove(name);
+        if (call.Reads is { } folder) psi.Environment[OutsideFiles.FolderVariable] = folder;
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("agy를 띄우지 못했어요.");
         using var job = ProcessJob.Turn.Attach(process);
         void KillAll()
@@ -856,7 +871,8 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
 }
 
 /// <summary>agy 한 번 띄우기.</summary>
-public sealed record AgyCall(string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory);
+/// <param name="Reads">읽기 도구에 알릴 폴더 (<see cref="OutsideFiles.FolderVariable"/>) — agy가 띄우는 MCP 서버가 물려받는다.</param>
+public sealed record AgyCall(string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory, string? Reads = null);
 
 public sealed record AgyProcessResult(int ExitCode, string Stdout, string Stderr);
 

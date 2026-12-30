@@ -59,12 +59,13 @@ public static partial class AgyCheck
     /// </summary>
     /// <param name="required">deny가 덮어야 하는 경로 (<see cref="RequiredPaths"/>).</param>
     /// <param name="recommended">중계 폴더가 있는 드라이브의 다른 폴더 (없으면 읽을 때 승인창만 지킴).</param>
-    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder, string askHome) =>
-        Settings([.. required, .. recommended, askHome], [.. required, dataFolder, askHome], ["command(*)"], $"write_file({RulePath(relayCurrent)})");
+    public static string RelaySettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, string relayCurrent, string dataFolder, IReadOnlyList<string> homes) =>
+        Settings([.. required, .. recommended, .. homes], [.. required, dataFolder, .. homes], ["command(*)"], $"write_file({RulePath(relayCurrent)})");
 
     /// <summary>밖에 물어보기용 설정 파일 전문 — 중계 설정과 같은 막음(셸 명령 모두 포함)에 옆 폴더(agy_run · run_mode 자리 · 전용 폴더)도 막고, 쓰기는 어디도 허용하지 않는다.</summary>
-    public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder) =>
-        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings], ["command(*)"]);
+    /// <param name="reads">앱의 읽기 도구(<see cref="OutsideFiles"/>)를 허용할지 — 허용하지 않으면 물을 수 없어 거절된다. agy의 파일 도구는 그래도 막힌다.</param>
+    public static string AskSettings(IReadOnlyList<string> required, IReadOnlyList<string> recommended, IReadOnlyList<string> siblings, string dataFolder, bool reads = false) =>
+        Settings([.. required, .. recommended, .. siblings], [.. required, dataFolder, .. siblings], ["command(*)"], reads ? [$"mcp({OutsideFiles.Server}/*)"] : []);
 
     private static string Settings(IEnumerable<string> noRead, IEnumerable<string> noWrite, IEnumerable<string> alsoDeny, params string[] allow)
     {
