@@ -2,7 +2,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 끊긴 답 잇기: 답하는 도중 앱이 꺼졌거나 구독 한도에 걸린 방에 "이어서 하기" 줄을 남긴다 (<see cref="Room.Cut"/>).
-/// 저절로 잇지 않는다 — 사용자가 단추를 누르거나, 한도면 풀릴 때 잇도록 예약한 답만.
+/// 저절로 잇지 않는다 — 사용자가 단추를 누르거나, 한도면 풀릴 때 잇도록 예약한 답만 (RND 사이클을 켠 방은 앱이 예약한다).
 /// </summary>
 public sealed partial class RoomHub
 {
@@ -60,12 +60,17 @@ public sealed partial class RoomHub
     /// 턴이 끝난 뒤의 끊긴 답 줄: 한도에 걸렸으면 새로 만들고, 말을 보낸 턴이 다르게 끝났으면 지운다 — 이은 답이 실패하면(중지 말고) 남겨 다시 누를 수 있게.
     /// 말이 없는 턴(하위 방 보고 · 자동 답)은 앞의 줄을 그대로 둔다 — 끊긴 답을 이은 것이 아니다.
     /// </summary>
-    internal static RoomCut? NextCut(RoomCut? cut, RunResult result, bool said, bool resume, DateTimeOffset startedAt)
+    /// <param name="rnd">RND 사이클을 켠 방(<see cref="Room.RndOn"/>) — 단추를 누를 사용자가 없으니, 곧 풀리는 한도면 저절로 잇게 예약해 둔다.</param>
+    internal static RoomCut? NextCut(RoomCut? cut, RunResult result, bool said, bool resume, DateTimeOffset startedAt, bool rnd)
     {
         var resumed = resume ? cut : null;
         if (result.NotStarted) return resumed is null ? cut : resumed with { Note = "잇지 못했어요: " + result.Error };
         if (result.Limit is { } limit && (said || cut is null))
-            return new RoomCut(NewCutId(), CutReason.Limit, resumed?.StartedAt ?? startedAt) { Window = limit.Window, ResetsAt = limit.ResetsAt };
+            return new RoomCut(NewCutId(), CutReason.Limit, resumed?.StartedAt ?? startedAt)
+            {
+                Window = limit.Window, ResetsAt = limit.ResetsAt,
+                ReserveAt = rnd && limit.ResetsAt is { } resets && resets - DateTimeOffset.Now <= RndCycle.LimitWait ? resets + ReserveDelay : null,
+            };
         if (resumed is not null && !result.Ok && !result.Cancelled) return resumed with { Note = "이어서 한 답도 끝나지 못했어요" };
         return said ? null : cut;
     }
@@ -77,7 +82,7 @@ public sealed partial class RoomHub
     private void SettleCut(Live live, RunResult result)
     {
         if (_disposed || live.CutSaved || live.Quiet || store.Get(live.Id) is not { } room) return;
-        var cut = NextCut(room.Cut, result, live.Said, live.Resuming, live.StartedAt);
+        var cut = NextCut(room.Cut, result, live.Said, live.Resuming, live.StartedAt, room.RndOn);
         if (cut != room.Cut && SaveCut(live, cut) is { } error) Notice(live, "끊긴 답 줄을 " + error);
     }
 

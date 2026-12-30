@@ -141,7 +141,7 @@ public sealed partial class RoomHub
                     LastError = result.Ok || result.Cancelled ? host.WriteError : result.Error,
                     Stopped = result.Cancelled && !closedByApp,
                     RunStartedAt = closedByApp ? r.RunStartedAt : null,
-                    Cut = closedByApp ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
+                    Cut = closedByApp ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt, r.RndOn),
                     CodexThread = lost ? null : outcome.Delivered ? outcome.ThreadId ?? r.CodexThread : r.CodexThread,
                     // 응답 없이 멈춘 턴: 새 스레드는 규칙을 이미 받았고(thread/start), 이어 가던 스레드는 안내를 받았는지 몰라 다음 말에 다시 붙인다
                     RulesHash = lost ? null : outcome.Delivered && thread is null ? hash : r.RulesHash,

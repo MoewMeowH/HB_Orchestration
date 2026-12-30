@@ -38,7 +38,7 @@ public sealed partial class RoomHub
                 {
                     if (!on) return r with { Project = false };
                     if (r is { CanProject: true, DeletedAt: null }) return r with { Project = true, Effort = ProjectRoom.Effort };
-                    why = "프로젝트는 앱 단계의 보통 방에서만 켤 수 있어요 (하위 방 · 예약 방 · 빠른 질문 · 워크트리 방 · RND 사이클을 켠 방은 안 돼요).";
+                    why = "프로젝트는 앱 단계의 보통 방에서만 켤 수 있어요 (하위 방 · 예약 방 · 빠른 질문 · 워크트리 방은 안 돼요).";
                     return r;
                 });
             }

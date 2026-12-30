@@ -56,6 +56,18 @@ public sealed partial class RoomHub
             return hub.ClaudeFull(RndCycle.LimitPercent, now) ?? DailyCalls.Take(Path.Combine(Options.DataFolder, "rnd.json"), RndCycle.MaxPerDay, now);
         }
 
+        public DateTimeOffset? ClaudeWait()
+        {
+            var now = DateTimeOffset.Now;
+            return hub.Limits?.ClaudeFreeAt(RndCycle.LimitPercent, now) is { } free && free - now <= RndCycle.LimitWait ? free.ToLocalTime() : null;
+        }
+
+        public void NoteWait(string text)
+        {
+            Notice(text);
+            Log?.Note(run.Room.Id, RoomNotes.LimitWaitTool, text);
+        }
+
         /// <summary>돌린 것과 결과는 방 기록에도 — 사용자가 돌아왔을 때 사이클이 왜 몇 분 멈췄는지 보이게 (알림은 다음 턴에 지워진다).</summary>
         public Task<string?> EnsureAgyAsync(CancellationToken aborted) => hub.Agy is not { } agy ? Task.FromResult<string?>(null)
             : agy.EnsureCheckedAsync(text => { Notice(text); Log?.Note(run.Room.Id, RoomNotes.AgyTool, text); }, aborted);

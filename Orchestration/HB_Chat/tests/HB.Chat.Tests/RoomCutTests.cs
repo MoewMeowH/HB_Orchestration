@@ -294,6 +294,24 @@ public sealed class RoomCutTests : IDisposable
         Assert.Equal((asked, told), (Now.AskedAt, RoomList.Reported(Now)));
     }
 
+    /// <summary>RND 사이클을 켠 방은 5시간 안에 풀리는 한도면 앱이 예약해 둔다 — 단추를 누를 사용자가 없다. 다른 방은 예약하지 않는다.</summary>
+    [Theory]
+    [InlineData(true, 3600, true)]
+    [InlineData(true, 6 * 3600, false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, 3600, false)]
+    public async Task Limit_InARndRoom_IsReserved(bool rnd, int? seconds, bool reserved)
+    {
+        _store.Update(_room.Id, r => r with { Level = PermissionLevel.App, Rnd = rnd });
+        var hub = await CutByLimit(seconds: seconds);
+        Assert.Equal(reserved ? Now.Cut!.ResetsAt!.Value.AddMinutes(1) : null, Now.Cut!.ReserveAt);
+        if (!reserved) return;
+        var ch = hub.Subscribe(_room.Id);
+        hub.RunReservations(Now.Cut.ReserveAt!.Value.AddSeconds(1));
+        Assert.StartsWith("앞 답이 구독 한도에", RoomRelay.Body((await Until(ch, "start")).Prompt!));
+        await Until(ch, "idle");
+    }
+
     /// <summary>예약하지 않으면 저절로 가지 않고, 예약하면 풀리고 1분 뒤 한 번만 간다.</summary>
     [Fact]
     public async Task Reservation_ContinuesOnce_AfterTheReset()
@@ -416,7 +434,7 @@ public sealed class RoomCutTests : IDisposable
         var first = DateTimeOffset.Now.AddHours(-5);
         var cut = new RoomCut("cut", CutReason.App, first);
         static RunResult Ended(bool ok, bool cancelled = false, LimitHit? limit = null) => new(ok, cancelled, ok ? null : "까닭", null, null, null, 0, 0, null) { Limit = limit };
-        RoomCut? Next(RunResult result, bool said = true, bool resume = true) => RoomHub.NextCut(cut, result, said, resume, DateTimeOffset.Now);
+        RoomCut? Next(RunResult result, bool said = true, bool resume = true) => RoomHub.NextCut(cut, result, said, resume, DateTimeOffset.Now, rnd: false);
 
         var failed = Next(Ended(false))!;
         Assert.Equal((cut.Id, true), (failed.Id, failed.Note is { Length: > 0 }));

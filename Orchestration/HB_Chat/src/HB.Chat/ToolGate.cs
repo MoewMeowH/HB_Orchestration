@@ -49,6 +49,12 @@ internal interface IGateHost
     /// <summary>RND 사이클이 카드 없이 부른 수를 하나 센다. 한도가 찼거나 오늘 몫을 다 썼으면 세지 않고 까닭.</summary>
     string? TakeRnd();
 
+    /// <summary>찬 Claude 한도가 기다릴 만한 때(<see cref="RndCycle.LimitWait"/>) 안에 풀리면 그때. 차지 않았거나 더 오래 걸리면 null.</summary>
+    DateTimeOffset? ClaudeWait();
+
+    /// <summary>한도를 기다린다는 알림 — 방 기록에도 남긴다.</summary>
+    void NoteWait(string text);
+
     /// <summary>지금 agy가 카나리를 통과했는지 보고, 아니면 돌리고 기다린다 (<see cref="AgyRelay.EnsureCheckedAsync"/>). 그래도 쓸 수 없으면 까닭.</summary>
     Task<string?> EnsureAgyAsync(CancellationToken aborted);
 
@@ -495,7 +501,10 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var request = new ApprovalRequest(ask.Tool, $"{card.Mode}\n{card.InputHead}", card.Reason) { Mode = card };
         if (IsRnd(card))
         {
+            // 기다린 뒤에는 그 사이 바뀐 스위치 · 모드 파일을 다시 본다
+            string? Again() => IsRnd(card) ? RndCycle.WhyCard(card, ModeCatalog.Read(workspace, host.Options.McpServer), ask.InputJson) : "기다리는 사이 스위치가 바뀜";
             var asks = RndCycle.WhyCard(card, list, ask.InputJson);
+            if (asks is null && await WaitClaudeAsync(card, aborted)) asks = Again();
             if (asks is null && UsesAgy(card, list))
             {
                 // 카드로 물어도 agy가 돌지 않으니 까닭만 남기고 거절한다 — 방이 요약을 쓰고 끝내게
@@ -504,8 +513,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
                     host.Denied(ask.Tool, request.Summary, $"agy를 쓸 수 없음: {noAgy}", $"{card.Mode}: {noAgy} — 카드 없이 거절");
                     return PermissionDecision.Deny($"agy(Gemini)를 쓸 수 없어 {card.Mode} 모드를 부르지 않았습니다: {noAgy} 같은 요청을 다시 보내지 말고, 사이클을 멈추고 이 까닭을 요약에 적으세요.");
                 }
-                // 몇 분 걸릴 수 있다 — 그 사이 바뀐 스위치 · 모드 파일을 다시 본다
-                asks = IsRnd(card) ? RndCycle.WhyCard(card, ModeCatalog.Read(workspace, host.Options.McpServer), ask.InputJson) : "agy를 확인하는 사이 스위치가 바뀜";
+                asks = Again();
             }
             if ((asks ?? host.TakeRnd()) is not { } why)
             {
@@ -521,6 +529,27 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (host.Store.Get(room.Id) is null) return PermissionDecision.Deny("이 방이 없어졌습니다 — 외부 에이전트를 부르지 않습니다.");
         return PermissionDecision.Allow(card.Apply(ask.InputJson, answer.Picks, answer.Call));
     }
+
+    /// <summary>
+    /// Claude 한도가 찼으면 풀릴 때까지 여기서 기다린다 — 카드는 한 시간이면 사라져, 밤에 한도가 차면 사이클이 거기서 끝난다.
+    /// 스위치를 끄면 바로 그만두고, 답을 멈추면 취소로 끝난다. 기다렸으면 true.
+    /// </summary>
+    private async Task<bool> WaitClaudeAsync(ModeCard card, CancellationToken aborted)
+    {
+        DateTimeOffset? told = null;
+        while (IsRnd(card) && host.ClaudeWait() is { } until)
+        {
+            // 풀리는 때는 받을 때마다 몇 초씩 다르다 — 다음 창까지 찼을 때만 다시 알린다
+            if (told is null || until - told > TimeSpan.FromMinutes(10)) host.NoteWait($"Claude 한도가 {RndCycle.LimitPercent:0}% 넘게 찼어요 — {until:HH:mm}에 풀리면 {card.Mode} 요청을 이어서 보내요. 먼저 보내려면 RND 사이클을 끄세요.");
+            told = until;
+            var left = until - DateTimeOffset.Now;
+            await Task.Delay(left <= TimeSpan.Zero ? TimeSpan.Zero : left < LimitPoll ? left : LimitPoll, aborted);
+        }
+        return told is not null;
+    }
+
+    /// <summary>기다리는 동안 스위치와 한도를 다시 보는 간격.</summary>
+    private static readonly TimeSpan LimitPoll = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// RND 사이클을 켠 방의 연구 모드(<see cref="RndCycle.Modes"/>)인지 — 스위치는 지금 방 값으로 본다 (도는 중에 꺼도 다음 요청부터 카드). "외부 요청 전에 묻기"도 켰으면 묻기가 이긴다.

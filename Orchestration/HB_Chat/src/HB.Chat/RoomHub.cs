@@ -1732,7 +1732,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
-                Cut = live is null || quiet ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
+                Cut = live is null || quiet ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt, r.RndOn),
                 RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)
                 Status = !quiet && result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,

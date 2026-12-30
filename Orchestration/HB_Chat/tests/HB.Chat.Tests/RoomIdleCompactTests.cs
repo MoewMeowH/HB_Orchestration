@@ -268,6 +268,7 @@ public sealed class RoomIdleCompactTests : IDisposable
         Assert.True(RoomHub.WorthCompacting(room));
         Assert.False(RoomHub.WorthCompacting(room with { ContextTokens = null }));
         Assert.False(RoomHub.WorthCompacting(room with { Rnd = true }));
+        Assert.True(RoomHub.WorthCompacting(room with { Rnd = true, Project = true }));
         Assert.False(RoomHub.WorthCompacting(room with { Engine = RoomEngines.Codex }));
         Assert.False(RoomHub.WorthCompacting(room with { DeletedAt = DateTimeOffset.Now }));
         var sub = room with { IsSub = true, Lead = "0123456789ab" };

@@ -54,6 +54,11 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.False(app.Store.Get(refused.Id)!.Rnd);
         }
 
+        var project = app.Store.Create("ws", PermissionLevel.App, "opus", null, shape: r => r with { Project = true });
+        Assert.Equal(HttpStatusCode.OK, await Set(project, true));
+        Assert.True(app.Store.Get(project.Id)! is { RndOn: true, ProjectOn: true });
+        app.Store.Update(project.Id, r => r with { Project = false }); // 이 앱을 함께 쓰는 다른 시험의 폴더에 프로젝트를 남기지 않는다
+
         var room = app.Store.Create("ws", PermissionLevel.App, "opus", null);
         Assert.Equal(HttpStatusCode.OK, await Set(room, true));
         async Task Level(string from, string to) => Assert.Equal(HttpStatusCode.OK,
@@ -80,5 +85,11 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Contains("RND_CYCLE.md", on);
         Assert.Contains("rnd_main · rnd_check", on);
         Assert.Contains($"하루 {RndCycle.MaxPerDay}번", on);
+
+        // 프로젝트의 "작업방에 나눈다"와 부딪히는 자리는 둘 다 켠 방에서만 정한다
+        const string both = "프로젝트의 총괄이기도 하다";
+        Assert.DoesNotContain(both, on);
+        Assert.DoesNotContain(both, RoomRules.For(PermissionLevel.App, terminal: true, project: true, workspace: "ws"));
+        Assert.Contains(both, RoomRules.For(PermissionLevel.App, terminal: true, rnd: true, project: true, workspace: "ws"));
     }
 }

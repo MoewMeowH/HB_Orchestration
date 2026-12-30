@@ -43,10 +43,10 @@ public sealed partial class RoomHub
     }
 
     /// <summary>
-    /// 요약해 둘 방인지. 더 말할 일이 없는 방(일을 마쳤다고 보고한 하위 방 · 예약 작업 방)은 요약해도 쓸 데가 없고, RND 방은 앞 바퀴의 결과를 되도록 오래 기억하게 둔다.
+    /// 요약해 둘 방인지. 더 말할 일이 없는 방(일을 마쳤다고 보고한 하위 방 · 예약 작업 방)은 요약해도 쓸 데가 없고, RND 방은 앞 바퀴의 결과를 되도록 오래 기억하게 둔다 (프로젝트이기도 하면 요약한다 — 사용자가 늘 말하는 방이라 답하는 도중의 압축이 더 나쁘다).
     /// </summary>
     internal static bool WorthCompacting(Room room) =>
-        room is { ContextTokens: > IdleCompactOver, IsCodexConductor: false, DeletedAt: null, RndOn: false, Unattended: false }
+        room is { ContextTokens: > IdleCompactOver, IsCodexConductor: false, DeletedAt: null, Unattended: false } and ({ RndOn: false } or { ProjectOn: true })
         && !(room.Role == RoomRole.Sub && room.Report is { Kind: not RoomReportKind.Blocked });
 
     /// <summary>요약했으면 방 기록에 한 줄 — 대화에 남는 /compact를 사용자가 보낸 것으로 읽지 않게.</summary>

@@ -2037,6 +2037,68 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Contains("\"count\":1", File.ReadAllText(count)); // 카드로 물은 것은 세지 않는다
     }
 
+    /// <summary>RND 방에서 Claude 한도가 찼을 때: 곧 풀리면 카드 없이 기다렸다 한 번만 보내고, 오래 걸리는 것이 하나라도 있으면 바로 카드로 묻는다.</summary>
+    [Fact]
+    public async Task Rnd_FullLimit_WaitsForTheReset_OrAsks()
+    {
+        var (room, ch) = RndRoom();
+        var frees = DateTimeOffset.Now.AddSeconds(4);
+        Limits(("five_hour", 95, frees), ("seven_day", 10, DateTimeOffset.Now.AddDays(1)));
+        var seen = await AskRnd(room, ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.True(DateTimeOffset.Now >= frees);
+        Assert.Contains($"{frees.ToLocalTime():HH:mm}에 풀리면", seen.Single(e => e.Kind == "notice").Text);
+        Assert.Contains("\"behavior\":\"allow\"", File.ReadAllText(Path.Combine(_dir, "asks.txt.out")));
+        Assert.Single(Log().Split('\n'), l => l.Contains(RoomNotes.LimitWaitTool)); // 돌아왔을 때 왜 늦었는지 보이게
+        Assert.Contains("\"count\":1", File.ReadAllText(Path.Combine(_options.DataFolder, "rnd.json")));
+
+        Limits(("five_hour", 95, DateTimeOffset.Now.AddSeconds(4)), ("seven_day", 95, DateTimeOffset.Now.AddHours(6)));
+        var card = (await AskRnd(room, ch, e => e.Kind is "approval" or "idle")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Single(Log().Split('\n'), l => l.Contains(RoomNotes.LimitWaitTool));
+    }
+
+    /// <summary>한도를 기다리는 동안 스위치를 끄면 곧 카드로 묻고, 답을 멈추면 보내지 않는다.</summary>
+    [Fact]
+    public async Task Rnd_WaitingForTheLimit_CanBeCalledOff()
+    {
+        var (room, ch) = RndRoom();
+        Limits(("five_hour", 95, DateTimeOffset.Now.AddHours(3)));
+        await AskRnd(room, ch, e => e.Kind == "notice");
+        _store.Update(room.Id, r => r with { Rnd = false });
+        var card = (await Until(ch, e => e.Kind is "approval" or "idle")).Last().Approval!;
+        Assert.Contains("스위치가 바뀜", card.Summary);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+
+        _store.Update(room.Id, r => r with { Rnd = true });
+        await AskRnd(room, ch, e => e.Kind == "notice");
+        _hub.Stop(room.Id);
+        Assert.DoesNotContain(await Until(ch, e => e.Kind == "idle"), e => e.Kind == "approval");
+        Assert.DoesNotContain("허용 (RND 자동", Log());
+        Assert.False(File.Exists(Path.Combine(_options.DataFolder, "rnd.json")));
+    }
+
+    private (Room Room, Channel<LiveEvent> Events) RndRoom()
+    {
+        var room = ModeRoom(PermissionLevel.App, ask: false);
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""");
+        return (_store.Update(room.Id, r => r with { Rnd = true }), _hub.Subscribe(room.Id));
+    }
+
+    private void Limits(params (string Name, double Percent, DateTimeOffset ResetsAt)[] windows) =>
+        _limits.SaveClaude(new RateLimitEvent([.. windows.Select(w => new LimitWindow(w.Name, w.Percent, w.ResetsAt, null))], null, null));
+
+    private async Task<List<LiveEvent>> AskRnd(Room room, Channel<LiveEvent> ch, Func<LiveEvent, bool> last)
+    {
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.Delete(asks + ".out");
+        File.WriteAllText(asks, RunModeName + "\t" + """{"mode":"rnd_main","input":"brief"}""" + "\n");
+        Assert.Null(_hub.Send(room.Id, "asks " + asks));
+        return await Until(ch, last);
+    }
+
     /// <summary>+ 요청 창에서 고른 rnd_main으로 시작한 실행: 고른 값을 채운 첫 카드만 묻고, 같은 실행의 다음 요청부터는 카드 없이.</summary>
     [Fact]
     public async Task Rnd_StartedFromRequestWindow_AsksOnlyOnce()

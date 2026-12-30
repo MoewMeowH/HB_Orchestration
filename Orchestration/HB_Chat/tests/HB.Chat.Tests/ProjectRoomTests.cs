@@ -77,7 +77,7 @@ public sealed class ProjectRoomTests : IDisposable
         foreach (var (name, change) in new (string, Func<Room, Room>)[]
                  {
                      ("명령 단계", r => r with { Level = PermissionLevel.Command }), ("Codex", r => r with { Engine = RoomEngines.Codex }), ("하위 방", r => r with { IsSub = true }),
-                     ("예약", r => r with { Schedule = new ScheduleMark("s", "r") }), ("빠른 질문", r => r with { Quick = true }), ("RND", r => r with { Rnd = true }),
+                     ("예약", r => r with { Schedule = new ScheduleMark("s", "r") }), ("빠른 질문", r => r with { Quick = true }),
                      ("워크트리", r => r with { Worktree = new WorktreeRef("x", _dir, null, "hbchat/x", "0", _dir, _dir) }),
                  })
         {
@@ -88,7 +88,7 @@ public sealed class ProjectRoomTests : IDisposable
 
         Assert.Null(_hub.SetProject(plain.Id, true));
         var on = new RoomStore(Path.Combine(_dir, "data", "rooms.json")).Get(plain.Id)!;
-        Assert.Equal((true, "medium", false), (on.ProjectOn, on.Effort, on.CanRnd));
+        Assert.Equal((true, "medium"), (on.ProjectOn, on.Effort));
 
         var second = App("둘째");
         Assert.Contains("'보통'", _hub.SetProject(second.Id, true));
@@ -102,6 +102,19 @@ public sealed class ProjectRoomTests : IDisposable
         Assert.False(_store.Get(plain.Id)!.Restored().Project);
         Assert.Null(_hub.SetProject(second.Id, false));
         Assert.False(_store.Get(second.Id)!.Project);
+    }
+
+    /// <summary>RND 사이클과는 어느 쪽을 먼저 켜도 함께 켜지고, 한쪽을 꺼도 다른 쪽은 남는다.</summary>
+    [Fact]
+    public void Switch_WorksTogetherWithRnd()
+    {
+        var room = App("연구", r => r with { Rnd = true });
+        Assert.Null(_hub.SetProject(room.Id, true));
+        var both = _store.Get(room.Id)!;
+        Assert.Equal((true, true, true), (both.ProjectOn, both.RndOn, both.CanRnd));
+        Assert.Null(_hub.SetProject(room.Id, false));
+        Assert.True(_store.Get(room.Id)!.RndOn);
+        Assert.True(Project().CanRnd);
     }
 
     /// <summary>/clear로 만든 새 방이 프로젝트를 잇고, 폴더에는 여전히 하나다.</summary>

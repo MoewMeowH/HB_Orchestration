@@ -6,7 +6,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// RND 사이클 (<see cref="Room.RndOn"/>): 사용자가 없어도 한 주제를 이어 가게, 켠 방의 <see cref="Modes"/> 요청만 카드 없이 허용한다.
-/// 나머지는 자동 압축을 늦추고(<see cref="ContextUse.Window"/>) 멈추는 조건을 방 규칙에 넣는 것(<see cref="RoomRules"/>)이다.
+/// 나머지는 자동 압축을 늦추고(<see cref="ContextUse.Window"/>), 한도에 끊긴 답을 풀리면 잇게 예약하고(<see cref="RoomHub.NextCut"/>), 멈추는 조건을 방 규칙에 넣는 것(<see cref="RoomRules"/>)이다.
 /// 실수로 끝없이 도는 것을 막는 장치이지 보안 경계는 아니다 — 앱 단계 방은 원래 명령을 자유롭게 돌린다.
 /// </summary>
 public static partial class RndCycle
@@ -17,8 +17,11 @@ public static partial class RndCycle
     /// <summary>모든 방 · 두 모드를 합쳐 하루에 카드 없이 허용하는 수.</summary>
     public const int MaxPerDay = 20;
 
-    /// <summary>Claude 5시간 · 7일 한도를 이만큼 썼으면 카드로 묻는다 (%).</summary>
+    /// <summary>Claude 5시간 · 7일 한도를 이만큼 썼으면 부르지 않는다 (%). <see cref="LimitWait"/> 안에 풀리면 기다렸다 부르고, 아니면 카드로 묻는다.</summary>
     public const double LimitPercent = 90;
+
+    /// <summary>한도가 이 안에 풀리면 사용자 없이 기다린다 — 5시간 한도는 늘, 7일 한도는 끝 무렵에만. 카드는 기다리다 사라져 사이클이 끝난다.</summary>
+    public static readonly TimeSpan LimitWait = TimeSpan.FromHours(5);
 
     /// <summary>켠 방의 자동 압축 창 (토큰). 앞 바퀴의 결과를 더 오래 기억하게 기본 설정보다 넓다.</summary>
     public const int AutoCompactWindow = 400_000;

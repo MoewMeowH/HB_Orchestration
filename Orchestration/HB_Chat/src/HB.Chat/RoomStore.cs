@@ -81,9 +81,9 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Rnd { get; init; }
 
-    /// <summary>RND 사이클을 켤 수 있는 방: 앱 단계의 보통 Claude 방 (하위 방 · 예약 방 아님).</summary>
+    /// <summary>RND 사이클을 켤 수 있는 방: 앱 단계의 보통 Claude 방 (하위 방 · 예약 방 아님). 프로젝트와 함께 켤 수 있다.</summary>
     [JsonIgnore]
-    public bool CanRnd => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null && !Project;
+    public bool CanRnd => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null;
 
     [JsonIgnore]
     public bool RndOn => Rnd && CanRnd;
@@ -106,7 +106,7 @@ public sealed record Room
 
     /// <summary>프로젝트를 켤 수 있는 방: 앱 단계의 보통 Claude 방. 작업방의 워크트리는 원래 폴더에서 갈라지므로 워크트리 방은 아니다.</summary>
     [JsonIgnore]
-    public bool CanProject => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null && !Quick && Worktree is null && !Rnd;
+    public bool CanProject => Level == PermissionLevel.App && Engine is null && !IsSub && Schedule is null && !Quick && Worktree is null;
 
     [JsonIgnore]
     public bool ProjectOn => Project && CanProject;

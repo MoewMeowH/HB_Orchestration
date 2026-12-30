@@ -335,7 +335,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
-        if (on && !room.CanRnd) return BadRequest("RND 사이클은 앱 단계의 보통 방에서만 쓸 수 있어요 (하위 방 · 예약 방 · 프로젝트는 안 돼요).");
+        if (on && !room.CanRnd) return BadRequest("RND 사이클은 앱 단계의 보통 방에서만 쓸 수 있어요 (하위 방 · 예약 방은 안 돼요).");
         return Change(id, r => r with { Rnd = on && r.CanRnd }, "RND 사이클을 바꾸지 못했어요");
     }
 
