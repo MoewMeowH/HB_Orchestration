@@ -11,9 +11,9 @@
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
 | `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 |
-| `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (codex-cli 0.177.3 이상) |
+| `codex_cli_astra63` | codex | gpt-6.3-astra | `rnd_main` · `rnd_check`, 그 밖에는 교체용 (codex-cli 0.177.3 이상) |
 | `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 ([작업 모드](#작업-모드-work)) |
-| `agy_cli_neon` | agy | gemini-4-neon-high | `review_main` 둘째 검토자 · `crash_main` · preflight B · `preflight_check` |
+| `agy_cli_neon` | agy | gemini-4-neon-high | `review_main` 둘째 검토자 · `crash_main` · preflight B · `preflight_check` · `rnd_check` |
 | `agy_cli_helium` | agy | gemini-helium-medium | `design_main` · `design_high` · `rnd_main` · `work_order_main` |
 
 - codex는 ChatGPT 구독, agy는 Google 구독의 한도를 씁니다. 다 차면 대체 없이 실패합니다. codex는 `[실패] Quota`, agy는 `[실패] Client`("agy가 실패했습니다")로 보입니다.

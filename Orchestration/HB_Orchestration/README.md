@@ -23,7 +23,7 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 | 설계 결정 | `design_lite` · `design_main` · `design_high` | 비평 → 반박 · 논리 검증 → 다회차 토론 후 판정 |
 | 성능 점검 | `review_main` + `kind=perf` | 핫패스 · 할당 · 동기화 위주 검토 |
 | 기능 · 도구 조사 | `research_main` | 지휘자가 모은 웹 자료로 후보를 추천하고 적용 가능성 판단 (에이전트는 웹 검색을 하지 않음) |
-| 연구 점검 | `rnd_main` | 실험 조건서를 두 회사 모델이 따로 보고(반례 · 다른 시선) 서로 한 번씩 반박 |
+| 연구 점검 | `rnd_main` · `rnd_check` | 실험 조건서를 두 회사 모델이 따로 보고(반례 · 다른 시선) 한 번 반박 → 고친 조건서를 고정하기 전에 둘이 한 번 더 점검 |
 | 크래시 조사 | `crash_main` · `crash_check` | 원인 분류와 검색할 목록 (검색 · 종합은 지휘자) → 종합안을 한 번 더 평가 |
 | 큰 작업 사전 점검 | `preflight_*` | 반박 · 위험 · 성능을 동시에 보고 확정 사항을 정리 |
 | 작업 지시서 검토 | `work_order_main` | `/work-order`가 만든 지시서 초안 검토 |

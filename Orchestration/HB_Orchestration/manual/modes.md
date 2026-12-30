@@ -16,7 +16,8 @@
 | `design_main` | 설계 반박 뒤 논리 검증 | Rebuttal sol → LogicCheck helium | `/mode` |
 | `design_high` | 설계 토론 (2회차까지) | Rebuttal sol ⇄ Proponent helium → Judge sol | `/mode` |
 | `research_main` | 기능 · 도구 후보 조사. 웹 검색은 하지 않음 | Scout sol → Feasibility sol | `/mode` |
-| `rnd_main` ★ | 연구 한 바퀴의 점검. 서로 안 보고 답한 뒤 한 번씩 반박 | RndCounter sol \| RndLens helium 동시 → RndRebutLens sol \| RndRebutCounter helium 동시 | HB_Chat의 RND 사이클 방 |
+| `rnd_main` ★ | 연구 한 바퀴의 점검. 서로 안 보고 답한 뒤 반례 쪽이 한 번 반박 | RndCounter astra \| RndLens helium 동시 → RndRebutLens astra | HB_Chat의 RND 사이클 방 |
+| `rnd_check` ★ | 연구 조건서를 고정하기 전의 마지막 점검. 서로 안 보고 답함 | RndCheck astra \| neon 동시 | HB_Chat의 RND 사이클 방 |
 | `crash_main` ★ | 크래시 원인 후보 | CrashTriage neon | `/mode` |
 | `crash_check` ★ | 크래시 결론 확인 | CrashReview sol | `/mode` |
 | `work_order_main` ★ | 작업 지시서 검토 | WorkOrderCheck sol \| helium 동시 | `/work-order` |
@@ -27,7 +28,7 @@
 | `work_main` | 실제 작업 폴더에 직접 씀 | WorkerWork codex_cli_work | `/mode` ([작업 모드](#작업-모드-work_main--work_revert)) |
 
 - ★ = `ownReview`가 필수인 모드.
-- sol = `codex_cli_sol`, neon · helium = `agy_cli_neon` · `agy_cli_helium`. agy는 HB_Chat에서 agy를 켠 방에서만 돌고 이미지를 받지 못합니다.
+- sol = `codex_cli_sol`, astra = `codex_cli_astra63`, neon · helium = `agy_cli_neon` · `agy_cli_helium`. agy는 HB_Chat에서 agy를 켠 방에서만 돌고 이미지를 받지 못합니다.
 
 ### 예전 이름
 

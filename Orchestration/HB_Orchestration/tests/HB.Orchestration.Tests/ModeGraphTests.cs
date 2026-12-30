@@ -190,12 +190,18 @@ public sealed class ModeGraphTests
         Assert.DoesNotContain("### 2. R", result);
     }
 
-    /// <summary>기본 modes.json의 rnd_main: 두 답은 서로 안 보고, 반박 둘은 요청과 두 답을 본다. 방에는 반박만 돌아온다.</summary>
+    /// <summary>기본 modes.json에서 연구 모드의 두 회사를 가짜 에이전트 a1(Codex) · a2(Gemini)로 바꾼 것.</summary>
+    private static ModeRunnerHarness RndHarness()
+    {
+        var template = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Orchestration.Mcp", "modes.json")));
+        return new ModeRunnerHarness(template.Replace("\"codex_cli_astra63\"", "\"a1\"").Replace("\"agy_cli_helium\"", "\"a2\"").Replace("\"agy_cli_neon\"", "\"a2\""), withFallbackAgent: true);
+    }
+
+    /// <summary>기본 modes.json의 rnd_main: 두 답은 서로 안 보고, 반박은 요청과 두 답을 본다. 방에는 반박만 돌아온다.</summary>
     [Fact]
     public async Task Template_rnd_main_answers_blind_then_rebuts_once()
     {
-        var template = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Orchestration.Mcp", "modes.json")));
-        using var h = new ModeRunnerHarness(template.Replace("\"codex_cli_sol\"", "\"a1\"").Replace("\"agy_cli_helium\"", "\"a2\""), withFallbackAgent: true);
+        using var h = RndHarness();
 
         Assert.Contains("ownReview", await h.Run("rnd_main"));
         Assert.Equal((0, 0), (h.Client.Calls, h.FallbackClient.Calls));
@@ -203,16 +209,34 @@ public sealed class ModeGraphTests
         var result = await h.Run("rnd_main", ownReview: "지휘자 예상 수치");
 
         const string both = "## 요청\n요청\n\n## 앞 단계 결과\n### 1. RndCounter\n응답\n\n### 2. RndLens\n대체 응답";
-        Assert.Equal(["## 요청\n요청", "## 요청\n요청", both, both], Prompts(h));
-        Assert.Equal(["a1", "a2", "a1", "a2"], h.Records().Select(r => r.Agent!)); // 반박은 상대의 답을 — 3단계가 sol, 4단계가 helium
-        Assert.Equal(["RndCounter", "RndLens", "RndRebutLens", "RndRebutCounter"], h.Records().Select(r => r.Role!));
+        Assert.Equal(["## 요청\n요청", "## 요청\n요청", both], Prompts(h));
+        Assert.Equal(["a1", "a2", "a1"], h.Records().Select(r => r.Agent!)); // 반박은 반례를 낸 쪽이 상대의 답을
+        Assert.Equal(["RndCounter", "RndLens", "RndRebutLens"], h.Records().Select(r => r.Role!));
         Assert.Contains("### 3. RndRebutLens", result);
-        Assert.Contains("### 4. RndRebutCounter", result);
         Assert.DoesNotContain("### 1. ", result);
         Assert.DoesNotContain("### 2. ", result);
-        // sol에 작업 폴더 사본을 주면 연구 노트에서 앞 의견을 읽는다 — 자료는 요청 글로만
+        // Codex에 작업 폴더 사본을 주면 연구 노트에서 앞 의견을 읽는다 — 자료는 요청 글로만
         var steps = h.Planner.Find("rnd_main").Found!.Mode.Steps;
         Assert.All(steps.Where(s => s.Agent == "a1"), s => Assert.Equal(CodexMaterial.Prompt, s.CodexMaterial));
+    }
+
+    /// <summary>기본 modes.json의 rnd_check: 두 회사가 같은 역할로 요청만 보고 답하고, 방에는 둘 다 온다.</summary>
+    [Fact]
+    public async Task Template_rnd_check_asks_both_blind_and_returns_both()
+    {
+        using var h = RndHarness();
+
+        Assert.Contains("ownReview", await h.Run("rnd_check"));
+        Assert.Equal((0, 0), (h.Client.Calls, h.FallbackClient.Calls));
+
+        var result = await h.Run("rnd_check", ownReview: "아는 남은 허점");
+
+        Assert.Equal(["## 요청\n요청", "## 요청\n요청"], Prompts(h));
+        Assert.Equal(["RndCheck", "RndCheck"], h.Records().Select(r => r.Role!));
+        Assert.Equal(["a1", "a2"], h.Records().Select(r => r.Agent!).Order());
+        Assert.Contains("### 1. RndCheck", result);
+        Assert.Contains("### 2. RndCheck", result);
+        Assert.Equal(CodexMaterial.Prompt, h.Planner.Find("rnd_check").Found!.Mode.Steps.Single(s => s.Agent == "a1").CodexMaterial);
     }
 
     [Fact]
