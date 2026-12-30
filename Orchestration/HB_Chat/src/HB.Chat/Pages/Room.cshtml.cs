@@ -460,7 +460,7 @@ public sealed partial class RoomModel(
 
     /// <summary>
     /// /clear · /reset · /new (<see cref="SlashCommands"/>): 같은 작업 폴더 · 단계 · 모델 · 강도에 연결 · 스티커 설정을 이어받은 새 방.
-    /// 대화는 이어받지 않고 이전 방은 그대로 남는다. 제목은 비워 둔다 (첫 말로). 실행 중이면 거절.
+    /// 대화는 이어받지 않고(방 메모는 이어받는다) 이전 방은 그대로 남는다. 제목은 비워 둔다 (첫 말로). 실행 중이면 거절.
     /// </summary>
     public IActionResult OnPostNewSession(string id)
     {
@@ -478,6 +478,7 @@ public sealed partial class RoomModel(
             if (fresh is null) return BadRequest($"새 방을 만들지 못했어요: {refused}");
             hub.MoveRelation(id, fresh.Id);
             hub.MoveTodos(id, fresh.Id);
+            memos.Copy(id, fresh.Id); // 방 메모도 — 대화가 없는 새 방이 이어 갈 것을 안다
             hub.CloseSideAsk(id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });

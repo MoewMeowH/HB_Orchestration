@@ -75,6 +75,8 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         var report = new RoomReport("r1", RoomReportKind.Done, "보고", DateTimeOffset.Now);
         app.Store.Update(lead.Id, r => r with { WakeOff = true, ReportsStopped = true });
         app.Store.Update(sub.Id, r => r with { IsSub = true, Lead = lead.Id, Report = report });
+        var memos = app.Services.GetRequiredService<RoomMemos>();
+        Assert.Null(memos.Write(lead.Id, "기다림: 사용자 확인"));
 
         var before = app.Store.All().Select(r => r.Id).ToHashSet();
         Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{sub.Id}?handler=Fork"));
@@ -92,6 +94,7 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{lead.Id}?handler=NewSession"));
         var freshLead = Assert.Single(app.Store.All(), r => !before.Contains(r.Id));
         Assert.Equal((RoomRole.Normal, true), (freshLead.Role, freshLead.WakeOff));
+        Assert.Equal(("기다림: 사용자 확인", "기다림: 사용자 확인"), (memos.Read(freshLead.Id)?.Text, memos.Read(lead.Id)?.Text)); // 방 메모는 새 방에도, 옛 방에도
         Assert.Equal((freshLead.Id, report), (app.Store.Get(fresh.Id)!.Lead, app.Store.Get(fresh.Id)!.Report));
         Assert.Null(app.Store.Get(old.Id)!.Lead);
         Assert.True(freshLead.ReportsStopped);
