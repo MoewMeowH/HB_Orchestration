@@ -120,10 +120,10 @@ public sealed class DashboardLookTests : IDisposable
     [Fact]
     public void Adoption_rate_adds_the_rows_up_before_dividing()
     {
-        var rate = NavInfo.Rate([new VerdictRow("a") { Adopted = 9, Rejected = 1 }, new VerdictRow("b") { Partial = 2, Rejected = 8, Deferred = 50 }]);
+        var rate = VerdictStats.Rate([new VerdictRow("a") { Adopted = 9, Rejected = 1 }, new VerdictRow("b") { Partial = 2, Rejected = 8, Deferred = 50 }]);
 
         Assert.Equal((9 + 2 * Verdicts.PartialWeight) / 20, rate!.Value, 3);
-        Assert.Null(NavInfo.Rate([]));
+        Assert.Null(VerdictStats.Rate([]));
     }
 
     [Theory]

@@ -55,22 +55,9 @@ public sealed class NavInfo(CallLogCache log, VerdictLogCache verdicts, Subagent
         var week = DateTimeOffset.Now.AddDays(-7);
         return new Counts(
             Runs: calls.Count == 0 ? null : calls.Where(c => c.Timestamp >= week).Select(c => c.RunId ?? c.Id).Distinct().Count(),
-            Adoption: Try(() => Rate(VerdictStats.Build(verdicts.Latest, calls, DateTimeOffset.Now.AddDays(-30)).ByAgent)),
+            Adoption: Try(() => VerdictStats.Rate(VerdictStats.Build(verdicts.Latest, calls, DateTimeOffset.Now.AddDays(-30)).ByAgent)),
             Unrecorded: subagents.UnrecordedRecent(calls),
             Modes: Try<int?>(() => modes.Load().Typed.Modes.Count));
-    }
-
-    /// <summary>여러 줄을 합친 채택률.</summary>
-    public static double? Rate(IEnumerable<VerdictRow> rows)
-    {
-        var all = new VerdictRow("");
-        foreach (var r in rows)
-        {
-            all.Adopted += r.Adopted;
-            all.Partial += r.Partial;
-            all.Rejected += r.Rejected;
-        }
-        return all.Rate;
     }
 
     private T? Try<T>(Func<T?> read)

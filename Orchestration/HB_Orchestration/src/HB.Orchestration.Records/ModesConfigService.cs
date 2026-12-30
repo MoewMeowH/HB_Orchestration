@@ -172,17 +172,18 @@ public sealed partial class ModesConfigService(IOptions<RecordReadOptions> optio
     /// MCP appsettings의 Orchestration 섹션. 첨부 보기의 전송 금지 패턴·이미지 상한에 쓴다 (modes.json이 없어도 동작).
     /// 설정을 찾지 못하거나 읽지 못하면 기본값 (내장 금지 패턴은 항상 적용됨).
     /// </summary>
-    public OrchestrationOptions McpOptionsOrDefault()
+    public OrchestrationOptions McpOptionsOrDefault() => McpOptions() ?? new();
+
+    /// <summary>MCP appsettings의 Orchestration 섹션. 설정을 찾지 못하거나 읽지 못하면 null.</summary>
+    public OrchestrationOptions? McpOptions()
     {
         try
         {
-            var dir = McpConfigDir;
-            var settings = dir is null ? null : Path.Combine(dir, "appsettings.json");
-            return settings is not null && File.Exists(settings) ? ReadMcpOptions(settings) ?? new() : new();
+            return SettingsPath() is { } settings ? ReadMcpOptions(settings) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or InvalidOperationException)
         {
-            return new();
+            return null;
         }
     }
 

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 namespace HB.Orchestration.Records;
 
 /// <summary>
-/// 호출 기록 전체 (최신순). 파일이 바뀌었을 때만 다시 읽는다 (자동 새로고침마다 전체를 다시 읽지 않게).
+/// 호출 기록 전체 (최신순). 파일이 바뀌었을 때만, 덧붙은 줄만 읽는다 (기록이 수십 MB라 통째로 다시 읽으면 화면이 1초 넘게 기다린다).
 /// 기록은 불변 record라 여러 요청이 같은 목록을 함께 봐도 된다.
 /// 끊긴 호출에는 추정 사용량을 채운다 (<see cref="UsageEstimator.Apply"/>).
 /// </summary>
@@ -14,6 +14,8 @@ public sealed class CallLogCache(IOptions<RecordReadOptions> options, ILogger<Ca
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(5);
 
     private readonly Lock _gate = new();
+    private readonly List<CallRecord> _read = []; // 읽은 그대로, 파일 순서
+    private CallLog.Mark? _end;
     private string? _stamp;
     private IReadOnlyList<CallRecord> _cached = [];
     private long _lastSweepTicks;
@@ -27,12 +29,16 @@ public sealed class CallLogCache(IOptions<RecordReadOptions> options, ILogger<Ca
 
             lock (_gate)
             {
-                // 읽기 전에 Stamp를 잡는다: 읽는 도중 기록이 붙으면 다음 요청에서 Stamp가 달라 다시 읽는다.
+                // 읽기 전에 Stamp를 잡는다: 읽는 도중 기록이 붙으면 다음 요청에서 Stamp가 달라 이어 읽는다.
                 // 잠금 안에서 잡는다: 기다리는 동안 다른 요청이 새 기록까지 읽었으면 그대로 쓴다.
                 var stamp = StampOf(path);
                 if (stamp == _stamp) return _cached;
                 // 파일 순서는 대략 시각 순서지만 Lost 기록은 원래 시작 시각을 단 채 늦게 붙는다 → 시각순으로 맞춘다 (같은 시각은 파일 역순 유지).
-                _cached = UsageEstimator.Apply(CallLog.ReadAll(path)).OrderByDescending(r => r.Timestamp).ToList();
+                var (records, end, reset) = CallLog.ReadFrom(path, _end);
+                if (reset) _read.Clear();
+                _read.AddRange(records);
+                _end = end;
+                _cached = UsageEstimator.Apply([.. Enumerable.Reverse(_read)]).OrderByDescending(r => r.Timestamp).ToList();
                 _stamp = stamp;
                 return _cached;
             }

@@ -1,9 +1,9 @@
-using HB.Orchestration.Records;
+using Microsoft.Extensions.Hosting;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>
-/// 호출 기록이 바뀌면 화면이 묻기 전에 읽어 둔다 — 바뀐 파일을 처음 여는 데 0.5초 넘게 걸려, 호출이 끝난 직후의 화면이 그만큼 멈춘다.
+/// 호출 기록이 바뀌면 화면이 묻기 전에 읽어 둔다 — 바뀐 파일을 처음 여는 쪽은 백신 검사를 기다려(24MB에 1초쯤), 호출이 끝난 뒤의 화면이 그만큼 멈춘다.
 /// 실패해도 화면은 그때 읽으므로 로그만 남긴다.
 /// </summary>
 public sealed class CallLogWarmup(CallLogCache log, ILogger<CallLogWarmup> logger) : BackgroundService

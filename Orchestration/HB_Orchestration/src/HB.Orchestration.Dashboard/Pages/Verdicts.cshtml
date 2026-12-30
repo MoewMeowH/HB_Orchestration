@@ -5,7 +5,7 @@
     ViewData["Title"] = "HB Orchestration · 판정";
     ViewData["Live"] = true;
     var s = Model.Summary;
-    var overall = NavInfo.Rate(s.ByAgent);
+    var overall = VerdictStats.Rate(s.ByAgent);
     static string Width(int part, int whole) => (whole == 0 ? 0 : part * 100.0 / whole).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
     static string BadgeOf(string verdict) => verdict switch
     {

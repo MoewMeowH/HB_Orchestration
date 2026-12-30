@@ -17,6 +17,9 @@ public enum ImageMatch { Same, Changed, Missing, NotImage }
 public sealed record AttachmentTarget(string Display, string? FullPath, string? Error, int? StartLine, int? EndLine, string? RecordedSha12)
 {
     public bool CanOpen => Error is null && FullPath is not null;
+
+    /// <summary>경로의 기준 폴더 — 기록의 ProjectDir이나 추가 루트.</summary>
+    public string? Root { get; init; }
 }
 
 /// <summary>
@@ -63,7 +66,7 @@ public static class Attachments
             return new AttachmentTarget(path, null, "기록에 프로젝트 폴더가 없습니다.", start, end, sha12);
 
         var (full, error) = SafePath.Resolve(relative, baseDir, denyPatterns, SafePath.Access.Read);
-        return new AttachmentTarget(path, full, error, start, end, sha12);
+        return new AttachmentTarget(path, full, error, start, end, sha12) { Root = baseDir };
     }
 
     /// <summary>"docs/a.png (512x288, 41,234B, sha256:0123456789ab)" → (경로, sha 앞 12자). 형식이 다르면 (원문, null).</summary>

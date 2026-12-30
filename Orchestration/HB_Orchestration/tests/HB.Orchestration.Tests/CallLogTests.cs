@@ -94,7 +94,7 @@ public sealed class CallLogTests : IDisposable
     public async Task ReadFrom_ReadsAppendedCompleteLines_ResetsWhenShorter()
     {
         await CallLog.AppendAsync(Record("a", DateTimeOffset.Now), Log);
-        var (first, end, reset) = CallLog.ReadFrom(Log, 0);
+        var (first, end, reset) = CallLog.ReadFrom(Log, null);
         Assert.Equal(["a"], first.Select(r => r.Id));
         Assert.False(reset);
 
@@ -103,7 +103,7 @@ public sealed class CallLogTests : IDisposable
         File.AppendAllText(Log, """{"id":"half""");
         var (second, end2, _) = CallLog.ReadFrom(Log, end);
         Assert.Equal(["b"], second.Select(r => r.Id));
-        Assert.Equal(new FileInfo(Log).Length - """{"id":"half""".Length, end2);
+        Assert.Equal(new FileInfo(Log).Length - """{"id":"half""".Length, end2.Offset);
 
         // 다시 쓰여 짧아졌으면 처음부터
         File.WriteAllText(Log, "");
@@ -111,5 +111,18 @@ public sealed class CallLogTests : IDisposable
         var (third, _, reset3) = CallLog.ReadFrom(Log, end2);
         Assert.True(reset3);
         Assert.Equal(["c"], third.Select(r => r.Id));
+    }
+
+    /// <summary>편집기로 저장해 BOM이 붙은 파일도 첫 줄을 잃지 않는다.</summary>
+    [Fact]
+    public async Task ReadFrom_SkipsBom()
+    {
+        await CallLog.AppendAsync(Record("a", DateTimeOffset.Now), Log);
+        File.WriteAllText(Log, File.ReadAllText(Log), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var (records, end, _) = CallLog.ReadFrom(Log, null);
+        Assert.Equal("a", Assert.Single(records).Id);
+
+        await CallLog.AppendAsync(Record("b", DateTimeOffset.Now), Log);
+        Assert.Equal("b", Assert.Single(CallLog.ReadFrom(Log, end).Records).Id);
     }
 }

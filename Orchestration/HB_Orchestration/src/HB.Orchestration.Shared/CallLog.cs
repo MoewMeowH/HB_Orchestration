@@ -324,26 +324,34 @@ public static class CallLog
         return result;
     }
 
+    /// <summary>어디까지 읽었는지. Tail은 Offset 바로 앞의 글 — 그 자리의 글이 달라졌으면 덧붙은 것이 아니라 다시 쓰인 파일이다.</summary>
+    public sealed record Mark(long Offset, byte[] Tail);
+
+    private const int TailBytes = 4096;
+
     /// <summary>
-    /// offset 바이트부터 끝난 줄(\n까지)만 파일 순서대로 읽는다 — 덧붙은 기록만 따라 읽기 (HB_Chat 외부 에이전트 말풍선).
-    /// End는 다음에 읽을 위치(쓰는 도중인 마지막 줄은 다음에). 깨진 줄은 건너뛴다. 파일이 offset보다 짧으면(압축 등으로 다시 쓰임) Reset이고 처음부터 읽은 결과다.
+    /// from 뒤의 끝난 줄(\n까지)만 파일 순서대로 읽는다 — 덧붙은 기록만 따라 읽기 (HB_Chat 외부 에이전트 말풍선 · 대시보드 기록). null이면 처음부터.
+    /// End는 다음에 읽을 위치(쓰는 도중인 마지막 줄은 다음에). 깨진 줄은 건너뛴다.
+    /// 파일이 from보다 짧거나 그 앞의 글이 다르면(압축 · 백업 되돌리기로 다시 쓰임) Reset이고 처음부터 읽은 결과다.
     /// </summary>
-    public static (List<CallRecord> Records, long End, bool Reset) ReadFrom(string path, long offset)
+    public static (List<CallRecord> Records, Mark End, bool Reset) ReadFrom(string path, Mark? from)
     {
         var result = new List<CallRecord>();
-        if (!File.Exists(path)) return (result, 0, offset > 0);
+        if (!File.Exists(path)) return (result, new(0, []), from is { Offset: > 0 });
 
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        var reset = offset > fs.Length || offset < 0;
-        if (reset) offset = 0;
+        var reset = from is { Offset: > 0 } && (from.Offset > fs.Length || !TailAt(fs, from.Offset).AsSpan().SequenceEqual(from.Tail));
+        var offset = reset ? 0 : from?.Offset ?? 0;
         fs.Seek(offset, SeekOrigin.Begin);
-        using var tail = new MemoryStream();
+        using var tail = new MemoryStream((int)(fs.Length - offset));
         fs.CopyTo(tail);
         var bytes = tail.GetBuffer().AsSpan(0, (int)tail.Length);
         var complete = bytes.LastIndexOf((byte)'\n') + 1;
-        foreach (var range in bytes[..complete].Split((byte)'\n'))
+        var lines = bytes[..complete];
+        if (offset == 0 && lines.StartsWith("\uFEFF"u8)) lines = lines[3..]; // 편집기로 저장한 파일의 BOM
+        foreach (var range in lines.Split((byte)'\n'))
         {
-            var line = bytes[range];
+            var line = lines[range];
             if (line.Trim(" \r\t"u8).IsEmpty) continue;
             try
             {
@@ -354,7 +362,15 @@ public static class CallLog
                 // 깨진 줄은 무시 (ReadAll과 같음)
             }
         }
-        return (result, offset + complete, reset);
+        return (result, new(offset + complete, TailAt(fs, offset + complete)), reset);
+    }
+
+    private static byte[] TailAt(FileStream fs, long end)
+    {
+        var tail = new byte[Math.Min(end, TailBytes)];
+        fs.Position = end - tail.Length;
+        fs.ReadExactly(tail);
+        return tail;
     }
 
     /// <summary>since 이후 기록만, 최신순. 파일 끝에서부터 읽다가 충분히 오래된 기록이 나오면 멈춘다 (오늘 사용량 같은 집계용).</summary>

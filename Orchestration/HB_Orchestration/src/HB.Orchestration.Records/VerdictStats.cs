@@ -234,6 +234,19 @@ public static class VerdictStats
         };
     }
 
+    /// <summary>여러 줄을 합친 채택률.</summary>
+    public static double? Rate(IEnumerable<VerdictRow> rows)
+    {
+        var all = new VerdictRow("");
+        foreach (var r in rows)
+        {
+            all.Adopted += r.Adopted;
+            all.Partial += r.Partial;
+            all.Rejected += r.Rejected;
+        }
+        return all.Rate;
+    }
+
     /// <summary>한 실행의 판정 (호출 상세 화면용). 단계 순서, Claude만 지적은 맨 뒤.</summary>
     public static List<VerdictView> ForRun(IReadOnlyList<VerdictRecord> latest, IReadOnlyList<CallRecord> runCalls, string runId)
     {

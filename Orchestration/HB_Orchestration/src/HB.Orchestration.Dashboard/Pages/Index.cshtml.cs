@@ -79,7 +79,7 @@ public sealed class IndexModel(IOptions<RecordReadOptions> options, CallLogCache
 
     /// <summary>제공사별 호출 수 (많은 순).</summary>
     public List<(string Provider, int Count)> ProviderShare =>
-        Calls.GroupBy(ProviderOf).Select(g => (g.Key, g.Count())).OrderByDescending(g => g.Item2).ToList();
+        Calls.GroupBy(CallQuery.ProviderOf).Select(g => (g.Key, g.Count())).OrderByDescending(g => g.Item2).ToList();
 
     public long TotalIn => Calls.Sum(c => c.InputTokens ?? 0);
     public long TotalCached => Calls.Sum(c => c.CachedInputTokens ?? 0);
@@ -137,7 +137,7 @@ public sealed class IndexModel(IOptions<RecordReadOptions> options, CallLogCache
     {
         var all = log.All;
         ToolNames = all.Select(c => c.Tool).Distinct().Order().ToList();
-        ProviderNames = all.Select(ProviderOf).Distinct().Order().ToList();
+        ProviderNames = all.Select(CallQuery.ProviderOf).Distinct().Order().ToList();
 
         var today = new DateTimeOffset(DateTime.Today);
         var budget = modes.McpOptionsOrDefault().Budget;
@@ -154,9 +154,9 @@ public sealed class IndexModel(IOptions<RecordReadOptions> options, CallLogCache
             .Where(c => Days <= 0 || c.Timestamp >= since)
             .Where(c => !Fail || !c.Success)
             .Where(c => string.IsNullOrEmpty(Tool) || c.Tool == Tool)
-            .Where(c => string.IsNullOrEmpty(Provider) || ProviderOf(c) == Provider)
+            .Where(c => string.IsNullOrEmpty(Provider) || CallQuery.ProviderOf(c) == Provider)
             .Where(c => string.IsNullOrWhiteSpace(Run) || (c.RunId?.StartsWith(Run.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
-            .Where(c => string.IsNullOrWhiteSpace(Q) || Matches(c, Q.Trim()))
+            .Where(c => string.IsNullOrWhiteSpace(Q) || CallQuery.Matches(c, Q.Trim()))
             .ToList();
 
         P = Math.Clamp(P, 1, PageCount);
@@ -182,20 +182,6 @@ public sealed class IndexModel(IOptions<RecordReadOptions> options, CallLogCache
             .Select(g => (g.Key, g.Sum(c => (c.InputTokens ?? 0) + (c.OutputTokens ?? 0)), g.Count()))
             .ToList();
     }
-
-    public static bool Matches(CallRecord c, string q)
-    {
-        if (c.Id.StartsWith(q, StringComparison.OrdinalIgnoreCase)) return true;
-        if (c.RunId?.StartsWith(q, StringComparison.OrdinalIgnoreCase) ?? false) return true;
-
-        bool Has(string? text) => text?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false;
-        return Has(c.Reason) || Has(c.Role) || Has(c.Agent) || Has(c.Model) || Has(c.Tool)
-            || c.Files.Any(Has) || c.Context.Any(Has)
-            || Has(c.Response) || Has(c.Error);
-    }
-
-    /// <summary>예전(GptAgents 시절) 기록은 Provider가 없으므로 openai로 본다.</summary>
-    public static string ProviderOf(CallRecord c) => c.Provider ?? "openai";
 
     /// <summary>글자 아바타: 이름 마지막 마디의 앞 두 글자 (codex_cli_sol → SO). 앞마디는 여러 에이전트가 같다.</summary>
     public static string Initials(string name)
