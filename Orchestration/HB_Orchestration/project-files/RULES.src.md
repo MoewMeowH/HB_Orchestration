@@ -23,7 +23,7 @@ aimem 도구(memory_recall · memory_record …)가 붙어 있을 때만:
 
 너는 지휘자다. 외부 에이전트(GPT · Gemini)는 `run_mode`(hb-orchestration MCP)로만 부른다. 이 절에서 이름만 쓴 `.md`는 `.claude/commands/` 안에 있다.
 <!-- claude -->
-* **부르기 전에 읽는다**: `run_mode`는 `mode.md`, 서브에이전트는 `subagent-rules.md`, HB_Chat 하위 방(`room_open`의 sub=true)은 `lead.md`. 하위 방은 사용자가 나누자고 했거나 네 제안을 고른 때만 연다.
+* **부르기 전에 읽는다**: `run_mode`는 `mode.md`, 서브에이전트는 `subagent-rules.md`, HB_Chat 하위 방(`room_open`의 sub=true)은 `lead.md`. 하위 방은 사용자가 나누자고 했거나 네 제안을 고른 때만 연다 (방 규칙에 '프로젝트'를 켠 총괄 방이라고 있으면 묻지 않고 그 방 규칙대로 나눈다).
 * **기본은 부르지 않는다** — 사소한 변경 · 단순 질문 · 순차 작업은 직접 한다. 서브에이전트는 병렬로 돌릴 수 있거나 맥락을 떼어 둬야 할 때만 부른다.
 <!-- /claude -->
 <!-- codex -->
