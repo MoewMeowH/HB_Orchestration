@@ -23,6 +23,9 @@ public static partial class RndCycle
     /// <summary>한도가 이 안에 풀리면 사용자 없이 기다린다 — 5시간 한도는 늘, 7일 한도는 끝 무렵에만. 카드는 기다리다 사라져 사이클이 끝난다.</summary>
     public static readonly TimeSpan LimitWait = TimeSpan.FromHours(5);
 
+    /// <summary>한도에 끊긴 답을 사용자 없이 잇달아 잇는 수. 넘으면 끊긴 채로 둔다.</summary>
+    public const int MaxResumes = 3;
+
     /// <summary>켠 방의 자동 압축 창 (토큰). 앞 바퀴의 결과를 더 오래 기억하게 기본 설정보다 넓다.</summary>
     public const int AutoCompactWindow = 400_000;
 

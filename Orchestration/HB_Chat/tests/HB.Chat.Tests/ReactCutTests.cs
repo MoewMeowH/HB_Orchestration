@@ -74,6 +74,21 @@ public sealed class ReactCutTests(ChatApp app, ChatBrowser browser) : IClassFixt
         Assert.Equal("이어서 하기|닫기", await ButtonsAsync(page));
     }
 
+    /// <summary>앱이 건 예약은 RND 사이클 스위치를 끄면 열린 화면에서도 바로 사라진다.</summary>
+    [ReactFact]
+    public async Task AppReservation_LeavesWithTheSwitch()
+    {
+        var room = await LimitedAsync("연구 방");
+        app.Store.Update(room.Id, r => r with { Level = PermissionLevel.App, Rnd = true, Cut = r.Cut! with { ReserveAt = r.Cut.ResetsAt, Auto = 1 } });
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, Cut);
+        Assert.Equal("지금 이어서 하기|예약 취소", await ButtonsAsync(page));
+        const string Rnd = "[...document.querySelectorAll('.switch-chip')].find(b => b.textContent === 'RND 사이클')";
+        await page.WaitForAsync($"!!({Rnd})", "스위치", ChatPage.TurnWait);
+        await page.EvalAsync<bool>($"({Rnd}).click(), true");
+        await page.WaitForAsync($"({Text}).includes('에 풀려요')", "예약 사라짐", ChatPage.TurnWait);
+        Assert.Equal("이어서 하기|풀리면 이어서 하기|닫기", await ButtonsAsync(page));
+    }
+
     /// <summary>잇는 말은 앱이 쓴 글이라 내 말풍선이 아니라 이름 붙은 상자로 보인다.</summary>
     [ReactFact]
     public async Task ResumeText_IsNotMyBubble()

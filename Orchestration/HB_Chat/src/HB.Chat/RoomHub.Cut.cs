@@ -45,7 +45,7 @@ public sealed partial class RoomHub
                 {
                     Cut = new RoomCut(NewCutId(), CutReason.App, r.Cut?.StartedAt ?? started)
                     {
-                        Note = r.Cut?.ReserveAt is null ? null : "한도가 풀리면 이어서 하기로 한 예약은 없앴어요",
+                        Note = r.ReserveAt is null ? null : "한도가 풀리면 이어서 하기로 한 예약은 없앴어요",
                     },
                     RunStartedAt = null, KnownSize = size ?? r.KnownSize,
                 });
@@ -66,11 +66,14 @@ public sealed partial class RoomHub
         var resumed = resume ? cut : null;
         if (result.NotStarted) return resumed is null ? cut : resumed with { Note = "잇지 못했어요: " + result.Error };
         if (result.Limit is { } limit && (said || cut is null))
-            return new RoomCut(NewCutId(), CutReason.Limit, resumed?.StartedAt ?? startedAt)
-            {
-                Window = limit.Window, ResetsAt = limit.ResetsAt,
-                ReserveAt = rnd && limit.ResetsAt is { } resets && resets - DateTimeOffset.Now <= RndCycle.LimitWait ? resets + ReserveDelay : null,
-            };
+        {
+            var next = new RoomCut(NewCutId(), CutReason.Limit, resumed?.StartedAt ?? startedAt) { Window = limit.Window, ResetsAt = limit.ResetsAt };
+            var now = DateTimeOffset.Now;
+            if (!rnd || limit.ResetsAt is not { } resets || resets <= now || resets - now > RndCycle.LimitWait) return next;
+            var auto = (resumed?.Auto ?? 0) + 1;
+            return auto > RndCycle.MaxResumes ? next with { Note = $"{RndCycle.MaxResumes}번 이어서 했는데 또 끊겨 저절로 잇지 않아요" }
+                : next with { ReserveAt = resets + ReserveDelay, Auto = auto };
+        }
         if (resumed is not null && !result.Ok && !result.Cancelled) return resumed with { Note = "이어서 한 답도 끝나지 못했어요" };
         return said ? null : cut;
     }
@@ -97,15 +100,22 @@ public sealed partial class RoomHub
         return null;
     }
 
+    /// <summary>RND 사이클을 켜거나 껐다 — 앱이 건 예약이 살아나거나 멈추니 열린 화면이 줄을 다시 받게 한다.</summary>
+    public void CutChanged(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var live)) return;
+        lock (live.Gate) Broadcast(live, new LiveEvent("cut"));
+    }
+
     /// <summary>끊긴 답을 잇는 말을 보낸다. 예약은 없앤다. 까닭, 되면 null.</summary>
     public string? Continue(string roomId, string cutId) => Continue(roomId, cutId, reserved: false);
 
     private string? Continue(string roomId, string cutId, bool reserved) => OnCut(roomId, cutId, (room, live, cut) =>
     {
         if (_startsHeld) return StartsHeldError;
-        if (reserved && cut.ReserveAt is null) return CutGone; // 그 사이 예약을 취소했다
+        if (reserved && room.ReserveAt is null) return CutGone; // 그 사이 예약을 취소했다
         // 예약을 먼저 없앤다 — 보낸 뒤에 앱이 꺼져도 두 번 가지 않게
-        if (SaveCut(live, cut with { ReserveAt = null, Note = null }) is { } unsaved) return unsaved;
+        if (SaveCut(live, cut with { ReserveAt = null, Note = null, Auto = reserved ? cut.Auto : 0 }) is { } unsaved) return unsaved;
         if (Enqueue(roomId, ResumeText(room, cut), interrupt: false, resume: true) is not { } error) return null;
         SaveCut(live, cut);
         return error;
@@ -115,7 +125,7 @@ public sealed partial class RoomHub
     public string? Reserve(string roomId, string cutId, DateTimeOffset now) => OnCut(roomId, cutId, (_, live, cut) =>
         cut.ResetsAt is not { } resets ? "언제 풀리는지 알 수 없어 예약하지 못해요."
         : resets <= now ? "한도가 풀릴 때가 지났어요 — '이어서 하기'를 누르세요."
-        : SaveCut(live, cut with { ReserveAt = resets + ReserveDelay, Note = null }));
+        : SaveCut(live, cut with { ReserveAt = resets + ReserveDelay, Note = null, Auto = 0 }));
 
     public string? Unreserve(string roomId, string cutId) => OnCut(roomId, cutId, (_, live, cut) => SaveCut(live, cut with { ReserveAt = null }));
 
@@ -145,7 +155,7 @@ public sealed partial class RoomHub
     /// <summary>예약한 답 가운데 때가 된 것을 하나 잇는다 (<see cref="ReservationWorker"/>). 이을 수 없으면 예약을 없애고 까닭을 줄에 남긴다.</summary>
     internal void RunReservations(DateTimeOffset now)
     {
-        var due = store.All().Where(r => r is { DeletedAt: null, Cut.ReserveAt: { } at } && at <= now).OrderBy(r => r.Cut!.ReserveAt).ToList();
+        var due = store.All().Where(r => r is { DeletedAt: null, ReserveAt: { } at } && at <= now).OrderBy(r => r.ReserveAt).ToList();
         foreach (var room in due)
             try { RunReservation(room, room.Cut!, now); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 차례에 다시 — 다른 방은 막지 않는다
@@ -153,11 +163,20 @@ public sealed partial class RoomHub
 
     private void RunReservation(Room room, RoomCut cut, DateTimeOffset now)
     {
+        // 다른 모델에만 걸리는 창(seven_day_overage_included 등)은 보지 않는다
+        var blocked = Limits?.Claude()?.Windows.Where(w => w.Name is "five_hour" or "seven_day" && RateLimitEvent.IsBlocked(w)).Max(w => w.ResetsAt);
+        if (blocked <= now) blocked = null;
+        // 앱이 건 예약은 다시 누를 사용자가 없다 — 막은 다른 한도도 곧 풀리면 그때로 미룬다
+        var postpone = cut.Auto > 0 && blocked - now <= RndCycle.LimitWait;
         var why = now - cut.ReserveAt > ReserveLate ? "예약한 때가 30분 넘게 지나서"
-            // 다른 모델에만 걸리는 창(seven_day_overage_included 등)은 보지 않는다
-            : Limits?.Claude()?.Windows.Any(w => w.Name is "five_hour" or "seven_day" && RateLimitEvent.IsBlocked(w) && w.ResetsAt > now) == true ? "아직 다른 한도에 걸려 있어서"
+            : blocked is not null && !postpone ? "아직 다른 한도에 걸려 있어서"
             : !IsResting(room.Id) && room.KnownSize is { } known && transcripts.Size(room.SessionId) != known ? "그 사이 이 대화를 앱 밖에서 이어 써서"
             : null;
+        if (why is null && postpone)
+        {
+            OnCut(room.Id, cut.Id, (_, live, c) => c.ReserveAt is null ? null : SaveCut(live, c with { ReserveAt = blocked + ReserveDelay }));
+            return;
+        }
         if (why is null)
         {
             if (now - _reservedAt < ReserveGap) return;

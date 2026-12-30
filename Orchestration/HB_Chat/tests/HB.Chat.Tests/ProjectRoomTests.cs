@@ -137,6 +137,17 @@ public sealed class ProjectRoomTests : IDisposable
         Assert.Equal((lead.Id, null), (_store.Get(next.Id)!.Lead, _store.Get(fresh.Id)!.Lead));
     }
 
+    /// <summary>한도에 끊긴 RND 방을 /clear하면 새 방만 사이클을 잇는다 — 옛 방이 나중에 저절로 깨어나 같은 폴더에서 함께 돌지 않게.</summary>
+    [Fact]
+    public void Clear_TurnsRndOffInTheOldRoom()
+    {
+        var old = App("연구", r => r with { Rnd = true, Cut = new RoomCut("cut", CutReason.Limit, DateTimeOffset.Now) { ReserveAt = DateTimeOffset.Now.AddHours(1), Auto = 1 } });
+        var fresh = App("새 방", r => SlashCommands.CarryOver(r, old));
+        Assert.NotNull(old.ReserveAt);
+        _hub.MoveRelation(old.Id, fresh.Id);
+        Assert.Equal((false, null, true), (_store.Get(old.Id)!.Rnd, _store.Get(old.Id)!.ReserveAt, _store.Get(fresh.Id)!.RndOn));
+    }
+
     // ── 카드 ──
 
     /// <summary>묻는 것을 차례로 판정하게 하고, 카드가 뜬 것의 까닭(요약)을 모은다. 카드는 모두 거절한다.</summary>
@@ -385,7 +396,8 @@ public sealed class ProjectSwitchTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.False(await Shown());
 
         Assert.Equal(HttpStatusCode.OK, await Set(true));
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/Room/{room.Id}?handler=Rnd", ("on", "true"))).Code); // 둘을 함께 켜지 않는다
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/Room/{room.Id}?handler=Rnd", ("on", "true"))).Code); // RND와 함께 켜고, 스위치도 그대로 보인다
+        Assert.True(await Shown());
         Assert.Equal(HttpStatusCode.OK, await Set(false));
     }
 }

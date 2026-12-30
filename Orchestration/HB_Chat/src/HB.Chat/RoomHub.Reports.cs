@@ -125,12 +125,12 @@ public sealed partial class RoomHub
         lock (_reportGate)
         {
             if (store.Get(oldId) is not { } old || store.Get(freshId) is not { } fresh) return;
-            if (old.Lead is null && old.IsSub == fresh.IsSub && !old.Project && !store.All().Any(r => r.Lead == oldId)) return;
+            if (old.Lead is null && old.IsSub == fresh.IsSub && !old.Project && !old.RndOn && !store.All().Any(r => r.Lead == oldId)) return;
             var asked = old is { LastError: null, Cut: null, Stopped: false } && WhyUnsent(oldId) is null ? old.AskedAt : DateTimeOffset.Now;
             store.UpdateAll(r =>
                 r.Lead == oldId ? r with { Lead = freshId }
                 : r.Id == freshId && old.Project ? r with { Project = true }
-                : r.Id == oldId && old.Project ? r with { Project = false }
+                : r.Id == oldId && (old.Project || old.RndOn) ? r with { Project = false, Rnd = false } // RND는 새 방이 이어받았다 — 두 방이 같은 폴더에서 함께 돌지 않게
                 : r.Id == freshId && old.Lead is null ? r with { IsSub = old.IsSub }
                 : old.Lead is null ? r
                 : r.Id == freshId ? r with { IsSub = true, Lead = old.Lead, Report = old.Report, AskedAt = asked, Merging = r.Merging || old.Merging, AskRunMode = old.AskRunMode }

@@ -336,7 +336,9 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         if (on && !room.CanRnd) return BadRequest("RND 사이클은 앱 단계의 보통 방에서만 쓸 수 있어요 (하위 방 · 예약 방은 안 돼요).");
-        return Change(id, r => r with { Rnd = on && r.CanRnd }, "RND 사이클을 바꾸지 못했어요");
+        var result = Change(id, r => r with { Rnd = on && r.CanRnd }, "RND 사이클을 바꾸지 못했어요");
+        hub.CutChanged(id);
+        return result;
     }
 
     /// <summary>"프로젝트" 켜기 · 끄기 (<see cref="ProjectRoom"/>). 켜면 추론 강도도 <see cref="ProjectRoom.Effort"/>로 바뀐다. 카드 없는 허용은 지금 도는 답에도 바로 따라온다.</summary>

@@ -312,6 +312,52 @@ public sealed class RoomCutTests : IDisposable
         await Until(ch, "idle");
     }
 
+    /// <summary>저절로 잇달아 잇는 것은 세 번까지고 까닭이 남는다. 이미 지난 때로는 예약하지 않는다.</summary>
+    [Fact]
+    public void Limit_InARndRoom_StopsAfterAFewResumes()
+    {
+        static RoomCut Next(RoomCut? cut, int minutes) => RoomHub.NextCut(cut, new RunResult(false, false, "까닭", null, null, null, 0, 0, null) { Limit = new("5시간", DateTimeOffset.Now.AddMinutes(minutes)) },
+            said: true, resume: cut is not null, DateTimeOffset.Now, rnd: true)!;
+        var cut = Next(null, 60);
+        for (var i = 1; i <= RndCycle.MaxResumes; i++, cut = Next(cut, 60)) Assert.Equal((i, true), (cut.Auto, cut.ReserveAt is not null));
+        Assert.Null(cut.ReserveAt);
+        Assert.Contains("저절로 잇지 않아요", cut.Note);
+        Assert.Null(Next(null, -1).ReserveAt);
+    }
+
+    /// <summary>앱이 건 예약은 RND 사이클을 끄면 멈추고 다시 켜면 산다. 사용자가 누른 예약은 스위치와 상관없다.</summary>
+    [Fact]
+    public async Task Reservation_ByTheApp_StopsWithTheSwitch()
+    {
+        void Rnd(bool on) => _store.Update(_room.Id, r => r with { Level = PermissionLevel.App, Rnd = on });
+        Rnd(true);
+        var hub = await CutByLimit();
+        var at = Now.ReserveAt!.Value;
+        Rnd(false);
+        hub.RunReservations(at.AddSeconds(1));
+        Assert.Equal((false, null), (hub.IsBusy(_room.Id), Now.ReserveAt));
+        Rnd(true);
+        Assert.Equal(at, Now.ReserveAt);
+        Rnd(false);
+        Assert.Null(hub.Reserve(_room.Id, Now.Cut!.Id, DateTimeOffset.Now));
+        Assert.Equal(at, Now.ReserveAt);
+    }
+
+    /// <summary>앱이 건 예약은 다른 한도에 막혀 있어도 그것이 곧 풀리면 그때로 미룬다. 오래 걸리면 까닭을 남기고 그만둔다.</summary>
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(6, false)]
+    public async Task Reservation_ByTheApp_WaitsForTheOtherLimit(int hours, bool waits)
+    {
+        _store.Update(_room.Id, r => r with { Level = PermissionLevel.App, Rnd = true });
+        var hub = await CutByLimit();
+        var at = Now.ReserveAt!.Value;
+        var other = at.AddHours(hours);
+        _limits.SaveClaude(new RateLimitEvent([new("seven_day", 100, other, "rejected")], "rejected", false));
+        hub.RunReservations(at.AddSeconds(1));
+        Assert.Equal((false, waits ? other.AddMinutes(1) : null, waits), (hub.IsBusy(_room.Id), Now.ReserveAt, Now.Cut!.Note is null));
+    }
+
     /// <summary>예약하지 않으면 저절로 가지 않고, 예약하면 풀리고 1분 뒤 한 번만 간다.</summary>
     [Fact]
     public async Task Reservation_ContinuesOnce_AfterTheReset()
@@ -425,6 +471,23 @@ public sealed class RoomCutTests : IDisposable
         await Until(ch, "idle");
         Assert.Equal(id, Now.Cut!.Id);
         Assert.StartsWith("잇지 못했어요", Now.Cut.Note);
+    }
+
+    /// <summary>저절로 이은 수는 앱이 이을 때만 이어 센다 — 사용자가 직접 이으면 처음부터.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public async Task Continue_ByTheUser_StartsTheCountOver(bool byTheApp, int count)
+    {
+        _store.Update(_room.Id, r => r with { Level = PermissionLevel.App, Rnd = true });
+        var hub = await CutByLimit();
+        _store.Update(_room.Id, r => r with { Cut = r.Cut! with { Auto = 2 } });
+        File.Delete(McpFile); // 시작하지 못하면 이으려던 줄이 그대로 남는다
+        var ch = hub.Subscribe(_room.Id);
+        if (byTheApp) hub.RunReservations(Now.ReserveAt!.Value.AddSeconds(1));
+        else Assert.Null(hub.Continue(_room.Id, Now.Cut!.Id));
+        await Until(ch, "idle");
+        Assert.Equal(count, Now.Cut!.Auto);
     }
 
     /// <summary>이은 답이 또 끝나지 못하면 줄이 남는다 — 사용자가 멈춘 것은 빼고. 또 한도에 걸린 줄은 첫 끊김의 때를 잇는다.</summary>

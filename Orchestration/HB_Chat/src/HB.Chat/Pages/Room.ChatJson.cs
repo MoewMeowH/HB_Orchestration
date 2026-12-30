@@ -109,7 +109,7 @@ public sealed partial class RoomModel
         return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset, Room.SessionId, UndoLine, UndoneLine, CutLine, UnityLine));
     }
 
-    private CutJson? CutLine => Room is not { DeletedAt: null, Cut: { } cut } ? null : new(cut.Id, RoomHub.CutText(cut), cut.ResetsAt, cut.ReserveAt, cut.Note);
+    private CutJson? CutLine => Room is not { DeletedAt: null, Cut: { } cut } ? null : new(cut.Id, RoomHub.CutText(cut), cut.ResetsAt, Room.ReserveAt, cut.Note);
 
     private UnityJson? UnityLine => Room.DeletedAt is not null || hub.UnityLineOf(Room) is not { Result: var r } line ? null
         : new(line.Id, RoomHub.UnityText(line), r.Errors, r.Total, RoomHub.CanFixUnity(line), r.State is not (UnityState.Checking or UnityState.Clean));

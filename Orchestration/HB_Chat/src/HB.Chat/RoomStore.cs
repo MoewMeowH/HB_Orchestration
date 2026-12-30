@@ -88,6 +88,10 @@ public sealed record Room
     [JsonIgnore]
     public bool RndOn => Rnd && CanRnd;
 
+    /// <summary>끊긴 답을 저절로 이을 때. 앱이 스스로 건 예약은 RND 사이클을 켠 동안만 — 끄면 멈춘 것으로 안다.</summary>
+    [JsonIgnore]
+    public DateTimeOffset? ReserveAt => Cut is { } cut && (cut.Auto == 0 || RndOn) ? cut.ReserveAt : null;
+
     /// <summary>"프로젝트" 스위치 (<see cref="ProjectRoom"/>) — 켜기는 <see cref="RoomHub.SetProject"/>로만 (작업 폴더마다 하나). 단계를 바꾸거나 하위 방에서 빼거나 휴지통에서 꺼내면 꺼진다.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Project { get; init; }
@@ -248,7 +252,8 @@ public sealed record ScheduleMark(string Id, string RunId)
 
 /// <summary>
 /// 도중에 끊긴 답 하나. StartedAt은 그 답이 시작한 때. 구독 한도로 끊겼으면 Window는 걸린 창("5시간"), ResetsAt은 풀리는 때(모르면 null).
-/// ReserveAt이 있으면 그때 저절로 잇는다. Note는 저절로 잇지 못한 까닭.
+/// ReserveAt이 있으면 그때 저절로 잇는다 (지금 걸린 예약은 <see cref="Room.ReserveAt"/>). Note는 저절로 잇지 못한 까닭.
+/// Auto는 앱이 스스로 건 예약이 몇 번째인지 — 이은 답이 또 끊기면 이어서 센다. 사용자가 누른 예약이면 0.
 /// </summary>
 public sealed record RoomCut(string Id, CutReason Reason, DateTimeOffset StartedAt)
 {
@@ -256,6 +261,7 @@ public sealed record RoomCut(string Id, CutReason Reason, DateTimeOffset Started
     public DateTimeOffset? ResetsAt { get; init; }
     public DateTimeOffset? ReserveAt { get; init; }
     public string? Note { get; init; }
+    public int Auto { get; init; }
 }
 
 public enum CutReason

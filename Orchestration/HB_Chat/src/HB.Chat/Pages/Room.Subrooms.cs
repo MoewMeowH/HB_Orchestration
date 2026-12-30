@@ -52,7 +52,7 @@ public sealed partial class RoomModel
     private SubStoppedJson? StoppedOf(Room room, ChatTranscript? transcript)
     {
         // 한도가 풀리면 잇기로 한 방은 기다릴 것이 없다
-        if (room is { Merging: true } or { Cut.ReserveAt: not null } || hub.HasRestingTasks(room.Id)) return null;
+        if (room is { Merging: true } or { ReserveAt: not null } || hub.HasRestingTasks(room.Id)) return null;
         if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle }) return null;
         var key = $"{room.Id}:{room.Cut?.Id ?? room.LastRunAt?.ToUnixTimeMilliseconds().ToString()}";
         // 보고했어도 — 그 뒤에 온 말이 시작도 못 했을 수 있다

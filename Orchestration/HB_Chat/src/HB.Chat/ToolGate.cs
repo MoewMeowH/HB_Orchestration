@@ -501,12 +501,18 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var request = new ApprovalRequest(ask.Tool, $"{card.Mode}\n{card.InputHead}", card.Reason) { Mode = card };
         if (IsRnd(card))
         {
-            // 기다린 뒤에는 그 사이 바뀐 스위치 · 모드 파일을 다시 본다
-            string? Again() => IsRnd(card) ? RndCycle.WhyCard(card, ModeCatalog.Read(workspace, host.Options.McpServer), ask.InputJson) : "기다리는 사이 스위치가 바뀜";
-            var asks = RndCycle.WhyCard(card, list, ask.InputJson);
-            if (asks is null && await WaitClaudeAsync(card, aborted)) asks = Again();
-            if (asks is null && UsesAgy(card, list))
+            // 기다린 뒤에는 그 사이 바뀐 스위치 · 모드 파일을 다시 본다 — 카드로 묻게 되면 그 선택지도 지금 모드 파일로
+            string? Again()
             {
+                list = ModeCatalog.Read(workspace, host.Options.McpServer);
+                request = request with { Mode = card = ModeCard.Build(ask.InputJson, list, null) ?? card };
+                return IsRnd(card) ? RndCycle.WhyCard(card, list, ask.InputJson) : "기다리는 사이 스위치가 바뀜";
+            }
+            var asks = RndCycle.WhyCard(card, list, ask.InputJson);
+            while (asks is null)
+            {
+                if (await WaitClaudeAsync(card, aborted)) asks = Again();
+                if (asks is not null || !UsesAgy(card, list)) break;
                 // 카드로 물어도 agy가 돌지 않으니 까닭만 남기고 거절한다 — 방이 요약을 쓰고 끝내게
                 if (await host.EnsureAgyAsync(aborted) is { } noAgy)
                 {
@@ -514,6 +520,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
                     return PermissionDecision.Deny($"agy(Gemini)를 쓸 수 없어 {card.Mode} 모드를 부르지 않았습니다: {noAgy} 같은 요청을 다시 보내지 말고, 사이클을 멈추고 이 까닭을 요약에 적으세요.");
                 }
                 asks = Again();
+                if (host.ClaudeWait() is null) break; // 확인하는 몇 분 사이 한도가 찼으면 다시 기다린다
             }
             if ((asks ?? host.TakeRnd()) is not { } why)
             {
@@ -540,7 +547,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         while (IsRnd(card) && host.ClaudeWait() is { } until)
         {
             // 풀리는 때는 받을 때마다 몇 초씩 다르다 — 다음 창까지 찼을 때만 다시 알린다
-            if (told is null || until - told > TimeSpan.FromMinutes(10)) host.NoteWait($"Claude 한도가 {RndCycle.LimitPercent:0}% 넘게 찼어요 — {until:HH:mm}에 풀리면 {card.Mode} 요청을 이어서 보내요. 먼저 보내려면 RND 사이클을 끄세요.");
+            if (told is null || until - told > TimeSpan.FromMinutes(10)) host.NoteWait($"Claude 한도가 {RndCycle.LimitPercent:0}% 넘게 찼어요 — {until:HH:mm}에 풀리면 {card.Mode} 요청을 이어서 보내요. 그동안 온 말과 보고는 그 뒤에 읽어요. 먼저 보내려면 RND 사이클을 끄세요.");
             told = until;
             var left = until - DateTimeOffset.Now;
             await Task.Delay(left <= TimeSpan.Zero ? TimeSpan.Zero : left < LimitPoll ? left : LimitPoll, aborted);

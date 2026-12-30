@@ -900,10 +900,21 @@ public sealed class AgyTests : IDisposable
         Assert.Contains("\"count\":3", Count());
         File.Delete(modes);
 
+        // 확인하는 사이 한도가 차면 곧 풀릴 때까지 다시 기다린다
         _version = "1.5.17";
+        _agy = (call, ct) =>
+        {
+            limits.SaveClaude(new RateLimitEvent([new("five_hour", 95, DateTimeOffset.Now.AddSeconds(4), null)], null, null));
+            return Honest(call, ct);
+        };
+        Assert.StartsWith("allow", await Ask("rnd_main"));
+        Assert.Equal(4, Canaries);
+        Assert.Contains(RoomNotes.LimitWaitTool, Log());
+
+        _version = "1.5.18";
         store.Update(room.Id, r => r with { Rnd = false });
         Assert.Equal("카드", await Ask("rnd_main"));
-        Assert.Equal(3, Canaries);
+        Assert.Equal(4, Canaries);
     }
 
     /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다. 카나리 전에 켠 방도 도는 사이 통과하면 쓰게 미리 싣는다.</summary>

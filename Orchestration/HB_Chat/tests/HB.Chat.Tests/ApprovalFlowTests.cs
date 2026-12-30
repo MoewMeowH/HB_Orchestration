@@ -2080,6 +2080,25 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_options.DataFolder, "rnd.json")));
     }
 
+    /// <summary>한도를 기다리는 사이 서버의 모드 파일이 바뀌면 지금 것으로 판정하고, 카드에도 지금 에이전트를 보인다.</summary>
+    [Theory]
+    [InlineData("rnd_main", false, "스위치가 바뀜", "codex_cli_sol")]
+    [InlineData("design_main", true, "rnd_main 모드가 없음", null)]
+    public async Task Rnd_ModesChangedWhileWaiting_AreReadAgain(string mode, bool on, string why, string? agent)
+    {
+        var (room, ch) = RndRoom();
+        Limits(("five_hour", 95, DateTimeOffset.Now.AddHours(3)));
+        await AskRnd(room, ch, e => e.Kind == "notice");
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), "{\"Modes\":{\"" + mode + "\":{\"Steps\":[{\"Role\":\"R\",\"Agent\":\"codex_cli_sol\"}]}}}");
+        _store.Update(room.Id, r => r with { Rnd = on });
+        Limits(("five_hour", 10, DateTimeOffset.Now.AddHours(3)));
+        var card = (await Until(ch, e => e.Kind is "approval" or "idle")).Last().Approval!;
+        Assert.Contains(why, card.Summary);
+        Assert.Equal(agent, card.Mode!.Rows.SingleOrDefault()?.Agent);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
     private (Room Room, Channel<LiveEvent> Events) RndRoom()
     {
         var room = ModeRoom(PermissionLevel.App, ask: false);
