@@ -1,6 +1,6 @@
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>끊긴 호출(<see cref="UsageEstimator"/>)의 토큰 수 앞에 붙는 ≈의 뜻.</summary>
 public static class EstimateLabel

@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>호출 기록의 어느 목록인지. context = 첨부 코드, files = 관련 파일, images = 보낸 이미지.</summary>
 public enum AttachmentKind { Context, Files, Images }

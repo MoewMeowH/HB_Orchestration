@@ -6,7 +6,7 @@ using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Providers;
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>저장이 거절됐을 때 화면에 되돌려 줄 편집 내용 (편집을 이어 가게).</summary>
 /// <param name="Kind">"mode" 또는 "role".</param>

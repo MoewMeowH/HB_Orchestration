@@ -1,5 +1,5 @@
 using System.Text;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HB.Orchestration.Tests;
@@ -26,7 +26,7 @@ public sealed class ClaudeSessionsWarmupTests : IDisposable
             File.SetLastWriteTimeUtc(Path.Combine(folder, id + ".jsonl"), new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i));
         }
         File.WriteAllText(Path.Combine(folder, "not-a-session.jsonl"), "{}\n");
-        var options = Microsoft.Extensions.Options.Options.Create(new DashboardOptions
+        var options = Microsoft.Extensions.Options.Options.Create(new RecordReadOptions
         {
             LogPath = Path.Combine(_dir, "calls.jsonl"), ClaudeProjectsDir = root,
         });
@@ -75,7 +75,7 @@ public sealed class ClaudeSessionsWarmupTests : IDisposable
         Assert.ThrowsAny<OperationCanceledException>(() => service.WarmUp(cts.Token));
 
         var missing = new ClaudeSessionsService(
-            Microsoft.Extensions.Options.Options.Create(new DashboardOptions { ClaudeProjectsDir = Path.Combine(_dir, "없음") }),
+            Microsoft.Extensions.Options.Options.Create(new RecordReadOptions { ClaudeProjectsDir = Path.Combine(_dir, "없음") }),
             NullLogger<ClaudeSessionsService>.Instance);
         Assert.Equal(0, missing.WarmUp(CancellationToken.None));
     }

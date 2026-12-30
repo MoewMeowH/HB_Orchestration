@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 실행 · 판정 · 세션 기록과 모드 설정을 읽고 계산하는 코드. 대시보드와 채팅 앱(HB_Chat)이 같이 쓴다. 화면은 없다. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HB.Orchestration.Shared\HB.Orchestration.Shared.csproj" />
+    <!-- 대화 말풍선의 스티커 (ChatRoom) -->
+    <ProjectReference Include="..\HB.Orchestration.ChatUi\HB.Orchestration.ChatUi.csproj" />
+    <!-- modes.json 타입과 검증 규칙을 MCP 서버와 공유 -->
+    <ProjectReference Include="..\HB.Orchestration.Agents\HB.Orchestration.Agents.csproj" />
+  </ItemGroup>
+
+</Project>

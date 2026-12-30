@@ -1,3 +1,5 @@
+using HB.Orchestration.Records;
+
 namespace HB.Orchestration.Dashboard;
 
 /// <summary>

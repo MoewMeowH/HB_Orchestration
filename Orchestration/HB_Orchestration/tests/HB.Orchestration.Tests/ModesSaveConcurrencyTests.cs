@@ -1,5 +1,5 @@
 using System.Collections;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Tests;
@@ -7,7 +7,7 @@ namespace HB.Orchestration.Tests;
 public sealed class ModesSaveConcurrencyTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("hb-modes-save-").FullName;
-    private ModesConfigService Service() => new(Options.Create(new DashboardOptions { McpConfigDir = _dir }), _ => null);
+    private ModesConfigService Service() => new(Options.Create(new RecordReadOptions { McpConfigDir = _dir }), _ => null);
 
     public ModesSaveConcurrencyTests()
     {

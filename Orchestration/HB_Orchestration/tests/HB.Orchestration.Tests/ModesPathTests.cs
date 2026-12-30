@@ -1,5 +1,5 @@
 using HB.Orchestration.Agents;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Extensions.Options;
@@ -103,7 +103,7 @@ public sealed class ModesPathTests : IDisposable
     // ── 대시보드 편집 대상 ──────────────────────────────────────────────────
 
     private ModesConfigService Service(string? dashboardModesPath = null, string? env = null) =>
-        new(Options.Create(new DashboardOptions { McpConfigDir = Path.Combine(_dir, "publish"), ModesPath = dashboardModesPath }),
+        new(Options.Create(new RecordReadOptions { McpConfigDir = Path.Combine(_dir, "publish"), ModesPath = dashboardModesPath }),
             name => name == ModesPathResolver.EnvVar ? env : null);
 
     [Fact]

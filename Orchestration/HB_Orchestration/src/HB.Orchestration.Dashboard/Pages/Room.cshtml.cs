@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using HB.Orchestration.ChatUi;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 
 namespace HB.Orchestration.Dashboard.Pages;

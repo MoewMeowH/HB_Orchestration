@@ -17,7 +17,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HB.Orchestration.Agents\HB.Orchestration.Agents.csproj" />
-    <!-- 호출 상세 화면의 지침·설정 표 · 원문 열기 허용 범위 (ProvenanceView) -->
+    <!-- 기록 읽기 · 계산 -->
+    <ProjectReference Include="..\..\src\HB.Orchestration.Records\HB.Orchestration.Records.csproj" />
+    <!-- 대시보드 화면 -->
     <ProjectReference Include="..\..\src\HB.Orchestration.Dashboard\HB.Orchestration.Dashboard.csproj" />
   </ItemGroup>
 

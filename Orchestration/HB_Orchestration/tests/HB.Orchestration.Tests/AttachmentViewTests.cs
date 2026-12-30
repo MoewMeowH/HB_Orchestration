@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using HB.Orchestration.Agents;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 
 namespace HB.Orchestration.Tests;

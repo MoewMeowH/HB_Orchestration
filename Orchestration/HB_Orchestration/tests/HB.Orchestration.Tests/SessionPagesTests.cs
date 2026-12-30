@@ -1,6 +1,7 @@
 using System.Text;
 using HB.Orchestration.ChatUi;
 using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Dashboard.Pages;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
@@ -45,7 +46,7 @@ public sealed class SessionPagesTests : IDisposable
         var appRooms = Path.Combine(data, "rooms.json");
         if (appSession is { } s)
             File.WriteAllText(appRooms, $$"""{"rooms":[{"id":"0123456789ab","title":{{(appTitle is null ? "null" : $"\"{appTitle}\"")}},"sessionId":"{{Id(s)}}"}]}""", Utf8NoBom);
-        var options = Microsoft.Extensions.Options.Options.Create(new DashboardOptions
+        var options = Microsoft.Extensions.Options.Options.Create(new RecordReadOptions
         {
             LogPath = Path.Combine(data, "calls.jsonl"), ClaudeProjectsDir = Path.Combine(_dir, "projects"),
             ClaudeSessionLimit = pageSize, ChatAppRoomsPath = appRooms, ChatAppUrl = appUrl,

@@ -57,6 +57,7 @@ HB_Orchestration/
 │  ├─ HB.Orchestration.Agents/    제공사 · 에이전트 · 모드 실행기 (핵심)
 │  ├─ HB.Orchestration.Mcp/       MCP 서버 · appsettings.json · modes.json
 │  ├─ HB.Orchestration.ChatUi/    채팅 화면 공용 부품 (Markdown 렌더 등)
+│  ├─ HB.Orchestration.Records/   실행 · 판정 · 세션 기록 읽기와 계산 (대시보드 · 채팅 앱이 같이 씀)
 │  └─ HB.Orchestration.Dashboard/ 대시보드 (호출 기록 · 모드 편집 · 판정)
 ├─ tests/HB.Orchestration.Tests/  시험 (xunit)
 ├─ project-files/                 프로젝트 쪽 규칙 · 명령 · 서브에이전트 · 훅의 원본과 설정 견본

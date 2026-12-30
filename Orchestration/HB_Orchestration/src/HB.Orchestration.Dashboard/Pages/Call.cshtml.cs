@@ -1,4 +1,5 @@
 using HB.Orchestration.ChatUi;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -6,9 +7,9 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
+public sealed class CallModel(IOptions<RecordReadOptions> options, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
 {
-    public DashboardOptions Opt => options.Value;
+    public RecordReadOptions Opt => options.Value;
     public CallRecord Call { get; private set; } = null!;
 
     /// <summary>프롬프트 원문 (큰 프롬프트는 blobs에서 읽는다). PromptMissing이면 원문 파일이 없어 기록의 앞부분이다.</summary>

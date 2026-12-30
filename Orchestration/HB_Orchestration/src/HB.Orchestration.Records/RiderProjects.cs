@@ -1,7 +1,7 @@
 using System.Xml.Linq;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>Rider 프로젝트 하나: 솔루션 폴더(절대 경로)와 jetbrains:// 링크의 project 값.</summary>
 public sealed record RiderProject(string BaseDir, string Name);
@@ -12,7 +12,7 @@ public sealed record RiderProject(string BaseDir, string Name);
 /// 설정 Dashboard:RiderProjects(폴더 → 이름)가 먼저, 그다음 Rider가 남긴 최근 솔루션 목록(recentSolutions.xml)을 쓴다.
 /// 최근 목록은 파일 수정 시각이 바뀔 때만 다시 읽는다.
 /// </summary>
-public sealed class RiderProjects(IOptions<DashboardOptions> options)
+public sealed class RiderProjects(IOptions<RecordReadOptions> options)
 {
     private readonly object _gate = new();
     private (string? Path, DateTime Stamp, IReadOnlyList<RiderProject> Projects) _cache = (null, default, []);

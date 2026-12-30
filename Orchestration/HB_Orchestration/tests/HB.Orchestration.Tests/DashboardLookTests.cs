@@ -1,5 +1,6 @@
 using HB.Orchestration.Agents;
 using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Dashboard.Pages;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,7 +20,7 @@ public sealed class DashboardLookTests : IDisposable
 
     private IndexModel Index()
     {
-        var options = Options.Create(new DashboardOptions { LogPath = Path.Combine(_dir, "calls.jsonl"), McpConfigDir = _dir, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
+        var options = Options.Create(new RecordReadOptions { LogPath = Path.Combine(_dir, "calls.jsonl"), McpConfigDir = _dir, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
         return new IndexModel(options, new CallLogCache(options, NullLogger<CallLogCache>.Instance), new VerdictLogCache(options),
             new SubagentResultsService(options, new ClaudeSessionsService(options, NullLogger<ClaudeSessionsService>.Instance), NullLogger<SubagentResultsService>.Instance),
             new ModesConfigService(options, _ => null));

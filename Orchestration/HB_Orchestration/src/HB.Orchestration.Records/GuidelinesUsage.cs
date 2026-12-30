@@ -1,6 +1,6 @@
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>최근 호출이 실제로 붙인 리뷰 지침 파일 하나 (경로 · 내용 해시 단위).</summary>
 /// <param name="Warning">경고 이유 (review_tmp/ 아래 · 이름이 REVIEW_GUIDELINES.md 아님). 없으면 목록만.</param>

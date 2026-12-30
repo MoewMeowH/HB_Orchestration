@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 
 namespace HB.Orchestration.Tests;
@@ -232,7 +232,7 @@ public sealed class SubagentResultsTests : IDisposable
         var noTime = Handback("a1", "toolu_1", Review).Replace("\"timestamp\":\"2026-10-27T07:43:10.000Z\",", "");
         WriteAgent("a1", "self-reviewer", noTime);
         var log = Path.Combine(_dir, "calls.jsonl");
-        var options = Microsoft.Extensions.Options.Options.Create(new DashboardOptions { LogPath = log, ClaudeProjectsDir = Projects });
+        var options = Microsoft.Extensions.Options.Options.Create(new RecordReadOptions { LogPath = log, ClaudeProjectsDir = Projects });
         var service = new SubagentResultsService(options,
             new ClaudeSessionsService(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<ClaudeSessionsService>.Instance),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SubagentResultsService>.Instance);

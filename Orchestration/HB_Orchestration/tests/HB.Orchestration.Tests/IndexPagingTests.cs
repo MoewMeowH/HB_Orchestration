@@ -1,4 +1,4 @@
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Dashboard.Pages;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
@@ -26,7 +26,7 @@ public sealed class IndexPagingTests : IDisposable
                 InputTokens = 10, OutputTokens = 1, RunId = $"run{i / 3}", Step = i % 3 + 1,
             }, log);
         // 서브에이전트 결과 Sync가 실제 ~/.claude/projects를 읽지 않게 빈 폴더를 준다.
-        var options = Options.Create(new DashboardOptions { LogPath = log, McpConfigDir = _dir, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
+        var options = Options.Create(new RecordReadOptions { LogPath = log, McpConfigDir = _dir, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
         var modes = new ModesConfigService(options, _ => null);
         var model = new IndexModel(options, new CallLogCache(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<CallLogCache>.Instance), new VerdictLogCache(options),
             new SubagentResultsService(options, new ClaudeSessionsService(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<ClaudeSessionsService>.Instance),

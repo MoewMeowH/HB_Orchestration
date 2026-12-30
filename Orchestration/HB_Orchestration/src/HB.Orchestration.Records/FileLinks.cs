@@ -1,4 +1,4 @@
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 public static class FileLinks
 {

@@ -1,3 +1,4 @@
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -5,10 +6,10 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache log, VerdictLogCache verdicts,
+public sealed class IndexModel(IOptions<RecordReadOptions> options, CallLogCache log, VerdictLogCache verdicts,
     SubagentResultsService subagents, ModesConfigService modes) : PageModel
 {
-    public DashboardOptions Opt => options.Value;
+    public RecordReadOptions Opt => options.Value;
 
     /// <summary>최근 N일. 0이면 전체.</summary>
     [BindProperty(SupportsGet = true)] public int Days { get; set; } = 7;

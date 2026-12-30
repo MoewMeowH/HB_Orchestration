@@ -2,13 +2,13 @@ using System.Collections.Concurrent;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>
 /// Claude Code 세션 기록(~/.claude/projects/*/&lt;sessionId&gt;.jsonl)을 읽어 지침 목록과 run_mode 연결을 보여 준다.
 /// 읽기 전용이고, 대화 본문은 꺼내지 않는다. 파일은 (경로 · 크기 · 수정 시각)이 같으면 다시 읽지 않는다.
 /// </summary>
-public sealed class ClaudeSessionsService(IOptions<DashboardOptions> options, ILogger<ClaudeSessionsService> logger)
+public sealed class ClaudeSessionsService(IOptions<RecordReadOptions> options, ILogger<ClaudeSessionsService> logger)
 {
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, TranscriptSummary Summary)> _cache =
         new(StringComparer.OrdinalIgnoreCase);

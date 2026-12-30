@@ -1,4 +1,5 @@
 using System.Text;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -10,7 +11,7 @@ namespace HB.Orchestration.Dashboard.Pages;
 /// 호출 기록의 첨부 코드·관련 파일·보낸 이미지를 대시보드 안에서 본다 (Rider 없이).
 /// 기록에 적힌 항목만 연다 (id + 종류 + 순번). 그 밖은 모두 404.
 /// </summary>
-public sealed class AttachmentModel(IOptions<DashboardOptions> options, CallLogCache log, ModesConfigService config, RiderProjects rider) : PageModel
+public sealed class AttachmentModel(IOptions<RecordReadOptions> options, CallLogCache log, ModesConfigService config, RiderProjects rider) : PageModel
 {
     public CallRecord Call { get; private set; } = null!;
     public AttachmentKind Kind { get; private set; }

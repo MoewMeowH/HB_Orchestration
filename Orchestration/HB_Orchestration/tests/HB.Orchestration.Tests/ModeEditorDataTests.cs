@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
@@ -44,7 +45,7 @@ public sealed class ModeEditorDataTests : IDisposable
 
     private JsonElement Build(IReadOnlyList<CallRecord>? calls = null, string? selected = null, EditorDraft? draft = null, bool hasSource = true)
     {
-        var snap = new ModesConfigService(Options.Create(new DashboardOptions { McpConfigDir = _dir }), _ => null).Load();
+        var snap = new ModesConfigService(Options.Create(new RecordReadOptions { McpConfigDir = _dir }), _ => null).Load();
         var json = ModeEditorData.Build(snap, calls ?? [], DateTimeOffset.Now, hasSource, selected, draft);
         Assert.DoesNotContain("</script>", json, StringComparison.OrdinalIgnoreCase); // script 블록 안에 실린다
         Assert.DoesNotContain("<b>", json, StringComparison.Ordinal);

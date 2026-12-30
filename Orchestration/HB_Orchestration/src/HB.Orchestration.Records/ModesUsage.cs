@@ -1,6 +1,6 @@
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>최근 호출이 실제로 쓴 modes.json 하나 (경로 · 내용 해시 단위).</summary>
 /// <param name="Relative">기록에 상대 경로로 남은 것 (2026-10-21 이전 서버가 HB_MODES_PATH 값을 받은 그대로 기록). 기준 폴더를 알 수 없어 풀지 않는다.</param>

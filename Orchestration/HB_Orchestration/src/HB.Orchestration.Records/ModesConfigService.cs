@@ -9,7 +9,7 @@ using HB.Orchestration.Agents.Providers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 public sealed record AgentInfo(string Name, string Provider, string Model, bool Enabled, int? TimeoutSeconds = null, bool Vision = true,
     string? ReasoningEffort = null);
@@ -83,7 +83,7 @@ public sealed class ModesConfigException(string message) : Exception(message);
 /// MCP 서버는 두 파일이 바뀌면 다음 호출 때 스스로 다시 읽으므로 재시작이 필요 없다.
 /// </summary>
 /// <param name="getEnvironment">환경 변수 읽기 (테스트에서 바꾼다). null이면 이 프로세스의 환경 변수.</param>
-public sealed partial class ModesConfigService(IOptions<DashboardOptions> options, Func<string, string?>? getEnvironment = null)
+public sealed partial class ModesConfigService(IOptions<RecordReadOptions> options, Func<string, string?>? getEnvironment = null)
 {
     private readonly Func<string, string?> environment = getEnvironment ?? Environment.GetEnvironmentVariable;
     private const int BackupKeep = 10;

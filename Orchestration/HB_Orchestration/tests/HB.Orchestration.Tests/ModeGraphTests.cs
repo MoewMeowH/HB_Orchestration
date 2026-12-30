@@ -1,5 +1,5 @@
 using HB.Orchestration.Agents;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Extensions.Options;
 
@@ -437,7 +437,7 @@ public sealed class ModeGraphTests
             File.WriteAllText(Path.Combine(dir, "appsettings.json"), """
                 {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"}},"Agents":[{"Name":"a1","Provider":"p","Model":"m"},{"Name":"a2","Provider":"p","Model":"m"}]}}
                 """);
-            var service = new ModesConfigService(Options.Create(new DashboardOptions { McpConfigDir = dir }), _ => null);
+            var service = new ModesConfigService(Options.Create(new RecordReadOptions { McpConfigDir = dir }), _ => null);
 
             var saved = service.ReplaceAgent(service.Load().Stamp, "a1", "a2"); // 파일 전체를 다시 쓰는 저장
 

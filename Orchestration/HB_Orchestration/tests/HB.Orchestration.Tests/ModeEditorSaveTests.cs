@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using HB.Orchestration.Agents;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Dashboard.Pages;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -58,7 +58,7 @@ public sealed class ModeEditorSaveTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private ModesConfigService Service(string? source = "") => new(Options.Create(new DashboardOptions
+    private ModesConfigService Service(string? source = "") => new(Options.Create(new RecordReadOptions
     {
         McpConfigDir = Path.Combine(_dir, "live"),
         ModesSourcePath = source == "" ? SourcePath : source,
@@ -283,7 +283,7 @@ public sealed class ModeEditorSaveTests : IDisposable
     [Fact]
     public void A_rejected_save_keeps_the_stamp_the_screen_sent()
     {
-        var options = Options.Create(new DashboardOptions { McpConfigDir = Path.Combine(_dir, "live"), LogPath = Path.Combine(_dir, "calls.jsonl") });
+        var options = Options.Create(new RecordReadOptions { McpConfigDir = Path.Combine(_dir, "live"), LogPath = Path.Combine(_dir, "calls.jsonl") });
         var service = new ModesConfigService(options, _ => null);
         var stale = Stamp(service);
         File.WriteAllText(LivePath, Live.Replace("첫째", "바뀐 첫째"));
@@ -317,7 +317,7 @@ public sealed class ModeEditorSaveTests : IDisposable
     public void Source_is_left_alone_when_the_edited_file_is_not_the_server_folder_file()
     {
         // 편집 대상을 직접 지정한 경우 (프로젝트 전용 modes.json 등) — 그 수정을 기본 modes.json의 원본에 섞지 않는다
-        var service = new ModesConfigService(Options.Create(new DashboardOptions
+        var service = new ModesConfigService(Options.Create(new RecordReadOptions
         {
             McpConfigDir = Path.Combine(_dir, "live"), ModesPath = LivePath, ModesSourcePath = SourcePath,
         }), _ => null);
@@ -429,7 +429,7 @@ public sealed class ModeEditorSaveTests : IDisposable
     [Fact]
     public void A_rejected_agent_save_keeps_what_was_typed()
     {
-        var options = Options.Create(new DashboardOptions { McpConfigDir = Path.Combine(_dir, "live"), LogPath = Path.Combine(_dir, "calls.jsonl") });
+        var options = Options.Create(new RecordReadOptions { McpConfigDir = Path.Combine(_dir, "live"), LogPath = Path.Combine(_dir, "calls.jsonl") });
         var service = new ModesConfigService(options, _ => null);
         var snap = service.Load();
         ModesModel Model(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)

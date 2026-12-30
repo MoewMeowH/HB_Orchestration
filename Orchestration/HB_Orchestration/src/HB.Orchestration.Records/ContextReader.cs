@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>
 /// 세션 기록 하나를 <see cref="ContextLedger"/>로 읽는다. 처음에는 파일 끝에서 거꾸로 마지막 압축 자리를 찾아 그 뒤만 읽고

@@ -1,4 +1,5 @@
 using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,7 +23,7 @@ public sealed class CallLogWarmupTests : IDisposable
     [Fact]
     public async Task New_calls_are_read_before_a_page_asks()
     {
-        var cache = new CallLogCache(Options.Create(new DashboardOptions { LogPath = Log }), NullLogger<CallLogCache>.Instance);
+        var cache = new CallLogCache(Options.Create(new RecordReadOptions { LogPath = Log }), NullLogger<CallLogCache>.Instance);
         using var warmup = new CallLogWarmup(cache, NullLogger<CallLogWarmup>.Instance);
         File.WriteAllText(Log, "");
         Assert.True(cache.IsStale);

@@ -1,4 +1,4 @@
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 
 namespace HB.Orchestration.Tests;
 
@@ -10,7 +10,7 @@ namespace HB.Orchestration.Tests;
 /// </summary>
 public sealed class FileLinksTests
 {
-    private const string Jb = DashboardOptions.DefaultFileLinkTemplate;
+    private const string Jb = RecordReadOptions.DefaultFileLinkTemplate;
 
     private static readonly string Ws = Path.Combine(Path.GetTempPath(), "ws");
     private static readonly string Orch = Path.Combine(Ws, "Orchestration", "HB_Orchestration");

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>컨텍스트를 채운 것의 갈래 (화면 차례).</summary>
 public enum ContextKind

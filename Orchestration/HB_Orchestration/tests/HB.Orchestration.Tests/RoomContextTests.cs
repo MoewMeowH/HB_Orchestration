@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Dashboard.Pages;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -375,7 +375,7 @@ public sealed class RoomContextTests : IDisposable
     {
         var path = Path.Combine(_dir, "rooms.json");
         File.WriteAllText(path, JsonSerializer.Serialize(new { version = 1, rooms }, Json));
-        var options = Options.Create(new DashboardOptions { ChatAppRoomsPath = path, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
+        var options = Options.Create(new RecordReadOptions { ChatAppRoomsPath = path, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
         return new RoomContextService(options, new ChatAppRooms(options), new ClaudeSessionsService(options, NullLogger<ClaudeSessionsService>.Instance), NullLogger<RoomContextService>.Instance);
     }
 

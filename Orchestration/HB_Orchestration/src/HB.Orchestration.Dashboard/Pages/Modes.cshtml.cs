@@ -1,4 +1,5 @@
 using HB.Orchestration.Agents;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;

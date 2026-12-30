@@ -1,14 +1,14 @@
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>
 /// 호출 기록 전체 (최신순). 파일이 바뀌었을 때만 다시 읽는다 (자동 새로고침마다 전체를 다시 읽지 않게).
 /// 기록은 불변 record라 여러 요청이 같은 목록을 함께 봐도 된다.
 /// 끊긴 호출에는 추정 사용량을 채운다 (<see cref="UsageEstimator.Apply"/>).
 /// </summary>
-public sealed class CallLogCache(IOptions<DashboardOptions> options, ILogger<CallLogCache> logger)
+public sealed class CallLogCache(IOptions<RecordReadOptions> options, ILogger<CallLogCache> logger)
 {
     /// <summary>호출 중 표시 정리 간격. 요청마다 돌면 표시 읽기 · 프로세스 조회가 요청 스레드를 막는다 (/cross-review 39552cf537 self C9).</summary>
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(5);

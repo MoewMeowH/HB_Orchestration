@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>방 하나의 컨텍스트. Usage가 없으면 Why에 까닭이 있다.</summary>
 /// <param name="Limit">자동으로 압축되는 곳 (어림). 화면의 비율은 이것이 100%다.</param>
@@ -23,7 +23,7 @@ public sealed record RoomContext(ChatAppRoomState Room, ContextUsage? Usage, lon
 }
 
 /// <summary>채팅 앱에서 지금 돌거나 최근에 돈 방들의 컨텍스트 구성. 세션 기록을 읽기만 하고, 방마다 읽던 자리를 기억해 늘어난 만큼만 읽는다.</summary>
-public sealed class RoomContextService(IOptions<DashboardOptions> options, ChatAppRooms rooms, ClaudeSessionsService sessions, ILogger<RoomContextService> logger)
+public sealed class RoomContextService(IOptions<RecordReadOptions> options, ChatAppRooms rooms, ClaudeSessionsService sessions, ILogger<RoomContextService> logger)
 {
     /// <summary>이 시간 안에 돈 방이 '활성 방'이다.</summary>
     public static readonly TimeSpan ActiveWindow = TimeSpan.FromHours(24);

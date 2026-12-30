@@ -1,10 +1,10 @@
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>판정 기록 (RunId·FindingKey마다 마지막 판정). 파일이 바뀌었을 때만 다시 읽는다 (<see cref="CallLogCache"/>와 같은 방식).</summary>
-public sealed class VerdictLogCache(IOptions<DashboardOptions> options)
+public sealed class VerdictLogCache(IOptions<RecordReadOptions> options)
 {
     private readonly Lock _gate = new();
     private string? _stamp;

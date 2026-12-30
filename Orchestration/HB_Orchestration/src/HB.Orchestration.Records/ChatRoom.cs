@@ -4,7 +4,7 @@ using HB.Orchestration.Agents;
 using HB.Orchestration.ChatUi;
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>대화 말풍선의 화자 종류.</summary>
 public enum RoomRole
@@ -246,7 +246,7 @@ public sealed class ChatRoomService(
     ClaudeSessionsService sessions,
     SubagentResultsService subagents,
     StickerCatalog stickers,
-    Microsoft.Extensions.Options.IOptions<DashboardOptions> options)
+    Microsoft.Extensions.Options.IOptions<RecordReadOptions> options)
 {
     /// <summary>목록 한 쪽을 매번 다 읽어도 캐시가 갈리지 않게 한 쪽보다 이만큼 크게.</summary>
     public const int CacheSpare = 20;
@@ -258,7 +258,7 @@ public sealed class ChatRoomService(
 
     private sealed record SessionLabel(string Title, int Entries);
 
-    private static int PageSize(DashboardOptions o) => Math.Max(1, o.ClaudeSessionLimit);
+    private static int PageSize(RecordReadOptions o) => Math.Max(1, o.ClaudeSessionLimit);
 
     /// <param name="Entries">대화의 말 수.</param>
     public sealed record SessionRow(TranscriptSummary Session, int Entries, int RunCount, string Title, IReadOnlyList<RunLink> Links);

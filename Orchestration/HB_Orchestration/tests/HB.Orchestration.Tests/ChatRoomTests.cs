@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using HB.Orchestration.Agents;
 using HB.Orchestration.ChatUi;
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 

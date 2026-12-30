@@ -1,7 +1,7 @@
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>서브에이전트 결과가 서버 기록에 들어갔는지.</summary>
 public enum SubagentLinkKind
@@ -132,7 +132,7 @@ public static class SubagentLinker
 /// '서브에이전트 결과' 화면: 읽을 때 보관 폴더를 Sync하고(간격 제한), 보관 파일을 읽어 호출 기록과 연결한다.
 /// 보관 폴더 · 호출 기록이 그대로면 다시 읽거나 다시 연결하지 않는다.
 /// </summary>
-public sealed class SubagentResultsService(IOptions<DashboardOptions> options, ClaudeSessionsService sessions, ILogger<SubagentResultsService> logger)
+public sealed class SubagentResultsService(IOptions<RecordReadOptions> options, ClaudeSessionsService sessions, ILogger<SubagentResultsService> logger)
 {
     /// <summary>Sync 간격. 바뀐 세션 기록만 다시 읽지만 폴더를 훑는 비용은 있다.</summary>
     private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(30);

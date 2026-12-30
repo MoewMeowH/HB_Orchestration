@@ -1,6 +1,6 @@
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>호출 상세 화면의 "에이전트가 받은 지침·설정" 표 한 줄.</summary>
 public sealed record ProvenanceRow(string Label, string? Path, string? Sha256, long? Bytes, string? Note, bool BlobAvailable);

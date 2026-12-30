@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HB.Orchestration.Records\HB.Orchestration.Records.csproj" />
     <ProjectReference Include="..\HB.Orchestration.Shared\HB.Orchestration.Shared.csproj" />
     <!-- 말풍선 화면 공용 (SafeMarkdown · 스티커 · 실시간 표시), 채팅 앱 HB_Chat과 같이 쓴다 -->
     <ProjectReference Include="..\HB.Orchestration.ChatUi\HB.Orchestration.ChatUi.csproj" />

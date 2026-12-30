@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -7,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace HB.Orchestration.Dashboard.Pages;
 
 /// <summary>세션 목록 (폴더로 거르고 쪽을 나눈다)과 지금 떠 있는 MCP 서버.</summary>
-public sealed class SessionsModel(IOptions<DashboardOptions> options, ModesConfigService modes, ChatRoomService rooms, ChatAppRooms appRooms) : PageModel
+public sealed class SessionsModel(IOptions<RecordReadOptions> options, ModesConfigService modes, ChatRoomService rooms, ChatAppRooms appRooms) : PageModel
 {
     public sealed record ModeUsage(string Mode, int Used);
 

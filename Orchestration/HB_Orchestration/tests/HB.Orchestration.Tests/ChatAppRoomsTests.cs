@@ -1,4 +1,4 @@
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Tests;
@@ -17,7 +17,7 @@ public sealed class ChatAppRoomsTests : IDisposable
     }
 
     private ChatAppRooms Rooms(string path, string? url = "http://localhost:5290/") =>
-        new(Options.Create(new DashboardOptions { ChatAppRoomsPath = path, ChatAppUrl = url }));
+        new(Options.Create(new RecordReadOptions { ChatAppRoomsPath = path, ChatAppUrl = url }));
 
     [Fact]
     public void FindsAppRoom_AndBuildsLink()

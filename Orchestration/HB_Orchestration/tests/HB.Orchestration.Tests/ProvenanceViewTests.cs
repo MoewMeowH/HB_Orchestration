@@ -1,4 +1,4 @@
-using HB.Orchestration.Dashboard;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 

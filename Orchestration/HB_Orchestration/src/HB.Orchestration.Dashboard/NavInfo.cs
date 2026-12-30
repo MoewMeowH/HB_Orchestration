@@ -1,3 +1,4 @@
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
 
 namespace HB.Orchestration.Dashboard;
@@ -6,7 +7,7 @@ namespace HB.Orchestration.Dashboard;
 /// 머리줄의 탭 숫자와 '경로 정보'. 모든 화면이 쓰므로 잠깐(<see cref="Keep"/>) 갖고 있고, 하나를 못 읽어도 화면은 뜬다 (그 숫자만 빠진다).
 /// </summary>
 public sealed class NavInfo(CallLogCache log, VerdictLogCache verdicts, SubagentResultsService subagents, ModesConfigService modes,
-    ClaudeSessionsService sessions, ChatAppRooms rooms, Microsoft.Extensions.Options.IOptions<DashboardOptions> options, ILogger<NavInfo> logger)
+    ClaudeSessionsService sessions, ChatAppRooms rooms, Microsoft.Extensions.Options.IOptions<RecordReadOptions> options, ILogger<NavInfo> logger)
 {
     public static readonly TimeSpan Keep = TimeSpan.FromSeconds(15);
 

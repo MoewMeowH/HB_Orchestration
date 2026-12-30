@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>채팅 앱(HB_Chat) 방 하나: 앱의 방 ID와 제목. Link는 앱 주소가 설정돼 있을 때만.</summary>
 public sealed record ChatAppRoom(string RoomId, string? Title, string? Link);
@@ -22,7 +22,7 @@ public sealed record ChatAppRoomState(string RoomId, string SessionId, string? T
 /// 앱 세션도 보통 세션 기록이라 세션 목록에는 이미 나온다 — 여기서는 "채팅 앱" 표시와 앱으로 가는 링크만 더한다.
 /// 파일 크기 · 수정 시각이 같으면 다시 읽지 않는다. 없거나 깨졌거나 모양이 다른 항목은 건너뛴다 (예외를 던지지 않는다).
 /// </summary>
-public sealed class ChatAppRooms(IOptions<DashboardOptions> options)
+public sealed class ChatAppRooms(IOptions<RecordReadOptions> options)
 {
     private readonly Lock _gate = new();
     private (long Length, DateTime WriteUtc)? _stamp;

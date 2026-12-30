@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Shared;
 
-namespace HB.Orchestration.Dashboard;
+namespace HB.Orchestration.Records;
 
 /// <summary>
 /// 그래프 편집기의 저장: 모드 하나 · 역할 하나 단위. 사용 중 사본(화면이 본 파일)에 쓴 뒤,

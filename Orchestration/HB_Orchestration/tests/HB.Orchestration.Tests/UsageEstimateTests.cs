@@ -268,11 +268,11 @@ public sealed class UsageEstimateTests : IDisposable
     public void Label_marks_lower_bound_and_pre_send_failure()
     {
         var followUp = UsageEstimator.Apply([Rec("f", false, "Network") with { FollowUpOf = 1 }]).Single();
-        var label = Dashboard.EstimateLabel.Of(followUp)!;
+        var label = Records.EstimateLabel.Of(followUp)!;
 
         Assert.Contains("하한", label);
         Assert.Contains("요청 전 실패", label);
-        Assert.DoesNotContain("요청 전 실패", Dashboard.EstimateLabel.Of(UsageEstimator.Apply([Rec("c", false, "Canceled")]).Single())!);
+        Assert.DoesNotContain("요청 전 실패", Records.EstimateLabel.Of(UsageEstimator.Apply([Rec("c", false, "Canceled")]).Single())!);
     }
 
     private AgentRunner Runner() => new(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, _log);
