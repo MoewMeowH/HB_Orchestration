@@ -1,7 +1,9 @@
 using System.Text.Json;
 using HB.Chat;
 using HB.Orchestration.ChatUi;
+using HB.Orchestration.Records;
 using Microsoft.Extensions.Options;
+using Attachments = HB.Chat.Attachments; // 기록 라이브러리에도 같은 이름이 있다
 
 // 밖에 물어보기의 읽기 도구로 띄운 것 — 앱을 켜지 않는다
 if (args is [OutsideFiles.Command])
@@ -133,6 +135,16 @@ builder.Services.AddSingleton(sp => new CliTools(() => CliTools.Paths.From(sp.Ge
 // 설정 화면 저장소 추가 (규칙 파일은 같은 저장소의 HB_Orchestration이 원본)
 builder.Services.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(),
     Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "..", "..", "HB_Orchestration"))));
+// "기록" 화면 (실행 · 판정): MCP 서버가 남긴 기록과 그 설정을 읽기만 한다. publish 폴더를 설정에서 바꾸면 다시 켤 때부터
+builder.Services.AddOptions<RecordReadOptions>().Configure<IOptions<ChatOptions>, RepoAdder>((o, chat, repos) =>
+{
+    o.LogPath = chat.Value.CallLogFile;
+    o.McpConfigDir = repos.PublishDir();
+});
+builder.Services.AddSingleton<CallLogCache>();
+builder.Services.AddHostedService<CallLogWarmup>();
+builder.Services.AddSingleton<VerdictLogCache>();
+builder.Services.AddSingleton<ModesConfigService>();
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<ChatOptions>>();

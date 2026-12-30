@@ -26,35 +26,26 @@ public sealed partial class RoomModel
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
         if (FullFolder(what == "root" ? RoomPaths.ConfigDir(options.Value, room) : WorkspacePath) is not { } folder || !Directory.Exists(folder))
             return BadRequest("작업 폴더를 찾지 못했어요. 폴더나 설정의 등록이 지워졌는지 보세요.");
-        try
+        Func<Launcher.Call> call;
+        switch (what)
         {
-            Launcher.Call call;
-            switch (what)
-            {
-                case "work" or "root":
-                    call = Launcher.OpenFolder(folder);
-                    break;
-                case "terminal":
-                    if (launcher.FindTerminal() is not { } wt) return BadRequest("이 PC에서 Windows 터미널을 찾지 못했어요.");
-                    call = Launcher.OpenTerminal(wt, folder);
-                    break;
-                case "file" or "rider":
-                    if (WorkspaceFiles.Inside(folder, path) is not { } file) // 내용을 화면에 내주지 않으니 비밀로 보이는 이름도 연다
-                        return BadRequest("작업 폴더에 없는 파일이에요.");
-                    if (what == "file") call = Launcher.ShowFile(file.FullName);
-                    else if (launcher.FindRider() is { } rider) call = Launcher.OpenRider(rider, folder, file.FullName, line);
-                    else return BadRequest("이 PC에서 Rider를 찾지 못했어요.");
-                    break;
-                default:
-                    return BadRequest("무엇을 열지 알 수 없어요.");
-            }
-            await launcher.Run(call);
+            case "work" or "root":
+                call = () => Launcher.OpenFolder(folder);
+                break;
+            case "terminal":
+                if (launcher.FindTerminal() is not { } wt) return BadRequest("이 PC에서 Windows 터미널을 찾지 못했어요.");
+                call = () => Launcher.OpenTerminal(wt, folder);
+                break;
+            case "file" or "rider":
+                if (WorkspaceFiles.Inside(folder, path) is not { } file) // 내용을 화면에 내주지 않으니 비밀로 보이는 이름도 연다
+                    return BadRequest("작업 폴더에 없는 파일이에요.");
+                if (what == "file") call = () => Launcher.ShowFile(file.FullName);
+                else if (launcher.FindRider() is { } rider) call = () => Launcher.OpenRider(rider, folder, file.FullName, line);
+                else return BadRequest("이 PC에서 Rider를 찾지 못했어요.");
+                break;
+            default:
+                return BadRequest("무엇을 열지 알 수 없어요.");
         }
-        catch (TimeoutException) { return BadRequest("탐색기가 답하지 않아요. 늦게 열릴 수 있으니 조금 기다려 보세요."); }
-        catch (Exception ex) // 셸 COM(dynamic)은 실패 모양이 여럿이다 — COM · 바인더 · 캐스트 · 인자 예외
-        {
-            return BadRequest("Windows가 열지 못했어요: " + ex.Message);
-        }
-        return new JsonResult(new { ok = true });
+        return await launcher.TryRunAsync(call) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 }

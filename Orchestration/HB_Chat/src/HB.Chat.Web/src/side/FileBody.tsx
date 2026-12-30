@@ -30,14 +30,13 @@ export function FileBody({ room, at, onOpen }: { room: string; at: FileAt; onOpe
       {!file && !error && <p className="muted">받는 중…</p>}
       {file?.html != null && at.line === null
         ? <div className="docs-body" onClick={(e) => followDocLink(e, at.path, (path) => onOpen({ path, line: null }))}><Html className="md body" html={file.html} /></div>
-        : file?.text != null && <Lines text={file.text} at={at} />}
+        : file?.text != null && <Lines text={file.text} line={at.line} at={at} />}
     </div>
   );
 }
 
-/** 줄 번호 칸과 글 칸을 따로 둔다 — 글만 골라 복사되고, 긴 파일도 줄마다 칸을 만들지 않는다. */
-function Lines({ text, at }: { text: string; at: FileAt }) {
-  const { line } = at;
+/** 줄 번호 칸과 글 칸을 따로 둔다 — 글만 골라 복사되고, 긴 파일도 줄마다 칸을 만들지 않는다. line부터 end까지 칠하고 그리로 내려간다 (at이 바뀔 때마다). */
+export function Lines({ text, line, end, at }: { text: string; line: number | null; end?: number; at?: FileAt }) {
   const mark = useRef<HTMLDivElement>(null);
   const count = text.split("\n").length - (text.endsWith("\n") ? 1 : 0) || 1;
   const shown = line !== null && line >= 1 && line <= count ? line : null;
@@ -48,7 +47,7 @@ function Lines({ text, at }: { text: string; at: FileAt }) {
       <div className="file-text">
         <pre className="file-lines" aria-hidden="true">{Array.from({ length: count }, (_, i) => i + 1).join("\n")}</pre>
         <div className="file-code">
-          {shown !== null && <div className="file-mark" ref={mark} style={{ "--line": shown - 1 } as CSSProperties} />}
+          {shown !== null && <div className="file-mark" ref={mark} style={{ "--line": shown - 1, "--lines": Math.min(end ?? shown, count) - shown + 1 } as CSSProperties} />}
           <pre>{text}</pre>
         </div>
       </div>

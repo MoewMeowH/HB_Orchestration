@@ -125,6 +125,45 @@ export interface BrowserView {
   blocked?: string | null;
 }
 
+export interface CallJson {
+  id: string;
+  runId?: string | null;
+  mode: string;
+  role?: string | null;
+  step?: number | null;
+  agent: string;
+  provider: string;
+  model: string;
+  effort?: string | null;
+  at: string;
+  ms: number;
+  in?: number | null;
+  cached?: number | null;
+  out?: number | null;
+  reasoning?: number | null;
+  estimate?: string | null;
+  ok: boolean;
+  errorKind?: string | null;
+  error?: string | null;
+  attempt: number;
+  attempts?: number | null;
+  project: string;
+  folder?: string | null;
+  reason?: string | null;
+  ownReviewHtml?: string | null;
+  note?: string | null;
+  html: string;
+  hasRaw: boolean;
+  warnings: string[];
+  steps: RunStepJson[];
+  verdicts: RunVerdictJson[];
+  files: RunFileJson[];
+  images: RunImageJson[];
+  web?: WebSearchRecord | null;
+  sources: ProvenanceRow[];
+  sourceErrors: string[];
+}
+
 export interface ChangeDiffJson {
   path: string;
   note?: string | null;
@@ -320,6 +359,12 @@ export interface DataJson {
   sessions: number;
   bytes: number;
   runningRooms: number;
+}
+
+export interface DayTokensJson {
+  day: string;
+  tokens: number;
+  calls: number;
 }
 
 export interface DecorJson {
@@ -696,6 +741,14 @@ export interface ModeRowPick {
   effort?: string | null;
 }
 
+export interface OpenRequest {
+  runId: string;
+  id: string;
+  what: string;
+  mode: string;
+  callId?: string | null;
+}
+
 export interface OpinionFindingJson {
   id: string;
   severity: string;
@@ -709,7 +762,7 @@ export interface OpinionJson {
   who: PersonJson;
   class: string;
   detail?: string | null;
-  link?: string | null;
+  link: string;
   failed: boolean;
   findings?: OpinionFindingJson[] | null;
   html: string;
@@ -735,7 +788,6 @@ export interface OpinionsJson {
   mode: string;
   reason?: string | null;
   at: string;
-  link?: string | null;
   line?: number | null;
   key: string;
   answers: OpinionJson[];
@@ -865,6 +917,20 @@ export interface ProfileRowJson {
   letter: string;
 }
 
+export interface ProvenanceRow {
+  label: string;
+  path?: string | null;
+  sha256?: string | null;
+  bytes?: number | null;
+  note?: string | null;
+  blobAvailable: boolean;
+}
+
+export interface ProviderCallsJson {
+  name: string;
+  calls: number;
+}
+
 export interface QuestionItem {
   question: string;
   header?: string | null;
@@ -973,6 +1039,25 @@ export interface ReposJson {
   repos: FoundRepoJson[];
   more: boolean;
   noRules?: string | null;
+}
+
+export interface RequestSummary {
+  total: number;
+  supplied: number;
+  declined: number;
+  deferred: number;
+  open: OpenRequest[];
+  fromFollowUps: number;
+  weeks: RequestWeek[];
+}
+
+export interface RequestWeek {
+  weekStart: string;
+  runs: number;
+  runsWithRequests: number;
+  requests: number;
+  runRate: number;
+  perRun: number;
 }
 
 export interface RoomContextJson {
@@ -1110,6 +1195,97 @@ export interface RuleSizesJson {
   bytes: number;
   tokens?: number | null;
   files: RuleSizeJson[];
+}
+
+export interface RunFileJson {
+  kind: string;
+  index: number;
+  name: string;
+  why?: string | null;
+}
+
+export interface RunFileTextJson {
+  text: string;
+  start?: number | null;
+  end?: number | null;
+  cut: boolean;
+}
+
+export interface RunImageJson {
+  index: number;
+  name: string;
+  detail: string;
+  state: string;
+  same: boolean;
+  shown: boolean;
+}
+
+export interface RunItemJson {
+  runId?: string | null;
+  mode: string;
+  at: string;
+  project: string;
+  text: string;
+  verdicts: number;
+  steps: RunStepJson[];
+}
+
+export interface RunListJson {
+  modes: string[];
+  providers: string[];
+  today: TodayTokensJson;
+  totals: RunTotalsJson;
+  days: DayTokensJson[];
+  count: number;
+  runs: RunItemJson[];
+}
+
+export interface RunStepJson {
+  id: string;
+  step?: number | null;
+  role?: string | null;
+  agent: string;
+  model: string;
+  effort?: string | null;
+  in?: number | null;
+  out?: number | null;
+  estimate?: string | null;
+  ms: number;
+  ok: boolean;
+  problem?: string | null;
+  warnings: number;
+  attempt: number;
+  attempts?: number | null;
+}
+
+export interface RunTotalsJson {
+  calls: number;
+  failures: number;
+  averageSeconds: number;
+  in: number;
+  out: number;
+  reasoning: number;
+  cached: number;
+  cacheWrite: number;
+  cacheRate?: number | null;
+  cacheUnknown: number;
+  estimate?: string | null;
+  providers: ProviderCallsJson[];
+}
+
+export interface RunVerdictJson {
+  runId: string;
+  key: string;
+  mode: string;
+  verdict: string;
+  label: string;
+  who?: string | null;
+  shared: boolean;
+  summary: string;
+  reason?: string | null;
+  severity?: string | null;
+  file?: string | null;
+  callId?: string | null;
 }
 
 export interface RunsJson {
@@ -1271,7 +1447,7 @@ export interface SideRun {
   at: string;
   replies: number;
   errors: number;
-  link?: string | null;
+  link: string;
 }
 
 export interface SnippetJson {
@@ -1377,6 +1553,14 @@ export interface TerminalView {
   stoppedBy?: string | null;
 }
 
+export interface TodayTokensJson {
+  in: number;
+  out: number;
+  paid: number;
+  weekAverage: number;
+  estimate?: string | null;
+}
+
 export interface TodoRoomJson {
   id: string;
   title: string;
@@ -1451,6 +1635,13 @@ export interface UnityRowJson {
   measure: boolean;
 }
 
+export interface UnjudgedRun {
+  runId: string;
+  mode: string;
+  start: string;
+  firstCallId: string;
+}
+
 export interface UserTodoJson {
   id: number;
   text: string;
@@ -1463,9 +1654,43 @@ export interface UserTodoJson {
   moved: boolean;
 }
 
+export interface VerdictRow {
+  key: string;
+  adopted: number;
+  partial: number;
+  rejected: number;
+  deferred: number;
+  duplicate: number;
+  agentOnlyAdopted: number;
+  missed: number;
+  findings: number;
+  rate?: number | null;
+}
+
+export interface VerdictsJson {
+  rate?: number | null;
+  judgedRuns: number;
+  agents: VerdictRow[];
+  roles: VerdictRow[];
+  alone: VerdictRow[];
+  recent: RunVerdictJson[];
+  unjudgedCount: number;
+  unjudged: UnjudgedRun[];
+  requests: RequestSummary;
+}
+
 export interface VisitView {
   call: string;
   agents: string[];
+}
+
+export interface WebSearchRecord {
+  calls: number;
+  queries: string[];
+  sources: string[];
+  citations: string[];
+  opened: string[];
+  unverified: string[];
 }
 
 export interface WorkFoldersJson {

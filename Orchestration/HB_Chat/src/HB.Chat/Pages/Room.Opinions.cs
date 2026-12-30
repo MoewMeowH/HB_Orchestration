@@ -8,13 +8,13 @@ namespace HB.Chat.Pages;
 public sealed record OpinionFindingJson(string Id, string Severity, string? Location, string Problem, string Html);
 
 /// <summary>한 단계의 답. Class는 외부 응답의 갈래 (대화 말풍선과 같음). Findings가 있으면 Html은 지적을 뺀 나머지(자료 요청 · 요약 · 경고), 없으면 답 전체. Fold면 앞부분만 보인다.</summary>
-public sealed record OpinionJson(int Step, PersonJson Who, string Class, string? Detail, string? Link, bool Failed, IReadOnlyList<OpinionFindingJson>? Findings, string Html, int Chars, bool Fold);
+public sealed record OpinionJson(int Step, PersonJson Who, string Class, string? Detail, string Link, bool Failed, IReadOnlyList<OpinionFindingJson>? Findings, string Html, int Chars, bool Fold);
 
 /// <summary>지휘자 판정 하나. Steps가 비면 지휘자만 찾은 것, Request면 자료 요청의 처리.</summary>
 public sealed record OpinionVerdictJson(string Key, string Verdict, string Label, IReadOnlyList<int> Steps, IReadOnlyList<string> FindingIds, string Summary, string? Reason, string? Severity, string? File, bool Request);
 
 /// <summary>실행 하나의 답들과 판정. Line · Key는 대화에서 이 실행이 시작된 자리 (방 안 찾기 결과와 같은 뜻).</summary>
-public sealed record OpinionsJson(string RunId, string Mode, string? Reason, DateTimeOffset At, string? Link, int? Line, string Key, IReadOnlyList<OpinionJson> Answers, IReadOnlyList<OpinionVerdictJson> Verdicts);
+public sealed record OpinionsJson(string RunId, string Mode, string? Reason, DateTimeOffset At, int? Line, string Key, IReadOnlyList<OpinionJson> Answers, IReadOnlyList<OpinionVerdictJson> Verdicts);
 
 public sealed partial class RoomModel
 {
@@ -36,7 +36,7 @@ public sealed partial class RoomModel
             verdicts = VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(options.Value.CallLogFile)).Where(v => v.RunId == run));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, "호출 · 판정 기록을 읽지 못했어요."); }
-        return Json(new OpinionsJson(start.RunId, ModeOf(start), calls[start.CallId].Reason, start.At, RunLink(start.RunId), Runs.Before.FirstOrDefault(p => p.Value.Contains(start)).Key?.Line, RunKey(start),
+        return Json(new OpinionsJson(start.RunId, ModeOf(start), calls[start.CallId].Reason, start.At, Runs.Before.FirstOrDefault(p => p.Value.Contains(start)).Key?.Line, RunKey(start),
             [.. bubbles.Where(b => b != start).Select(b => Opinion(b, calls[b.CallId], profiles)).OrderBy(o => o.Step)],
             [.. verdicts.Select(v => new OpinionVerdictJson(v.FindingKey, v.Verdict, Verdicts.Label(v.Verdict), v.Steps, v.FindingIds ?? [], v.Summary, v.Reason, v.Severity, v.File, v.IsRequest))]));
     }

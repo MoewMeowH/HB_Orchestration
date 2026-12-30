@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Antiforgery;
 namespace HB.Chat;
 
 /// <summary>
-/// React 화면 (원본 src/HB.Chat.Web, 빌드 결과 wwwroot/v2는 git에 없음). `/` · `/Settings` · `/Room/{id}`를 그냥 열면 이 화면을 주고,
+/// React 화면 (원본 src/HB.Chat.Web, 빌드 결과 wwwroot/v2는 git에 없음). `/` · `/Settings` · `/Room/{id}` · `/Runs` · `/Runs/{호출}` · `/Verdicts`를 그냥 열면 이 화면을 주고,
 /// `?handler=…`와 POST는 같은 주소의 Razor 페이지 처리기가 받는다. 화면을 빌드하지 않았으면 빌드하는 방법을 보인다.
 /// 스크립트 · 스타일(/v2/assets/…)은 정적 파일이 준다 — /v2/ 전체를 끝점으로 받으면 정적 파일이 비켜 간다.
 /// </summary>
@@ -86,7 +86,8 @@ public static class ReactScreen
     {
         room = null;
         var parts = (path.Value ?? "").Trim('/').Split('/');
-        if (parts.Length == 1) return parts[0].Length == 0 || parts[0].Equals("Settings", StringComparison.OrdinalIgnoreCase);
+        if (parts.Length == 1) return parts[0].Length == 0 || new[] { "Settings", "Runs", "Verdicts" }.Contains(parts[0], StringComparer.OrdinalIgnoreCase);
+        if (parts.Length == 2 && parts[0].Equals("Runs", StringComparison.OrdinalIgnoreCase)) return true;
         if (parts.Length != 2 || !parts[0].Equals("Room", StringComparison.OrdinalIgnoreCase)) return false;
         room = parts[1];
         return true;

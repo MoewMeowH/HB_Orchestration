@@ -70,9 +70,8 @@ public sealed partial class RoomModel(
     public HtmlString? RunSticker(RunBubble b) =>
         b.Situation is { } s && Stickers.ForSituation(s) is { } tag ? new HtmlString(StickerRenderer.Html(tag, Stickers)) : null;
 
-    /// <summary>호출 상세 (대시보드). 대시보드 주소가 없으면 null.</summary>
-    public string? CallLink(RunBubble b) =>
-        options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Call/{Uri.EscapeDataString(b.CallId)}" : null;
+    /// <summary>"기록" 화면의 호출 상세 — 이 방으로 돌아올 수 있게 방을 단다.</summary>
+    public string CallLink(RunBubble b) => $"/Runs/{Uri.EscapeDataString(b.CallId)}?room={Room.Id}";
 
     /// <summary>말풍선 색 (ChatUi _ChatStyles의 .external · .apireview · .subagent).</summary>
     public static string RunClass(RunBubble b) => b.Kind switch
@@ -85,8 +84,8 @@ public sealed partial class RoomModel(
     /// <summary>곁칸 "방 정보": 작업 폴더 경로 (허용 목록에서 빠졌으면 null).</summary>
     public string? WorkspacePath => RoomPaths.WorkDir(options.Value, Room);
 
-    /// <summary>곁칸 "외부 실행" 한 줄: 실행 하나 (모드 · 시작 시각 · 응답 수 · 실패 수 · 대시보드 링크).</summary>
-    public sealed record SideRun(string RunId, string Mode, DateTimeOffset At, int Replies, int Errors, string? Link);
+    /// <summary>곁칸 "외부 실행" 한 줄: 실행 하나 (모드 · 시작 시각 · 응답 수 · 실패 수 · 첫 호출의 상세).</summary>
+    public sealed record SideRun(string RunId, string Mode, DateTimeOffset At, int Replies, int Errors, string Link);
 
     /// <summary>곁칸 "외부 실행": 이 방에서 부른 run_mode 실행 (최근 것부터, 말풍선과 같은 자료 — 확정 연결만).</summary>
     public IReadOnlyList<SideRun> SideRuns =>
@@ -96,15 +95,11 @@ public sealed partial class RoomModel(
             var start = g.FirstOrDefault(b => b.Kind == RunBubbleKind.Start);
             var replies = g.Where(b => b.Kind != RunBubbleKind.Start).ToList();
             var mode = start is null ? replies.FirstOrDefault()?.Detail ?? "?" : ModeOf(start);
-            return new SideRun(g.Key, mode, (start ?? replies[0]).At, replies.Count, replies.Count(r => r.IsError), RunLink(g.Key));
+            return new SideRun(g.Key, mode, (start ?? replies[0]).At, replies.Count, replies.Count(r => r.IsError), CallLink(start ?? replies[0]));
         }).OrderByDescending(r => r.At),
     ];
 
     private static string ModeOf(RunBubble start) => start.Detail!.Split(" · ")[0];
-
-    /// <summary>실행 화면 (대시보드). 대시보드 주소가 없으면 null.</summary>
-    private string? RunLink(string runId) =>
-        options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/Run/{Uri.EscapeDataString(runId)}" : null;
 
     /// <summary>곁칸 "문서" 탭 목록: 작업 폴더의 계획서 · 작업 로그 · 색인 (탭을 열 때 · 목록으로 돌아올 때).</summary>
     public IReadOnlyList<ProjectDocs.Project> DocProjects { get; private set; } = [];

@@ -39,10 +39,10 @@ public sealed class NavigationPolicy(Uri chat, Uri dashboard)
         Uri.TryCreate(url, UriKind.Absolute, out var u) && SameOrigin(u, chat)
         && u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is ["House", var id] && MainForm.IsRoomId(id) ? id : null;
 
-    /// <summary>우클릭 메뉴의 "열기" 요청(채팅 출처 POST /Room/{방 ID}?handler=Launch)인지 — 이때만 열리는 창이 앱 앞으로 나올 수 있게 한다.</summary>
+    /// <summary>이 PC의 프로그램으로 여는 요청(채팅 출처 POST — 방의 우클릭 메뉴 /Room/{방 ID}, 기록의 파일 /Runs/{호출})인지 — 이때만 열리는 창이 앱 앞으로 나올 수 있게 한다.</summary>
     public bool OpensWindow(string? method, string? url) =>
         method == "POST" && Uri.TryCreate(url, UriKind.Absolute, out var u) && SameOrigin(u, chat)
-        && u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is ["Room", var id] && MainForm.IsRoomId(id) && u.Query == "?handler=Launch";
+        && u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is [var page, var id] && (page == "Runs" || page == "Room" && MainForm.IsRoomId(id)) && u.Query == "?handler=Launch";
 
     /// <summary>하위 틀이 갈 수 있는 곳: 위젯 srcdoc과 빈 틀뿐.</summary>
     public static bool FrameAllowed(string? url) =>

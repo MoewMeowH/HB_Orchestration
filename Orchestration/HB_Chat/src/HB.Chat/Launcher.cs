@@ -17,6 +17,14 @@ public sealed class Launcher
     internal Func<string?> FindTerminal { get; init; } = Terminal;
     internal Func<string?> FindRider { get; init; } = () => Rider(LocalAppData, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
 
+    /// <summary>연다. 열지 못했으면 그 까닭.</summary>
+    internal async Task<string?> TryRunAsync(Func<Call> call)
+    {
+        try { await Run(call()); return null; }
+        catch (TimeoutException) { return "탐색기가 답하지 않아요. 늦게 열릴 수 있으니 조금 기다려 보세요."; }
+        catch (Exception ex) { return "Windows가 열지 못했어요: " + ex.Message; } // 셸 COM(dynamic)은 실패 모양이 여럿이다 — COM · 바인더 · 캐스트 · 인자 예외
+    }
+
     private static string LocalAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static string Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 

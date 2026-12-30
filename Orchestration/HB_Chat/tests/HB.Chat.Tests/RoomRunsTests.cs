@@ -1,5 +1,7 @@
 using HB.Chat;
+using HB.Orchestration.Records;
 using HB.Orchestration.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
@@ -16,6 +18,8 @@ public sealed class RoomRunsTests : IDisposable
     {
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
+
+    private static RoomRuns Runs(string log) => new(new CallLogCache(Options.Create(new RecordReadOptions { LogPath = log }), NullLogger<CallLogCache>.Instance));
 
     private static ChatEntry E(int line, ChatSpeaker who, string text, int seconds) => new(line, T0.AddSeconds(seconds), who, text, 0);
 
@@ -65,7 +69,7 @@ public sealed class RoomRunsTests : IDisposable
         await CallLog.AppendAsync(Call("c1", "0123456789", "이 설계는 괜찮습니다", 6), log);
         await CallLog.AppendAsync(Call("c2", "abcdefabcd", "다른 세션의 실행", 7), log); // 이 세션에 없는 runId
 
-        var runs = new RoomRuns(Options.Create(new ChatOptions { CallLogPath = log }));
+        var runs = Runs(log);
         var transcript = ClaudeChatReader.Read(session);
         var placement = runs.For(transcript);
         var reply = transcript.Entries.Single(e => e.Speaker == ChatSpeaker.Conductor);
@@ -91,8 +95,8 @@ public sealed class RoomRunsTests : IDisposable
         Assert.Empty(runs.For(transcript).All);
 
         // 호출 기록이 없으면 비어 있고 화면은 그대로 · 잘못된 경로도 (C4)
-        Assert.Empty(new RoomRuns(Options.Create(new ChatOptions { CallLogPath = Path.Combine(_dir, "none.jsonl") })).For(transcript).All);
-        Assert.Empty(new RoomRuns(Options.Create(new ChatOptions { CallLogPath = "bad\0path" })).For(transcript).All);
+        Assert.Empty(Runs(Path.Combine(_dir, "none.jsonl")).For(transcript).All);
+        Assert.Empty(Runs("bad\0path").For(transcript).All);
         Assert.Empty(runs.For(null).All);
     }
 
@@ -110,7 +114,7 @@ public sealed class RoomRunsTests : IDisposable
         var transcript = ClaudeChatReader.Read(session);
         using var closed = new FileStream(session, FileMode.Open, FileAccess.ReadWrite, FileShare.None); // 열면 실패한다
 
-        var bubbles = new RoomRuns(Options.Create(new ChatOptions { CallLogPath = log })).For(transcript).All;
+        var bubbles = Runs(log).For(transcript).All;
 
         Assert.Equal("응답", Assert.Single(bubbles, b => b.Kind == RunBubbleKind.External).Markdown);
     }
@@ -129,7 +133,7 @@ public sealed class RoomRunsTests : IDisposable
         // 기록을 남긴 직후 죽어 남은 Lost 표시 — 대시보드는 UsageEstimator.Apply로 뺀다 (자료 부족 1)
         await CallLog.AppendAsync(ok with { Success = false, Response = null, ErrorKind = InflightLog.LostKind, Error = "끊김", Timestamp = T0.AddSeconds(7) }, log);
 
-        var bubbles = new RoomRuns(Options.Create(new ChatOptions { CallLogPath = log })).For(ClaudeChatReader.Read(session)).All.ToList();
+        var bubbles = Runs(log).For(ClaudeChatReader.Read(session)).All.ToList();
         Assert.Equal("정상 응답", Assert.Single(bubbles, b => b.Kind == RunBubbleKind.External).Markdown);
     }
 

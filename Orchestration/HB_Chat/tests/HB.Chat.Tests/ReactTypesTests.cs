@@ -21,6 +21,7 @@ public sealed class ReactTypesTests
             typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(OpinionsJson), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson), typeof(SubRoomsJson), typeof(SubWaitJson), typeof(SubPickJson),
             typeof(MessagesJson), typeof(UndoPreview), typeof(UndoOutcome), typeof(ShownDocJson), typeof(LiveHtmlJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson), typeof(WorkFoldersJson), typeof(AttachedJson), typeof(QuickDeletedJson),
             typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson), typeof(SchedulesJson), typeof(ScheduleNextJson), typeof(RoomTodosJson), typeof(AllTodosJson),
+            typeof(RunListJson), typeof(CallJson), typeof(RunFileTextJson), typeof(VerdictsJson),
             typeof(SettingsSummaryJson), typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(RemoteJson), typeof(RemotePlanJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson), typeof(ShortcutsJson), typeof(BrowserPickJson), typeof(OutsideChoicesJson), typeof(OutsideGeminiJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {
@@ -61,7 +62,7 @@ internal static class TsTypes
     private static string Name(Type t, bool named, Queue<Type> todo)
     {
         t = Nullable.GetUnderlyingType(t) ?? t;
-        if (t == typeof(string) || t == typeof(char) || t == typeof(DateTimeOffset)) return "string";
+        if (t == typeof(string) || t == typeof(char) || t == typeof(DateTimeOffset) || t == typeof(DateOnly)) return "string";
         if (t == typeof(bool)) return "boolean";
         if (t == typeof(int) || t == typeof(long) || t == typeof(double)) return "number";
         if (t.IsEnum) // 이름으로 바꾸는 표시가 없으면 숫자로 나간다

@@ -37,13 +37,15 @@ public sealed class RemoteGate : IPageFilter
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
             "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare",
             "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell", "TodoRun", "TodoStop"),
+        .. Handlers("/Runs", "Get", "ListJson", "CallJson", "Prompt", "Answer", "Source", "FileJson", "Image"),
+        .. Handlers("/Verdicts", "Get", "VerdictsJson"),
     ];
 
     /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드 · 알림을 띄우는 코드 · 앱 정보와 아이콘. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>
     private static readonly string[] CodePaths = ["/chat.embeds.js", "/chat.util.js", "/v2/token", "/sw.js", "/manifest.webmanifest", "/app-192.png", "/app-512.png"];
     private static readonly PathString[] CodeFolders = ["/v2/assets", "/lib"];
 
-    /// <summary>폰에서 여는 주소 (읽기만). 첫 화면과 /Room/{방}은 <see cref="IsPage"/> — 처리기를 위 표가 다시 가른다.</summary>
+    /// <summary>폰에서 여는 주소 (읽기만). 첫 화면 · 방 · 기록은 <see cref="IsPage"/> — 처리기를 위 표가 다시 가른다.</summary>
     private static readonly string[] OpenPaths = [.. CodePaths, "/push", "/api/appearance", "/api/rooms", "/events"];
     private static readonly PathString[] OpenFolders = [.. CodeFolders, "/events", "/sticker", "/sticker-pack", "/profile-image"];
     /// <summary>폰에서 여는 주소 가운데 보내는 것: 알림 켜기 · 보내 보기 · 끄기 (<see cref="RemotePush"/>).</summary>
@@ -204,8 +206,9 @@ public sealed class RemoteGate : IPageFilter
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
     private static bool Under(PathString folder, PathString path) => path.StartsWithSegments(folder, out var rest) && rest.HasValue;
 
-    /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면과 /Room/{방} — 그 아래 주소는 아니다.</summary>
-    private static bool IsPage(PathString path) => path == "/" || (path.StartsWithSegments("/Room", out var room) && room.Value is ['/', _, ..] id && id.LastIndexOf('/') == 0);
+    /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면 · /Room/{방} · /Runs · /Runs/{호출} · /Verdicts — 그 아래 주소는 아니다.</summary>
+    private static bool IsPage(PathString path) => path == "/" || path == "/Runs" || path == "/Verdicts" || IsOneUnder("/Room", path) || IsOneUnder("/Runs", path);
+    private static bool IsOneUnder(PathString folder, PathString path) => path.StartsWithSegments(folder, out var rest) && rest.Value is ['/', _, ..] id && id.LastIndexOf('/') == 0;
 
     internal static bool IsOpenHandler(string page, string method, string? handler) => OpenHandlers.Contains((page, method, handler ?? ""));
 

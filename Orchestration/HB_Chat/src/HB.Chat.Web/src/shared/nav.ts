@@ -17,9 +17,15 @@ export const roomPage = (id: string) => `/Room/${encodeURIComponent(id)}${mini ?
 /** 화면 안에서 옮겨 간다 (다시 불러오지 않고). */
 export type Go = (url: string) => void;
 
+/** 말풍선 · 곁칸처럼 깊은 곳에서 앱의 다른 화면으로 (앱은 popstate를 듣는다). */
+const goTo: Go = (url) => { history.pushState(null, "", url); dispatchEvent(new PopStateEvent("popstate")); };
+
 /** 링크를 그냥 눌렀을 때만 안에서 옮긴다 — 새 탭 · 새 창으로 열기는 브라우저 그대로. */
 export const inApp = (go: Go) => (e: MouseEvent<HTMLAnchorElement>) => {
   if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   go(e.currentTarget.getAttribute("href")!);
 };
+
+/** "기록" 화면으로 가는 링크. 미니 창은 방만 보이므로 앱 창에서 연다. */
+export const recordLink = (href: string) => (mini ? { href, target: "_blank", rel: "noopener" } : { href, onClick: inApp(goTo) });

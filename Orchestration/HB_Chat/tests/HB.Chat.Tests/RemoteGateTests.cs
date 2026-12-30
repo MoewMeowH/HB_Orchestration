@@ -69,6 +69,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         "/Room Post TerminalOpen", "/Room Post TerminalResize", "/Room Post TerminalStop", "/Room Post Trash",
         "/Room Post Undo", "/Room Post UndoPreview", "/Room Post Unity", "/Room Post UnityDismiss", "/Room Post UnityFix",
         "/Room Post UnityRecheck",
+        "/Runs Post Launch",
     ];
     private static readonly string[] BlockedPages = ["/Settings", "/House"];
 
@@ -241,7 +242,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         var room = App.Room("잠긴 방", ChatApp.User("비밀", 1));
         List<(string Method, string Url)> closed = [("GET", "/api/rooms"), ("GET", "/api/appearance"), ("GET", "/events"), ("GET", "/events/" + room.Id), ("GET", "/sticker/x"),
             ("GET", "/sticker-pack/x/y"), ("GET", "/sticker-pack/x/faces/idle"), ("GET", "/profile-image/x.png"), ("POST", "/"), ("POST", "/Room/" + room.Id), ("GET", "/?handler="), ("GET", "/?HANDLER=SideJson")];
-        foreach (var (page, method, name) in RemoteGate.OpenHandlers) closed.Add((method, $"{(page == "/Index" ? "/" : "/Room/" + room.Id)}?handler={name}"));
+        foreach (var (page, method, name) in RemoteGate.OpenHandlers) closed.Add((method, $"{page switch { "/Index" => "/", "/Room" => "/Room/" + room.Id, _ => page }}?handler={name}"));
         foreach (var (method, url) in closed)
         {
             var got = await Phone(url, new(method.ToUpperInvariant()), token: "x", cookie: cookie);
@@ -516,7 +517,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(76, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(84, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

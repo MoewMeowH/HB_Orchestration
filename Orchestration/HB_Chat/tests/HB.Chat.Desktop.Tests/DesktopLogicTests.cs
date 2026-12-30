@@ -61,6 +61,9 @@ public sealed class DesktopLogicTests : IDisposable
 
     [Theory]
     [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=Launch", true)]
+    [InlineData("POST", "http://localhost:5290/Runs/c1a2b3?handler=Launch", true)] // 기록의 파일
+    [InlineData("POST", "http://localhost:5290/Runs/c1a2b3?handler=Launch&x=1", false)]
+    [InlineData("POST", "http://localhost:5290/Index/c1a2b3?handler=Launch", false)]
     [InlineData("GET", "http://localhost:5290/Room/0123456789ab?handler=Launch", false)]
     [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=LaunchAll", false)]
     [InlineData("POST", "http://localhost:5290/Room/0123456789ab?handler=Send&x=handler=Launch", false)]

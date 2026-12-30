@@ -67,6 +67,14 @@ public sealed class ChatApp : IDisposable
     /// <summary>Windows가 열지 못할 때의 예외 (없으면 열린 것으로).</summary>
     public Exception? OpenFails { get; set; }
 
+    /// <summary>MCP 서버 설정(publish 폴더의 appsettings.json)의 Context — 읽지 못하면 "기록"이 파일을 열지 않는다. null이면 지운다.</summary>
+    internal void McpContext(string? json)
+    {
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(Orchestration, "Publish_Output")).FullName, "appsettings.json");
+        if (json is null) File.Delete(file);
+        else File.WriteAllText(file, """{"Orchestration":{"Context":""" + json + "}}");
+    }
+
     public ChatApp() : this([]) { }
 
     /// <param name="settings">더할 설정 — 시험 앱 기본값보다 먼저다.</param>
@@ -260,6 +268,7 @@ public sealed class ChatApp : IDisposable
         Factory.Dispose();
         DeleteFolder(Dir);
         DeleteFolder(Relay);
+        DeleteFolder(Orchestration);
         TestGit.Delete(Trees);
     }
 
