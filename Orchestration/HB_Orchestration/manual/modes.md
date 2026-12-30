@@ -16,7 +16,7 @@
 | `design_main` | 설계 반박 뒤 논리 검증 | Rebuttal sol → LogicCheck helium | `/mode` |
 | `design_high` | 설계 토론 (2회차까지) | Rebuttal sol ⇄ Proponent helium → Judge sol | `/mode` |
 | `research_main` | 기능 · 도구 후보 조사. 웹 검색은 하지 않음 | Scout sol → Feasibility sol | `/mode` |
-| `rnd_main` ★ | 연구 한 바퀴의 점검. 서로 안 보고 답한 뒤 반례 쪽이 한 번 반박 | RndCounter astra \| RndLens helium 동시 → RndRebutLens astra | HB_Chat의 RND 사이클 방 |
+| `rnd_main` ★ | 연구 한 바퀴의 점검. 서로 안 보고 답한 뒤 반례 쪽이 한 번 반박 | RndCounter astra \| RndLens neon 동시 → RndRebutLens astra | HB_Chat의 RND 사이클 방 |
 | `rnd_check` ★ | 연구 조건서를 고정하기 전의 마지막 점검. 서로 안 보고 답함 | RndCheck astra \| neon 동시 | HB_Chat의 RND 사이클 방 |
 | `crash_main` ★ | 크래시 원인 후보 | CrashTriage neon | `/mode` |
 | `crash_check` ★ | 크래시 결론 확인 | CrashReview sol | `/mode` |

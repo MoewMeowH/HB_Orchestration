@@ -194,7 +194,7 @@ public sealed class ModeGraphTests
     private static ModeRunnerHarness RndHarness()
     {
         var template = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Orchestration.Mcp", "modes.json")));
-        return new ModeRunnerHarness(template.Replace("\"codex_cli_astra63\"", "\"a1\"").Replace("\"agy_cli_helium\"", "\"a2\"").Replace("\"agy_cli_neon\"", "\"a2\""), withFallbackAgent: true);
+        return new ModeRunnerHarness(template.Replace("\"codex_cli_astra63\"", "\"a1\"").Replace("\"agy_cli_neon\"", "\"a2\""), withFallbackAgent: true);
     }
 
     /// <summary>기본 modes.json의 rnd_main: 두 답은 서로 안 보고, 반박은 요청과 두 답을 본다. 방에는 반박만 돌아온다.</summary>

@@ -226,7 +226,7 @@
     },
     "rnd_main": {
       "RequireOwnReview": true,
-      "Description": "연구 한 바퀴의 점검: 반례(astra)와 다른 시선(helium)을 서로 안 보고 받은 뒤 반례 쪽이 다른 시선을 한 번 반박. 방에는 반박만 오고 앞의 두 답은 save_result로. input에 목표 · 합격선 · 조건서 · 수치. 지휘자의 의견과 예상 수치를 ownReview로",
+      "Description": "연구 한 바퀴의 점검: 반례(astra)와 다른 시선(neon)을 서로 안 보고 받은 뒤 반례 쪽이 다른 시선을 한 번 반박. 방에는 반박만 오고 앞의 두 답은 save_result로. input에 목표 · 합격선 · 조건서 · 수치. 지휘자의 의견과 예상 수치를 ownReview로",
       "Flow": "Graph",
       "Return": "Last",
       "Steps": [
@@ -239,7 +239,7 @@
         {
           "Id": "lens",
           "Role": "RndLens",
-          "Agent": "agy_cli_helium"
+          "Agent": "agy_cli_neon"
         },
         {
           "Role": "RndRebutLens",
