@@ -129,6 +129,9 @@ public sealed class OutsideAskPageTests(ChatApp app) : IClassFixture<ChatApp>
         var room = await AskedAsync(c, "지울 방");
         var file = Path.Combine(app.Dir, "data", OutsideAsks.Folder, room.Id + ".json");
         Assert.True(File.Exists(file));
+        app.Store.Update(room.Id, r => r with { Merging = true });
+        Assert.Equal((HttpStatusCode.BadRequest, RoomHub.MergingNow), await c.PostAsync($"/Room/{room.Id}?handler=Trash")); // 결과를 전할 데가 없어진다
+        app.Store.Update(room.Id, r => r with { Merging = false });
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/Room/{room.Id}?handler=Trash")).Code);
         Assert.True(File.Exists(file)); // 되살리면 다시 보인다
         await c.DoneAsync("/?handler=DeleteTrash", ("ids", room.Id));

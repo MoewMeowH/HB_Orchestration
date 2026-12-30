@@ -92,6 +92,10 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Project { get; init; }
 
+    /// <summary>마지막 답을 사용자가 중지했다 — 앱을 다시 켜도 총괄 화면의 멈춘 작업방에 넣지 않게.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Stopped { get; init; }
+
     /// <summary>이 작업방의 커밋을 합치는 중 (<see cref="RoomMerge"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Merging { get; init; }

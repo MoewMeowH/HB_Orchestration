@@ -9,6 +9,9 @@ public sealed partial class RoomHub
     /// <summary>방 목록에 보이는 제목.</summary>
     internal string TitleOf(Room room) => RoomList.TitleOf(room, transcripts.Read(room.SessionId));
 
+    /// <inheritdoc cref="RoomList.Reported"/>
+    internal bool Reported(Room room) => RoomList.Reported(room, transcripts.Read(room.SessionId));
+
     /// <summary>이 방이 하위 방을 둘 수 없는 까닭 (되면 null).</summary>
     public static string? WhyNotLead(Room? lead) =>
         lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있어요."
@@ -34,9 +37,13 @@ public sealed partial class RoomHub
     public string? WhyNotUnlink(string leadId, Room? room) =>
         room is null || room.Lead != leadId || room.DeletedAt is not null ? "이 방에 딸린 하위 방이 아니에요." : WhyNotNow(room.Id);
 
+    /// <summary>합치는 중에 빼거나 지우면 결과를 전할 데가 없다.</summary>
+    internal const string MergingNow = "이 방의 커밋을 합치는 중이에요 — 끝난 뒤에 할 수 있어요.";
+
     private string? WhyNotNow(string roomId) =>
         IsBusy(roomId) ? "답하는 중이에요 — 끝난 뒤에 할 수 있어요."
         : HasRestingTasks(roomId) ? "백그라운드 작업이 도는 중이에요 — 끝난 뒤에 할 수 있어요."
+        : store.Get(roomId) is { Merging: true } ? MergingNow
         : null;
 
     /// <summary>

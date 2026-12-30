@@ -1,13 +1,19 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
 
 namespace HB.Chat;
 
 /// <summary>하위 방이 남긴 보고 하나. 새 보고가 앞 보고를 덮는다. DeliveredAt은 총괄 방 기록에 들어간 때 — null이면 아직 전하지 않았다.</summary>
-public sealed record RoomReport(string Id, RoomReportKind Kind, string Text, DateTimeOffset At, DateTimeOffset? DeliveredAt = null);
+public sealed record RoomReport(string Id, RoomReportKind Kind, string Text, DateTimeOffset At, DateTimeOffset? DeliveredAt = null)
+{
+    /// <summary>앱이 합치기 결과로 덮은 보고면, 하위 방이 스스로 보고한 때.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SaidAt { get; init; }
+}
 
 public enum RoomReportKind
 {

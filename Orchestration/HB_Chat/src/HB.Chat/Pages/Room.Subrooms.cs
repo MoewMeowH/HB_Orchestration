@@ -51,14 +51,15 @@ public sealed partial class RoomModel
     /// <summary>답을 끝내고 쉬는데 그 답에서 보고하지 않은 작업방 — 총괄 방은 그것을 모른다. 사용자가 중지한 것은 빼고.</summary>
     private SubStoppedJson? StoppedOf(Room room, ChatTranscript? transcript)
     {
-        if (room is not { LastRunAt: { } ran, Merging: false } || hub.HasRestingTasks(room.Id)) return null;
-        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle } state || state.LastEnd?.Outcome == TurnOutcome.Stopped) return null;
-        var entries = transcript is { FormatError: null } ? transcript.Entries : [];
-        var asked = entries.LastOrDefault(e => e.Speaker == ChatSpeaker.User && !RoomList.IsCompaction(e));
-        if (room.Report is { } report && (asked?.Timestamp is not { } at || report.At >= at)) return null;
-        var key = $"{room.Id}:{ran.ToUnixTimeMilliseconds()}";
-        if (room.LastError is { } error) return new(key, error, Failed: true);
-        var said = entries.LastOrDefault(e => e.Speaker == ChatSpeaker.Conductor && !e.Narration && e.Line > (asked?.Line ?? 0));
+        // 앱이 꺼져 첫 답이 끊긴 방은 LastRunAt이 없다. 한도가 풀리면 잇기로 한 방은 기다릴 것이 없다
+        if (room.Merging || room is { LastRunAt: null, Cut: null } or { Cut.ReserveAt: not null } || hub.HasRestingTasks(room.Id)) return null;
+        if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle }) return null;
+        var key = $"{room.Id}:{room.Cut?.Id ?? room.LastRunAt?.ToUnixTimeMilliseconds().ToString()}";
+        // 보고했어도 — 그 뒤에 보낸 말이 시작도 못 했으면 기록에 남지 않아 보고가 마지막인 것처럼 보인다
+        if ((room.Cut is { } cut ? RoomHub.CutText(cut) : room.LastError) is { } error) return new(key, error, Failed: true);
+        if (room.Stopped || RoomList.Reported(room, transcript)) return null;
+        var asked = RoomList.LastAsk(transcript);
+        var said = (transcript is { FormatError: null } ? transcript.Entries : []).LastOrDefault(e => e.Speaker == ChatSpeaker.Conductor && !e.Narration && e.Line > (asked?.Line ?? 0));
         var text = said is null ? "" : RoomList.WithoutStickers(said.Text).Trim();
         return new(key, text.Length > StoppedChars ? RoomList.Cut(text, StoppedChars) + "…" : text, Failed: false);
     }

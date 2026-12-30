@@ -570,6 +570,7 @@ public sealed class RoomHubTests : IDisposable
         Assert.False(end.Ok);
         Assert.Equal("중지됨", end.Text);
         Assert.DoesNotContain(seen, e => e.Kind == "start"); // 큐에 있던 말은 돌지 않는다
+        Assert.True(_store.Get(room.Id)!.Stopped); // 앱을 다시 켜도 중지한 것으로 안다
         Assert.Null(_store.Get(room.Id)!.LastError); // 중지는 실패로 남기지 않는다 (목록 "실패" 표시 — 2-2 a)
 
         // 중지 뒤 새 말은 다시 돈다.

@@ -139,6 +139,7 @@ public sealed partial class RoomHub
                 {
                     LastRunAt = DateTimeOffset.Now,
                     LastError = result.Ok || result.Cancelled ? host.WriteError : result.Error,
+                    Stopped = result.Cancelled && !closedByApp,
                     RunStartedAt = closedByApp ? r.RunStartedAt : null,
                     Cut = closedByApp ? r.Cut : NextCut(r.Cut, result, live.Said, live.Resuming, live.StartedAt),
                     CodexThread = lost ? null : outcome.Delivered ? outcome.ThreadId ?? r.CodexThread : r.CodexThread,

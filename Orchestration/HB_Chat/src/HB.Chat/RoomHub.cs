@@ -1709,6 +1709,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 ReadUpTo = forkRead is { } f && r.ReadUpTo is null ? f : r.ReadUpTo,
                 // 사용자가 멈춘 실행은 실패가 아니다 — 목록의 "실패" 표시 · 방의 "마지막 실행 실패" 줄에 남기지 않는다 (2-2 a 실제 확인에서 발견).
                 LastError = quiet ? r.LastError : result.Ok || result.Cancelled ? null : result.Error,
+                Stopped = quiet ? r.Stopped : result.Cancelled,
                 TotalCostUsd = result.CostUsd ?? r.TotalCostUsd,
                 ContextTokens = result.ContextTokens is 0 ? null : result.ContextTokens ?? r.ContextTokens,
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,

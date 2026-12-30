@@ -58,19 +58,17 @@ public sealed partial class RoomHub
             lock (_reportGate)
             {
                 var to = store.All().Where(r => r.Lead is not null && (r.Id == roomId || worktreeId is not null && r.Worktree?.Id == worktreeId)).OrderBy(r => r.Id == roomId ? 0 : 1).FirstOrDefault();
-                store.Update(roomId, r => r with { Merging = false });
-                if (to is not null)
+                store.UpdateAll(r => // 한 번에 저장한다 — 하나만 남으면 켤 때 알리지 못한다
                 {
-                    lead = to.Lead;
-                    store.Update(to.Id, r =>
-                    {
-                        var later = r.Report is { } p && p.Id != reportId ? p : null;
-                        var kind = later?.Kind ?? (merged ? RoomReportKind.Merged : RoomReportKind.NotMerged);
-                        var said = later is null ? text : $"{later.Text}\n\n[앱] 앞서 부른 합치기: {(merged ? "합침" : "합치지 않음")} — {text}";
-                        return r with { Report = new RoomReport(Guid.NewGuid().ToString("N")[..10], kind, said, DateTimeOffset.Now) };
-                    });
-                    Touch(to.Id);
-                }
+                    if (r.Id == roomId) r = r with { Merging = false };
+                    if (r.Id != to?.Id) return r;
+                    var later = r.Report is { } p && p.Id != reportId ? p : null;
+                    var kind = later?.Kind ?? (merged ? RoomReportKind.Merged : RoomReportKind.NotMerged);
+                    var said = later is null ? text : $"{later.Text}\n\n[앱] 앞서 부른 합치기: {(merged ? "합침" : "합치지 않음")} — {text}";
+                    return r with { Report = new RoomReport(Guid.NewGuid().ToString("N")[..10], kind, said, DateTimeOffset.Now) { SaidAt = r.Report?.SaidAt ?? r.Report?.At } };
+                });
+                lead = to?.Lead;
+                if (to is not null) Touch(to.Id);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 적지 못했으면 '합치는 중'이 남아 앱을 켤 때 보고한다

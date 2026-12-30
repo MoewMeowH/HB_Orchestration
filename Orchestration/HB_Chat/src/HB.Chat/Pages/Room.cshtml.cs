@@ -392,6 +392,7 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id)) return NotFound();
         if (hub.IsCompactingIdle(id)) return BadRequest(RoomHub.CompactingIdle);
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방이에요 — 중지한 뒤 휴지통에 넣으세요.");
+        if (store.Get(id) is { Merging: true }) return BadRequest(RoomHub.MergingNow);
         hub.EndRest(id); // 답 뒤 쉬던 백그라운드 작업도 끝낸다 — 휴지통 방에서 프로세스 · 자동 답이 남지 않게
         hub.ForgetCommands(id);
         terminals.StopRoom(id, "방 삭제"); // 그 방 터미널도 끝낸다

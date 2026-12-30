@@ -37,7 +37,11 @@ public sealed class RoomMergeTests : IDisposable
         _store = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
         _overlay = new WorktreeOverlay(_options.DataFolder);
         _worktrees = new WorktreeService(_store, Options.Create(_options), new WorktreeStateStore(_options.DataFolder), _overlay, new WorktreeGit(), new GitChanges());
-        _hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options));
+        _hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
+        {
+            ProcessFactory = (_, spec, workspace) => new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                Path.Combine(AppContext.BaseDirectory, "TestData", "fake-claude.ps1"), spec.SessionId, Path.Combine(_dir, "tasks"), Path.Combine(_dir, "projects", "p", spec.SessionId + ".jsonl")], workspace),
+        };
         _lead = _store.Create("ws", PermissionLevel.App, "opus", "총괄");
         Assert.Null(_hub.SetProject(_lead.Id, true));
         _store.Update(_lead.Id, r => r with { WakeOff = true }); // 결과는 하위 방의 보고로 본다 (전하기는 RoomRelayTests)
@@ -141,6 +145,9 @@ public sealed class RoomMergeTests : IDisposable
         [
             ("막힘 보고", () => Set(r => r with { Report = r.Report! with { Kind = RoomReportKind.Blocked } }), () => Set(r => r with { Report = room.Report }), "'끝'이 아닙니다"),
             ("보고 없음", () => Set(r => r with { Report = null }), () => Set(r => r with { Report = room.Report }), "'끝'이 아닙니다"),
+            ("보고 뒤 온 말이 실패", () => Set(r => r with { LastError = "한도" }), () => Set(r => r with { LastError = null }), "끝까지 가지 못했습니다: 한도"),
+            ("앱이 꺼져 끊김", () => Set(r => r with { Cut = new("c", CutReason.App, DateTimeOffset.Now) }), () => Set(r => r with { Cut = null }), "끝까지 가지 못했습니다"),
+            ("제 브랜치가 아님", () => TestGit.Run(tree, "checkout", "-q", "--detach"), () => TestGit.Run(tree, "checkout", "-q", room.Worktree.Branch), "제 브랜치"),
             ("다른 총괄", () => Set(r => r with { Lead = "000000000000" }), () => Set(r => r with { Lead = _lead.Id }), "딸린 워크트리 하위 방이 아닙니다"),
             ("다른 폴더", () => Set(r => r with { Workspace = "ws2" }), () => Set(r => r with { Workspace = "ws" }), "다른 작업 폴더"),
             ("커밋 안 함", () => Write(tree, "new.txt", "x"), () => File.Delete(Path.Combine(tree, "new.txt")), "커밋 안 한 변경"),
@@ -161,6 +168,25 @@ public sealed class RoomMergeTests : IDisposable
             Assert.Equal(before, Git(_repo, "rev-parse", "HEAD"));
         }
         Assert.Equal(RoomReportKind.Merged, (await Result(Merge(), room)).Kind); // 다 되돌리면 된다
+    }
+
+    /// <summary>'끝'을 보고한 뒤 일을 더 받고 보고 없이 멈췄으면 합치지 않는다 — 그 뒤에 온 합치기 결과(앱의 보고)로 풀리지도 않는다.</summary>
+    [Fact]
+    public async Task MoreWorkWithoutReport_DoesNotStart()
+    {
+        var room = await Worker();
+        var transcript = Path.Combine(_dir, "projects", "p", room.SessionId + ".jsonl");
+        Write(_dir, Path.GetRelativePath(_dir, transcript), new System.Text.Json.Nodes.JsonObject
+        {
+            ["type"] = "user", ["timestamp"] = DateTimeOffset.Now.AddSeconds(1).ToString("O"),
+            ["message"] = new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = "하나 더 해 줘" },
+        }.ToJsonString() + "\n");
+        Assert.Contains("그 일은 보고하지 않았습니다", await Merge().StartAsync(_lead.Id, room.Id));
+        await Task.Delay(1100);
+        _hub.EndMerge(room.Id, room.Worktree!.Id, room.Report!.Id, merged: false, "작업방이 아직 일하는 중입니다.");
+        Assert.Contains("그 일은 보고하지 않았습니다", await Merge().StartAsync(_lead.Id, room.Id));
+        Assert.Null(_hub.SaveReport(room.Id, RoomReportKind.Done, "그것도 끝"));
+        Assert.Equal(RoomReportKind.Merged, (await Result(Merge(), _store.Get(room.Id)!)).Kind);
     }
 
     /// <summary>이름을 바꾼 파일을 다른 쪽이 고친 것도 겹침이다.</summary>
@@ -230,6 +256,34 @@ public sealed class RoomMergeTests : IDisposable
         Assert.Equal((false, RoomReportKind.NotMerged), (after.Merging, after.Report!.Kind));
         Assert.Contains("앱이 꺼져", after.Report.Text);
         Assert.Equal(RoomReportKind.Merged, (await Result(Merge(), after)).Kind);
+    }
+
+    /// <summary>갈래처럼 같은 워크트리를 쓰는 다른 방이 일하는 중이면 기다린다 — 도중의 파일 · 커밋이 섞이지 않게.</summary>
+    [Fact]
+    public async Task OtherRoomOnSameWorktree_Working_DoesNotStart()
+    {
+        var room = await Worker();
+        var fork = _store.Create("ws", PermissionLevel.App, "opus", "갈래 방");
+        _store.Update(fork.Id, r => r with { Worktree = room.Worktree });
+        _hub.Send(fork.Id, "sleep now");
+        Assert.True(_hub.IsBusy(fork.Id));
+        var said = await Merge().StartAsync(_lead.Id, room.Id);
+        Assert.Contains("같은 워크트리를 쓰는 다른 방('갈래 방')", said);
+        _hub.Stop(fork.Id);
+        for (var i = 0; i < 600 && _hub.IsBusy(fork.Id); i++) await Task.Delay(50);
+        Assert.Equal(RoomReportKind.Merged, (await Result(Merge(), room)).Kind);
+    }
+
+    /// <summary>합치는 중에는 빼지 못한다 — 결과를 전할 데가 없어진다. 끝나면 된다.</summary>
+    [Fact]
+    public async Task Merging_CannotBeUnlinked()
+    {
+        var room = await Worker();
+        string? not = null;
+        _whileTesting = () => { not = _hub.Unlink(_lead.Id, room.Id); return Task.CompletedTask; };
+        Assert.Equal(RoomReportKind.Merged, (await Result(MergeWhile(), room)).Kind);
+        Assert.Equal(RoomHub.MergingNow, not);
+        Assert.Null(_hub.Unlink(_lead.Id, room.Id));
     }
 
     /// <summary>시험하는 사이 작업방을 /clear해도 총괄 방은 결과를 받는다.</summary>

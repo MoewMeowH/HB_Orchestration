@@ -38,12 +38,21 @@ public sealed class SubWaitsTests(ChatApp app, ChatBrowser browser) : IClassFixt
         app.Store.Update(Told("합치는 중", null).Id, r => r with { Merging = true });
         var failed = Told("실패", null);
         app.Store.Update(failed.Id, r => r with { LastError = "한도에 걸림" });
+        var cut = Told("앱이 꺼져 첫 답이 끊김", null);
+        app.Store.Update(cut.Id, r => r with { LastRunAt = null, Cut = new("c1", CutReason.App, asked) });
+        app.Store.Update(Told("한도가 풀리면 잇기로 함", null).Id, r => r with { Cut = new("c2", CutReason.Limit, asked) { ReserveAt = DateTimeOffset.Now.AddHours(1) } });
+        var stale = Told("끝을 보고하고 더 받은 뒤 합치기 결과가 옴", Report(RoomReportKind.NotMerged, 1) with { SaidAt = asked.AddSeconds(-1) });
+
+        var unsent = Told("보고한 뒤 온 말이 시작도 못 함", Report(RoomReportKind.Done, 1));
+        app.Store.Update(unsent.Id, r => r with { LastError = "워크트리를 맞추지 못함" });
+        app.Store.Update(Told("사용자가 중지함", null).Id, r => r with { Stopped = true });
 
         var waits = await Waits(lead);
-        Assert.Equal([silent.Id, again.Id, failed.Id], waits.Select(w => w.Id));
+        Assert.Equal([silent.Id, again.Id, failed.Id, cut.Id, stale.Id, unsent.Id], waits.Select(w => w.Id));
         Assert.All(waits, w => Assert.Empty(w.Approvals));
         Assert.Equal((false, "계획이에요 \n\n진행할까요?"), (waits[0].Stopped!.Failed, waits[0].Stopped!.Text));
         Assert.Equal((true, "한도에 걸림"), (waits[2].Stopped!.Failed, waits[2].Stopped!.Text));
+        Assert.Equal((true, "앱이 꺼지면서 이 답이 끊겼어요"), (waits[3].Stopped!.Failed, waits[3].Stopped!.Text));
 
         app.Store.Update(lead.Id, r => r with { Project = false });
         Assert.Empty(await Waits(lead));

@@ -82,9 +82,9 @@ public sealed class RoomMerge(RoomStore store, RoomHub hub, IOptions<ChatOptions
                 continue;
             }
             if (worktrees.NoHooksFolder() is not { } noHooks) return (false, "훅을 끄는 빈 폴더를 준비하지 못했습니다.");
-            var moved = await git.RunAsync(plan.Root, ["-c", "core.hooksPath=" + noHooks, "-c", "core.fsmonitor=false", "merge", "--ff-only", "--quiet", commit], WorktreeGit.ChangeTimeout, default, write: true);
-            // 답이 없었어도 옮겨졌을 수 있다
-            if (await HeadAsync(plan.Root) != commit) return (false, $"{plan.Branch}를 옮기지 못했습니다 (작업 폴더의 커밋 안 한 변경과 겹치면 git이 거절합니다):\n{moved.Error.Trim()}");
+            var moved = await git.RunAsync(plan.Root, ["-c", "core.hooksPath=" + noHooks, "-c", "core.fsmonitor=false", "merge", "--ff-only", "--quiet", commit], MoveLimit, default, write: true);
+            // 답이 없었어도 옮겨졌을 수 있고, 그 위에 다른 세션이 벌써 커밋했을 수 있다
+            if (!(await git.RunAsync(plan.Root, ["merge-base", "--is-ancestor", commit, "HEAD"], WorktreeGit.ReadTimeout, default)).Ok) return (false, $"{plan.Branch}를 옮기지 못했습니다 (작업 폴더의 커밋 안 한 변경과 겹치면 git이 거절합니다):\n{moved.Error.Trim()}");
             return (true, $"이 PC의 {plan.Branch}에 합쳤습니다: {plan.Main[..10]} → {commit[..10]} (커밋 {plan.Commits}개 · 파일 {plan.Files}개). 시험: {suites}. push는 하지 않았습니다. 되돌리기: git revert -m 1 {commit[..10]}"
                 + (moved.Ok ? "" : $"\ngit이 남긴 말: {moved.FirstError}"));
         }
@@ -97,9 +97,13 @@ public sealed class RoomMerge(RoomStore store, RoomHub hub, IOptions<ChatOptions
         if (room is not { DeletedAt: null, Lead: { } leadId, Worktree: { } wt }) return (null, "작업방이 이 총괄 방에서 빠졌거나 지워졌습니다.");
         if (store.Get(leadId) is not { ProjectOn: true, DeletedAt: null } lead) return (null, "총괄 방의 프로젝트가 꺼졌습니다.");
         if (!ProjectRoom.SameFolder(room.Workspace, lead)) return (null, "다른 작업 폴더의 방입니다.");
-        if (hub.IsBusy(roomId) || hub.HasRestingTasks(roomId)) return (null, "작업방이 아직 일하는 중입니다.");
+        // 갈래 · 되살린 옛 방은 같은 워크트리를 함께 쓴다
+        if (store.All().FirstOrDefault(r => r.Worktree?.Id == wt.Id && (hub.IsBusy(r.Id) || hub.HasRestingTasks(r.Id))) is { } working)
+            return (null, working.Id == roomId ? "작업방이 아직 일하는 중입니다." : $"같은 워크트리를 쓰는 다른 방('{RoomRelay.OneLine(hub.TitleOf(working))}')이 일하는 중입니다.");
         if (room.Report?.Id != reportId) return (null, "작업방이 새 보고를 남겼습니다.");
         if (room.Report is not { Kind: RoomReportKind.Done or RoomReportKind.NotMerged }) return (null, "작업방의 마지막 보고가 '끝'이 아닙니다.");
+        if (room.Cut is not null || room.LastError is not null) return (null, "작업방의 마지막 답이 끝까지 가지 못했습니다: " + (room.LastError ?? RoomHub.CutText(room.Cut!)));
+        if (!hub.Reported(room)) return (null, "작업방이 보고한 뒤 일을 더 받았는데 그 일은 보고하지 않았습니다 — 끝났는지 묻고 새로 보고하게 하세요.");
 
         if (options.Value.WorkspacePath(lead.Workspace) is not { } folder) return (null, "허용 목록에 없는 작업 폴더입니다.");
         var (repo, repoError) = await git.InspectAsync(folder, default);
@@ -116,6 +120,8 @@ public sealed class RoomMerge(RoomStore store, RoomHub hub, IOptions<ChatOptions
         if (branch is null || (origin is not null ? origin != "origin/" + branch : branch is not ("main" or "master")))
             return (null, $"작업 폴더가 기본 브랜치에 있지 않습니다 (지금 {branch ?? "브랜치 아님"}).");
         if (await Read("diff", "--cached", "--quiet") is null) return (null, "작업 폴더에 커밋하려고 올려 둔 변경이 있습니다 (다른 세션이 커밋하는 중일 수 있음).");
+        if (await git.RunAsync(wt.Root, ["symbolic-ref", "--short", "HEAD"], WorktreeGit.ReadTimeout, default) is var on && (!on.Ok || on.Output.Trim() != wt.Branch))
+            return (null, $"작업방의 워크트리가 제 브랜치({wt.Branch})에 있지 않습니다 (지금 {(on.Ok ? on.Output.Trim() : "브랜치 아님")}).");
         if (await HeadAsync(wt.Root) is not { } head) return (null, "작업방의 HEAD 커밋을 읽지 못했습니다.");
         var main = repo.Head;
         if (!int.TryParse(await Read("rev-list", "--count", $"{main}..{head}"), out var commits)) return (null, "작업방의 커밋을 세지 못했습니다.");
@@ -135,6 +141,9 @@ public sealed class RoomMerge(RoomStore store, RoomHub hub, IOptions<ChatOptions
     }
 
     private const string TestConfig = "commit-gate.json";
+
+    /// <summary>기본 브랜치를 옮기는 시간 상한. 파일을 쓰는 도중에 끊으면 작업 폴더가 반쯤 바뀐 채 남으므로 넉넉하게.</summary>
+    private static readonly TimeSpan MoveLimit = TimeSpan.FromMinutes(30);
 
     private async Task<string?> HeadAsync(string root) =>
         await git.RunAsync(root, ["rev-parse", "--verify", "HEAD^{commit}"], WorktreeGit.ReadTimeout, default) is { Ok: true } r && r.Output.Trim() is { Length: 40 } sha ? sha : null;
