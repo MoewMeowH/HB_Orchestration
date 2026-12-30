@@ -4,6 +4,7 @@ import { errorText, post, type Fields } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { mini, phone } from "../shared/nav";
+import { projectDoes, projectLimits } from "../shared/project";
 import { useAction } from "../shared/useAction";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -314,11 +315,7 @@ const switches = [
 ] as const;
 
 const projectAsk = "이 방을 이 작업 폴더의 프로젝트(총괄)로 쓸까요?\n\n"
-  + "켜면 지휘자가 이런 일을 묻지 않고 해요.\n"
-  + "· 같은 폴더 · 같은 모델 · 새 워크트리로 작업방 열기\n"
-  + "· 작업방에 글 보내기\n"
-  + "· 끝난 작업방의 커밋을 시험한 뒤 이 PC의 main에 합치기 (push는 하지 않아요)\n"
-  + "함께 일하는 작업방은 3개, 열기와 보내기는 모든 프로젝트를 합쳐 하루 40번까지예요. 벗어나면 지금처럼 카드로 물어요.\n\n"
+  + `켜면 지휘자가 이런 일을 묻지 않고 해요.\n${projectDoes.map((d) => `· ${d}\n`).join("")}${projectLimits}\n\n`
   + "작업방의 명령도 이 방처럼 묻지 않고 돌아요. 이 방의 추론 강도는 medium으로 바뀌어요.";
 
 function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSwitched: () => void; onError: (text: string | null) => void }) {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { HomeJson, OptionJson, WorktreeNoticeJson } from "../api-types";
 import { errorText, post, postPage } from "../shared/api";
+import { projectDoes, projectLimits } from "../shared/project";
 import { inApp, phone, roomPage, type Go } from "../shared/nav";
 import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
@@ -81,6 +82,7 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const folder = data.workspaces.find((w) => w.name === workspace);
+  const projects = folder && (folder.project || !phone); // 폰에서는 있는 프로젝트를 열기만 한다
   const codex = wantCodex && !!folder?.codex;
   const run = codex ? codexRun : claude;
   const setRun = codex ? setCodexRun : setClaude;
@@ -109,6 +111,18 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
       setBusy(false);
     }
   };
+  const openProject = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { id } = await postPage("/", "Project", { workspace });
+      if (id && here.current) onPick(id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const settings = phone ? "PC의 설정" : <a href="/Settings#tab-work" onClick={inApp(go)}>설정</a>;
   if (data.workspaces.length === 0) return <p>작업 폴더가 없어요 — {settings}에서 먼저 더하세요.</p>;
   if (missed) return (
@@ -120,11 +134,25 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
   );
   return (
     <form className="card-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-      <label><span>제목</span><input className="field" name="title" maxLength={200} placeholder="비우면 첫 말" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <label><span>작업 폴더</span><select className="field" name="workspace" required value={workspace} onChange={(e) => setWorkspace(e.target.value)}>{!folder && <option value="" disabled>폴더 고르기</option>}{data.workspaces.map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}</select></label>
       {folder
         ? <p className="form-note muted note"><span className="mono">{folder.path}</span> · 폴더는 {settings}에서 더해요</p>
         : <p className="form-note note warn-text" role="alert">그 폴더는 설정에 등록돼 있지 않아요. 다른 폴더를 고르거나 {settings}에서 더하세요.</p>}
+      {projects && (
+        <section className="project-box" aria-label="프로젝트">
+          <h2>프로젝트</h2>
+          {folder.project ? <p>이 폴더에는 프로젝트가 있어요. 할 일을 거기에 말하면, 오래 걸리는 것은 작업방에 나눠 맡겨요.</p> : (
+            <>
+              <p>이 폴더의 일을 한곳에서 맡아요. 여기에 할 일을 말하면 짧은 것은 바로 하고, 오래 걸리는 것은 작업방에 나눠 맡겨 뒤에서 해요.</p>
+              <details className="more"><summary>묻지 않고 하는 일</summary><ul>{projectDoes.map((d) => <li key={d}>{d}</li>)}</ul><p className="muted note">{projectLimits} 작업방의 명령도 묻지 않고 돌아요 (앱 단계).</p></details>
+            </>
+          )}
+          {folder.project ? <a className="btn primary" href={roomPage(folder.project)} onClick={inApp(() => onPick(folder.project!))}>프로젝트 열기</a>
+            : <button type="button" className="btn primary" disabled={busy} onClick={() => void openProject()}>프로젝트 만들기</button>}
+        </section>
+      )}
+      {projects && <h2>따로 방 만들기</h2>}
+      <label><span>제목</span><input className="field" name="title" maxLength={200} placeholder="비우면 첫 말" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <fieldset>
         <legend>권한</legend>
         <div className="pills">{data.levels.map((l) => <label key={l.value} className={l.value === level ? "pill on" : "pill"}><input type="radio" name="level" value={l.value} checked={l.value === level} onChange={() => setLevel(l.value)} />{l.label}</label>)}</div>
@@ -164,7 +192,7 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
         </div>
       )}
       {error && <p className="error-line" role="alert">{error}</p>}
-      <div className="form-end"><button type="submit" className="btn primary" disabled={busy || (lead && subs.some(whyNot))}>{busy ? "만드는 중…" : "만들기"}</button><span className="muted note">HB Chat 전용 세션이에요. Claude 앱 · CLI에서 이어 쓰지 마세요.</span></div>
+      <div className="form-end"><button type="submit" className={projects ? "btn" : "btn primary"} disabled={busy || (lead && subs.some(whyNot))}>{busy ? "만드는 중…" : "만들기"}</button><span className="muted note">HB Chat 전용 세션이에요. Claude 앱 · CLI에서 이어 쓰지 마세요.</span></div>
     </form>
   );
 }

@@ -150,4 +150,22 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         }
         return Page();
     }
+
+    /// <summary>작업 폴더의 프로젝트 방을 만든다 (<see cref="ProjectRoom"/>). 이미 있으면 그 방으로 간다.</summary>
+    public IActionResult OnPostProject(string workspace)
+    {
+        var o = options.Value;
+        if (o.AllWorkspaces.FirstOrDefault(w => string.Equals(w.Name, workspace, StringComparison.OrdinalIgnoreCase)) is not { Name: { } name }) Error = "허용 목록에 없는 작업 폴더예요.";
+        else
+        {
+            try
+            {
+                var room = hub.OpenProject(name, o.ModelList.Contains(o.DefaultModel, StringComparer.Ordinal) ? o.DefaultModel : o.ModelList[0]);
+                hub.Touch(room.Id);
+                return Redirect($"/Room/{room.Id}");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { Error = ex.Message; }
+        }
+        return Page();
+    }
 }

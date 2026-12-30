@@ -54,6 +54,8 @@
 .ws + .ws { margin-top: 6px; }
 .ws-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: 11.5px; font-weight: 700; text-align: left; cursor: pointer; }
 .ws-head:hover { background: var(--bg-hover); }
+.ws-head.has-project { gap: 0; padding: 0; } .ws-head.has-project > a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 0; color: inherit; text-decoration: none; }
+.ws-fold { flex: none; display: grid; place-items: center; padding: 6px 6px 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: pointer; }
 .warn-text { color: var(--ochre); } .run-text { color: var(--sage); } .ws-head :is(.warn-text, .run-text) { flex: none; }
 .r-time { flex: none; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .r-line { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

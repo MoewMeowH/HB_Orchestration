@@ -16,6 +16,9 @@
 .card-form label > span:first-child:not(:only-child), .card-form legend { width: 84px; flex: none; color: var(--text-muted); font-size: 12.5px; }
 .card-form label > .field { flex: 1; }
 .card-form fieldset { margin: 0; padding: 0; border: 0; } .card-form legend { float: left; margin-right: 8px; padding: 0; line-height: 30px; } .card-form fieldset > .pills { overflow: hidden; }
+.card-form h2 { margin: 4px 0 0; font-size: 13.5px; }
+.project-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--radius-sm); font-size: 12.5px; }
+.project-box :is(h2, p) { margin: 0; } .project-box ul { margin: 0; padding-left: 18px; }
 .card-form .form-note { margin: -4px 0 0 92px; overflow-wrap: anywhere; }
 .more summary { cursor: pointer; font-size: 12.5px; } .more[open] { display: flex; flex-direction: column; gap: 10px; } .more[open]::details-content { display: contents; }
 .more .check { margin-left: 92px; }

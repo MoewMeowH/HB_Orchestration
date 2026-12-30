@@ -136,16 +136,23 @@ const flip = (id: string) => (now: ReadonlySet<string>) => { const next = new Se
 
 const pinsKey = ":pins"; // 작업 폴더 이름에는 ':'이 들어가지 못한다
 
-/** 맨 위에 고정한 방, 그 아래 작업 폴더별 묶음 (하위 방은 총괄 방의 자리에). 고정한 방이 없고 폴더가 하나면 묶음 제목이 없다. 접어도 기다리는 방과 지금 방은 남긴다. */
+/** 일을 끝냈다고 보고하고 쉬는 작업방 — 접어 둔다. */
+const isFinished = (r: RoomRow) => r.finished && !stateText(r);
+
+/** 맨 위에 고정한 방, 그 아래 작업 폴더별 묶음 — 프로젝트가 먼저, 하위 방은 총괄 방의 자리에. 고정한 방이 없고 폴더가 하나면 묶음 제목이 없다. 접어도 기다리는 방과 지금 방은 남긴다. */
 function Groups({ rooms, onFolderMenu, ...item }: { rooms: RoomRow[]; onFolderMenu: (e: MouseEvent, r: RoomRow) => void } & ItemProps) {
   const [closed, setClosed] = useStoredSet("hbchat.wsClosed");
   const [folded, setFolded] = useStoredSet("hbchat.subsClosed"); // 하위 방을 접은 총괄 방
+  const [finishedOpen, setFinishedOpen] = useStoredSet("hbchat.finishedOpen"); // 끝난 작업방을 편 프로젝트
   const groups = new Map<string, ReturnType<typeof families>>(); // 받은 목록이 최근 순이라 묶음도 최근 순
   const all = families(rooms);
   const pins = all.filter((f) => f.top.pinned);
   if (pins.length > 0) groups.set(pinsKey, pins);
   for (const f of all) if (!f.top.pinned) groups.set(f.top.workspace.toLowerCase(), [...(groups.get(f.top.workspace.toLowerCase()) ?? []), f]);
-  const draw = (list: ReturnType<typeof families>, shut: boolean) => list.map(({ top, subs }) => {
+  const projects = new Map(all.filter((f) => f.top.project).map((f) => [f.top.workspace.toLowerCase(), f.top]));
+  const draw = (list: ReturnType<typeof families>, shut: boolean) => [...list].sort((a, b) => Number(b.top.project) - Number(a.top.project)).map(({ top, subs: all }) => {
+    const finished = top.project ? all.filter(isFinished) : [];
+    const subs = all.filter((r) => !finished.includes(r));
     const closed = folded.has(top.id);
     const waiting = subs.filter(isWaiting).length;
     const running = subs.filter(isRunning).length;
@@ -155,10 +162,16 @@ function Groups({ rooms, onFolderMenu, ...item }: { rooms: RoomRow[]; onFolderMe
         {(!shut || stays(top)) && <Room r={top} {...item} />}
         {!shut && subs.length > 0 && (
           <button type="button" className="sub-head" data-subs={top.id} aria-expanded={!closed} onClick={() => setFolded(flip(top.id))}>
-            <Icon name={closed ? "chevronRight" : "chevronDown"} size={13} />하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
+            <Icon name={closed ? "chevronRight" : "chevronDown"} size={13} />{top.project ? "작업방" : "하위 방"} {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
           </button>
         )}
         {subs.filter((r) => !(shut || closed) || stays(r)).map((r) => <Room key={r.id} r={r} sub {...item} />)}
+        {!shut && finished.length > 0 && (
+          <button type="button" className="sub-head" data-finished={top.id} aria-expanded={finishedOpen.has(top.id)} onClick={() => setFinishedOpen(flip(top.id))}>
+            <Icon name={finishedOpen.has(top.id) ? "chevronDown" : "chevronRight"} size={13} />끝난 작업방 {finished.length}
+          </button>
+        )}
+        {finished.filter((r) => (!shut && finishedOpen.has(top.id)) || stays(r)).map((r) => <Room key={r.id} r={r} sub {...item} />)}
       </Fragment>
     );
   });
@@ -169,14 +182,26 @@ function Groups({ rooms, onFolderMenu, ...item }: { rooms: RoomRow[]; onFolderMe
     const waiting = list.filter(isWaiting).length;
     const running = list.filter(isRunning).length;
     const unread = list.reduce((n, r) => n + r.unread, 0);
+    const name = key === pinsKey ? "고정" : fams[0]!.top.workspace;
+    const project = item.picked ? undefined : projects.get(key); // 고르는 중에는 방을 옮기지 않는다
+    const chevron = <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} />;
+    const rest = (
+      <>
+        <span className="muted">({list.length})</span>
+        {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
+        {running > 0 && <span className="run-text">실행 중 {running}</span>}
+        {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
+      </>
+    );
+    const menu = key === pinsKey ? undefined : (e: MouseEvent) => onFolderMenu(e, fams[0]!.top);
     return (
       <section key={key} className={key === pinsKey ? "ws pins" : "ws"} data-ws={key}>
-        <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))} onContextMenu={key === pinsKey ? undefined : (e) => onFolderMenu(e, fams[0]!.top)}>
-          <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{key === pinsKey ? "고정" : fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
-          {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
-          {running > 0 && <span className="run-text">실행 중 {running}</span>}
-          {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
-        </button>
+        {project ? (
+          <div className="ws-head has-project" onContextMenu={menu}>
+            <button type="button" className="ws-fold" aria-expanded={!shut} aria-label={`${name} 묶음 ${shut ? "펴기" : "접기"}`} onClick={() => setClosed(flip(key))}>{chevron}</button>
+            <a href={roomPage(project.id)} title={`${name} 프로젝트 열기`} onClick={inApp(() => item.onPick(project.id))}><span className="cut">{name}</span>{rest}</a>
+          </div>
+        ) : <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))} onContextMenu={menu}>{chevron}<span className="cut">{name}</span>{rest}</button>}
         {draw(fams, shut)}
       </section>
     );
@@ -195,7 +220,7 @@ function Room({ r, sub = false, current, picked, locked, renaming, onPick, onPin
     <>
       {face}
       <span className="r-meta">
-        <span className="r-top"><span className="r-name">{r.title}</span>{r.unread > 0 && <span className="r-badge" title="안 읽은 지휘자 말">{count(r.unread)}</span>}<time className="r-time" dateTime={r.lastAt}>{listTime(r.lastAt)}</time></span>
+        <span className="r-top"><span className="r-name">{r.title}</span>{r.project && <span className="badge">프로젝트</span>}{r.unread > 0 && <span className="r-badge" title="안 읽은 지휘자 말">{count(r.unread)}</span>}<time className="r-time" dateTime={r.lastAt}>{listTime(r.lastAt)}</time></span>
         <span className="r-sub">{state && <><span className={`r-state ${stateTone(r)}`}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
         {r.statusLine && <span className={r.needsYou ? "r-line warn-text" : "r-line"} title={r.statusLine}>{r.needsYou && "할 일: "}{r.statusLine}</span>}
       </span>

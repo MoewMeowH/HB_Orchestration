@@ -42,6 +42,28 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
     internal static async Task AssertMenuFits(ChatPage page, string menu) =>
         Assert.True(await page.EvalAsync<bool>($"(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector({ReactScreenTests.Js(menu)}).getBoundingClientRect())"), menu);
 
+    /// <summary>폰에서는 있는 프로젝트를 열기만 한다 — 새로 만들기는 PC에서.</summary>
+    [ReactFact]
+    public async Task Project_OpensFromListAndNewRoom_ButIsNotMadeHere()
+    {
+        await using (var none = await PhoneAsync("/#new", ".card-form [name=title]"))
+            Assert.False(await Seen(none, ".project-box"));
+        var project = App.Store.Create("ws", PermissionLevel.App, "opus", "폰에서 볼 프로젝트", shape: r => r with { Project = true });
+        App.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "다른 폴더의 방");
+        try
+        {
+            await using var phone = await PhoneAsync("/?workspace=ws#new", ".project-box");
+            Assert.Equal("프로젝트 열기", await Texts(phone, ".project-box .btn"));
+            await Click(phone, ".project-box .btn");
+            await phone.WaitForAsync($"location.pathname === '/Room/{project.Id}'", "프로젝트");
+            await using var list = await PhoneAsync("/", "[data-ws=ws] .ws-head a");
+            Assert.True(await list.EvalAsync<bool>("(h => h.scrollWidth <= h.clientWidth)(document.querySelector('[data-ws=ws] .ws-head'))"));
+            await Click(list, "[data-ws=ws] .ws-head a");
+            await list.WaitForAsync($"location.pathname === '/Room/{project.Id}' && !document.querySelector('{List}')?.checkVisibility()", "목록에서 엶");
+        }
+        finally { App.Store.Update(project.Id, r => r with { Project = false }); }
+    }
+
     [ReactFact]
     public async Task FirstScreen_IsRoomList_ThenMakesRoomAndChangesIt()
     {

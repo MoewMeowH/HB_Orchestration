@@ -22,8 +22,8 @@ public sealed record RoomContextJson(string Room, string Title, long Tokens, lon
 /// <summary>구독 한도 (JSON). Contexts는 방마다 컨텍스트, 압축에 가까운 차례로.</summary>
 public sealed record LimitsJson(IReadOnlyList<LimitSourceJson> Sources, IReadOnlyList<LimitAlertJson> Alerts, IReadOnlyList<RoomContextJson> Contexts);
 
-/// <summary>새 방을 만들 수 있는 작업 폴더 — Codex는 Codex 방도 되는지.</summary>
-public sealed record HomeWorkspaceJson(string Name, string Path, bool Codex);
+/// <summary>새 방을 만들 수 있는 작업 폴더 — Codex는 Codex 방도 되는지, Project는 그 폴더의 프로젝트 방.</summary>
+public sealed record HomeWorkspaceJson(string Name, string Path, bool Codex, string? Project);
 
 /// <summary>워크트리를 남겼다 · 정리하지 못했다는 알림.</summary>
 public sealed record WorktreeNoticeJson(string Id, string Path, string Text);
@@ -94,7 +94,7 @@ public sealed partial class IndexModel
     {
         var o = options.Value;
         return Json(new HomeJson(LoadError, RoomListLost, BrokenRooms, [.. WorktreeNotices.Select(n => new WorktreeNoticeJson(n.Id, n.Path, n.Text))],
-            [.. o.AllWorkspaces.Select(w => new HomeWorkspaceJson(w.Name, w.Path, codexSettings.Allowed(w.Name)))],
+            [.. o.AllWorkspaces.Select(w => new HomeWorkspaceJson(w.Name, w.Path, codexSettings.Allowed(w.Name), hub.ProjectOf(w.Name)?.Id))],
             [.. Enum.GetValues<PermissionLevel>().Select(l => new LevelJson(l.ToString(), RoomRules.LevelName(l), RoomRules.Describe(l, o.AskAppWrites)))],
             [.. o.ModelList.Select(m => new OptionJson(m, m))], o.DefaultModel,
             [new("", RoomEffort.Name(null)), .. RoomEffort.Levels.Select(e => new OptionJson(e, RoomEffort.Name(e)))],

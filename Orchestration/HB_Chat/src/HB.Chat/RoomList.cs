@@ -32,6 +32,12 @@ public sealed record RoomSummary(
     /// <summary>이 하위 방의 총괄 방 — React 목록이 그 아래에 들여 쓴다.</summary>
     public string? Lead { get; init; }
 
+    /// <summary>작업 폴더의 프로젝트 방 (<see cref="Room.ProjectOn"/>).</summary>
+    public bool Project { get; init; }
+
+    /// <summary>맡은 일을 끝냈다고 보고한 하위 방 — 그 뒤에 받은 말이 없다.</summary>
+    public bool Finished { get; init; }
+
     /// <summary>목록 맨 위 "고정"에 둔 방.</summary>
     public bool Pinned { get; init; }
 
@@ -80,7 +86,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
 
     public RoomSummary Summarize(Room room)
     {
-        return Build(room, transcripts.Read(room.SessionId), hub.ActivityOf(room.Id)) with
+        var transcript = transcripts.Read(room.SessionId);
+        return Build(room, transcript, hub.ActivityOf(room.Id)) with
         {
             Face = hub.FaceOf(room, transient: false),
             Steps = hub.StepProgress(room.Id),
@@ -89,6 +96,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             Workspace = room.Workspace,
             StickerPack = room.StickerPack,
             Lead = room.Lead,
+            Project = room.ProjectOn,
+            Finished = room is { Lead: not null, Merging: false, Report.Kind: RoomReportKind.Done or RoomReportKind.Merged } && Reported(room, transcript),
             Pinned = room.Pinned,
             Quick = room.Quick,
             OffList = room.OffList,

@@ -59,7 +59,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     private static readonly string[] Blocked =
     [
         "/Index Get QuickFoldersJson", "/Index Get SubPickJson", "/Index Get TrashJson",
-        "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Quick", "/Index Post Restore",
+        "/Index Post DeleteTrash", "/Index Post DismissWorktreeNotice", "/Index Post Project", "/Index Post Quick", "/Index Post Restore",
         "/Room Get AnswerChangesJson", "/Room Get AnswerDiffJson", "/Room Get AttachedJson", "/Room Get BrowserPick", "/Room Get Terminal", "/Room Get Modes", "/Room Get Export", "/Room Get WorkFoldersJson",
         "/Room Post AskRunMode", "/Room Post Chrome", "/Room Post DiffComment", "/Room Post DiffCommentDelete",
         "/Room Post Fork", "/Room Post Launch", "/Room Post McpProbe", "/Room Post McpToggle", "/Room Post ModeRequest", "/Room Post NewSession",

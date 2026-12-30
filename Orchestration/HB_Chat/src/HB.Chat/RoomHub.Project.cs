@@ -15,6 +15,16 @@ public sealed partial class RoomHub
     /// </summary>
     private readonly List<(string Lead, object What, DateTimeOffset At)> _projectStarts = [];
 
+    /// <summary>그 작업 폴더의 프로젝트 방.</summary>
+    public Room? ProjectOf(string workspace) => store.All().FirstOrDefault(r => r is { ProjectOn: true, DeletedAt: null } && ProjectRoom.SameFolder(workspace, r));
+
+    /// <summary>그 작업 폴더의 프로젝트 방 — 없으면 만든다. 두 창에서 함께 눌러도 하나다.</summary>
+    public Room OpenProject(string workspace, string model)
+    {
+        lock (_projectGate)
+            return ProjectOf(workspace) ?? store.Create(workspace, PermissionLevel.App, model, workspace + " 프로젝트", effort: ProjectRoom.Effort, shape: r => r with { Project = true });
+    }
+
     /// <summary>프로젝트를 켜고 끈다. 작업 폴더마다 하나라, 이미 있으면 켜지 않는다. 까닭, 되면 null.</summary>
     public string? SetProject(string roomId, bool on)
     {
@@ -23,9 +33,7 @@ public sealed partial class RoomHub
         {
             lock (_projectGate) // 두 방을 동시에 켜지 못하게
             {
-                var other = on && store.Get(roomId) is { } room
-                    ? store.All().FirstOrDefault(r => r.Id != roomId && r is { ProjectOn: true, DeletedAt: null } && ProjectRoom.SameFolder(r.Workspace, room)) : null;
-                if (other is not null) return $"이 작업 폴더에는 이미 프로젝트 방이 있어요: '{RoomRelay.OneLine(TitleOf(other))}'. 그 방에서 끄고 다시 켜세요.";
+                if (on && store.Get(roomId) is { } room && ProjectOf(room.Workspace) is { } other && other.Id != roomId) return $"이 작업 폴더에는 이미 프로젝트 방이 있어요: '{RoomRelay.OneLine(TitleOf(other))}'. 그 방에서 끄고 다시 켜세요.";
                 store.Update(roomId, r =>
                 {
                     if (!on) return r with { Project = false };

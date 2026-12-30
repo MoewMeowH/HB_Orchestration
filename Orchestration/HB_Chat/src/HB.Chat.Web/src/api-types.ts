@@ -482,6 +482,7 @@ export interface HomeWorkspaceJson {
   name: string;
   path: string;
   codex: boolean;
+  project?: string | null;
 }
 
 export interface HotkeyState {
@@ -1059,6 +1060,8 @@ export interface RoomRow {
   quick: boolean;
   stickerUrl?: string | null;
   offList: boolean;
+  project: boolean;
+  finished: boolean;
 }
 
 export interface RoomStatus {

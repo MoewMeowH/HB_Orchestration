@@ -332,11 +332,11 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, "[name=level][value=Read]");
         await PickAsync(page, "[name=effort]", "high");
         await ClickAsync(page, "[name=worktree]"); // 시험 폴더는 저장소가 아니다 → 거절 글, 쓴 것은 그대로
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await page.WaitForAsync("document.querySelector('.card-form .error-line')?.textContent", "거절한 까닭");
         Assert.Equal("새 화면에서 만든 방", await page.EvalAsync<string>("document.querySelector('[name=title]').value"));
         await ClickAsync(page, "[name=worktree]");
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await page.WaitForAsync("location.pathname.startsWith('/Room/') && document.querySelector('.hdr-title').textContent === '새 화면에서 만든 방'", "만든 방");
         var made = Assert.Single(app.Store.All(), r => r.Title == "새 화면에서 만든 방");
         Assert.Equal((PermissionLevel.Read, "high"), (made.Level, made.Effort));
@@ -357,7 +357,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             await page.WaitForAsync("document.querySelector('.card-form [name=model]')", "새 방 양식");
             var shown = await page.EvalAsync<string>("document.querySelector('.card-form [name=model]').value");
             await TypeAsync(page, "[name=title]", "기본 모델 없음");
-            await ClickAsync(page, ".card-form .primary");
+            await ClickAsync(page, ".card-form [type=submit]");
             await page.WaitForAsync("location.pathname.startsWith('/Room/')", "만든 방");
             Assert.Equal((o.ModelList[0], o.ModelList[0]), (shown, Assert.Single(app.Store.All(), r => r.Title == "기본 모델 없음").Model));
         }
@@ -381,16 +381,16 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, ".sub-pick .btn", "담기");
         await page.WaitForAsync($"!{pick} && document.querySelectorAll('[data-chosen]').length === 2 && document.querySelector('[name=sub-title]').value === ''", "담은 둘");
         await ClickAsync(page, "[name=level][value=Read]");
-        await page.WaitForAsync("document.querySelector('[data-chosen=\"담을 방\"] .err') && document.querySelector('.card-form .primary').disabled", "권한이 낮아 못 넣음");
+        await page.WaitForAsync("document.querySelector('[data-chosen=\"담을 방\"] .err') && document.querySelector('.card-form [type=submit]').disabled", "권한이 낮아 못 넣음");
         await ClickAsync(page, "[name=level][value=Command]");
-        await page.WaitForAsync("!document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form .primary').disabled", "되돌리면 됨");
+        await page.WaitForAsync("!document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form [type=submit]').disabled", "되돌리면 됨");
         await TypeAsync(page, "[name=sub-title]", "담지 않은 새 방");
         await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다 → 이것만 안 된다
         await page.EvalAsync("document.querySelector('.lead-box').scrollIntoView({ block: 'center' })");
         var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
         if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, "lead-new.png"));
         Assert.DoesNotContain(app.Store.All(), r => r.Title == "처음부터 총괄"); // 고르는 동안에는 만들지 않는다
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await page.WaitForAsync("document.querySelector('.card-form[role=alert]')?.textContent.includes('담지 않은 새 방')", "못 넣은 방과 까닭");
         if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, "lead-missed.png"));
         var lead = Assert.Single(app.Store.All(), r => r.Title == "처음부터 총괄");
@@ -412,11 +412,11 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         var pick = $"document.querySelector('[data-pick=\"{sub.Id}\"]')";
         await page.WaitForAsync(pick, "고를 방");
         await page.EvalAsync($"{pick}.querySelector('button').click()");
-        const string Stuck = "document.querySelector('[data-chosen=\"답하던 방\"] .err') && document.querySelector('.card-form .primary').disabled";
+        const string Stuck = "document.querySelector('[data-chosen=\"답하던 방\"] .err') && document.querySelector('.card-form [type=submit]').disabled";
         hub.Send(sub.Id, "approve please");
         await page.WaitForAsync(Stuck, "답하는 동안은 못 넣음", ChatPage.TurnWait);
         hub.Stop(sub.Id);
-        await page.WaitForAsync("document.querySelector('[data-chosen=\"답하던 방\"]') && !document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form .primary').disabled", "끝나면 저절로 풀림", ChatPage.TurnWait);
+        await page.WaitForAsync("document.querySelector('[data-chosen=\"답하던 방\"]') && !document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form [type=submit]').disabled", "끝나면 저절로 풀림", ChatPage.TurnWait);
         const string Where = "document.querySelector('.sub-pick').textContent.includes('원래 폴더에서 시작해요')";
         Assert.False(await page.EvalAsync<bool>(Where));
         await ClickAsync(page, "[name=worktree]");
@@ -436,7 +436,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.WaitForAsync("document.querySelector('[name=sub-title]')", "하위 방 칸");
         await TypeAsync(page, "[name=sub-title]", "못 넣을 방");
         await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await page.WaitForAsync("window.letGo", "하위 방을 만드는 중");
         await ClickAsync(page, ".side-foot a[href='/?trash=1']");
         await page.WaitForAsync("!document.querySelector('.card-form')", "다른 화면");
@@ -744,7 +744,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await StubAsync(page, "/api/rooms", 1200);
         await page.EvalAsync("(() => { window.titles = []; new MutationObserver(() => titles.push(document.querySelector('.hdr-title')?.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true }); })()");
         await TypeAsync(page, "[name=title]", "목록보다 먼저 연 방");
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await page.WaitForAsync("document.querySelector('.room.on') && titles.includes('목록보다 먼저 연 방')", "만든 방이 목록에도");
         Assert.False(await page.EvalAsync<bool>("titles.includes('없는 방')"));
 
@@ -752,7 +752,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.WaitForAsync("document.querySelector('.card-form')", "다시 새 방");
         await StubAsync(page, "handler=Create", 600);
         await TypeAsync(page, "[name=title]", "만드는 동안 떠난 방");
-        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".card-form [type=submit]");
         await ClickAsync(page, ".side-foot a[href='/?trash=1']");
         await page.WaitForAsync("[...document.querySelectorAll('.r-name')].some(e => e.textContent === '만드는 동안 떠난 방')", "만들어짐");
         Assert.Equal("/?trash=1", await page.EvalAsync<string>(At));
