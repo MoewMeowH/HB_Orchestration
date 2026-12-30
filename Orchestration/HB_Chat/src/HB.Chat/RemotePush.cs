@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.Globalization;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 폰 알림. 승인 · 질문 카드가 뜬 뒤 또는 답이 끝난 뒤 <see cref="Wait"/>가 지나도 답하거나 읽지 않았으면, 알림을 켠 브라우저에 신호를 보낸다.
+/// PC를 <see cref="Away"/>만큼 안 만졌고 폰에서 그 방을 보고 있지도 않으면 카드는 기다리지 않고 보낸다.
 /// 예약 작업이 알렸거나 못 끝낸 것도 같다 — 답 끝을 받지 않기로 했어도 보낸다 (사용자가 알려 달라고 맡긴 것).
 /// 신호에는 내용이 없다 — 신호를 받은 브라우저가 이 PC에서 제목을 받아 가므로(/remote/notices) 구글 같은 푸시 회사에는 방 제목도 가지 않는다.
 /// </summary>
@@ -37,9 +39,17 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     private readonly Dictionary<string, DateTimeOffset> _seenEnds = new(StringComparer.Ordinal);
     /// <summary>방마다 답이 끝난 뒤에도 백그라운드 작업이 돌던 것을 마지막으로 본 때. <see cref="LookAsync"/>만 쓴다.</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastWork = new(StringComparer.Ordinal);
+    /// <summary>폰이 띄워 둔 방 화면 (화면마다 한 줄). 잠금 안에서.</summary>
+    private readonly List<string> _watched = [];
 
     /// <summary>이만큼 그대로면 알린다 — PC에서 보고 있으면 그 안에 답하거나 읽음이 된다.</summary>
     internal TimeSpan Wait { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>PC를 이만큼 안 만졌으면 자리에 없는 것으로 본다.</summary>
+    internal static readonly TimeSpan Away = TimeSpan.FromMinutes(1);
+
+    /// <summary>PC의 키보드 · 마우스를 안 만진 시간, 모르면 null (시험이 바꾼다).</summary>
+    internal Func<TimeSpan?> PcIdle { get; set; } = IdleTime;
 
     /// <summary>신호 보내기 (시험이 바꾼다).</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<HttpStatusCode>> Send { get; set; } = async (ask, ct) =>
@@ -72,11 +82,12 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         if (on.Count == 0) return;
 
         var now = devices.Clock();
+        var away = PcIdle() >= Away;
         var rooms = store.All().Where(r => r.DeletedAt is null && !r.Quick).ToList(); // 빠른 질문은 폰에서 열리지 않는다
         foreach (var room in rooms)
             try
             {
-                foreach (var n in FindNews(room, now))
+                foreach (var n in FindNews(room, now, away))
                     foreach (var push in on.Where(p => n.At >= p.Since && (n.Card is not null || p.Ends))) Keep(push, n);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning("폰 알림에서 방 {Room}을 보지 못했습니다: {Error}", room.Id, ex.Message); } // 다음 차례에 다시 본다
@@ -90,10 +101,11 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
     }
 
     /// <summary>그 방에서 처음 알릴 것들.</summary>
-    private IEnumerable<News> FindNews(Room room, DateTimeOffset now)
+    private IEnumerable<News> FindNews(Room room, DateTimeOffset now, bool away)
     {
+        var wait = away && !IsWatched(room) ? TimeSpan.Zero : Wait;
         foreach (var card in hub.CardsOf(room.Id))
-            if (now - card.At >= Wait && _seenCards.Add(card.Id)) yield return new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id);
+            if (now - card.At >= wait && _seenCards.Add(card.Id)) yield return new(room.Id, card.Question ? "질문" : "승인 요청", card.At, card.ExpiresAt, card.Id);
         if (room.Unattended) yield break; // 예약 작업의 끝은 알릴 것이 있을 때만 — ScheduleRunner.Alerts로 온다
         if (hub.RestingTasks(room.Id) > 0) _lastWork[room.Id] = now;
         if (hub.StateOf(room.Id) is not { Now: RoomNow.Idle, LastEnd: { Outcome: not TurnOutcome.Stopped } end }
@@ -106,6 +118,24 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         _seenEnds[room.Id] = end.At;
         if (ok && room.Role == RoomRole.Sub) yield break; // 하위 방의 답은 총괄 방에 보고로 간다
         if (unread) yield return new(room.Id, ok ? "답 끝" : "실패", end.At, end.At + EndLife, null);
+    }
+
+    /// <summary>폰이 방 화면을 띄웠다 — 보고 있는 방의 카드로 바로 울리지 않게. 가리거나 닫으면 <see cref="Unwatch"/>.</summary>
+    internal void Watch(string roomId)
+    {
+        lock (_lock) _watched.Add(roomId);
+    }
+
+    internal void Unwatch(string roomId)
+    {
+        lock (_lock) _watched.Remove(roomId);
+    }
+
+    /// <summary>폰에서 그 방의 카드를 보고 있는지 — 작업방의 카드는 프로젝트의 총괄 화면에도 뜬다.</summary>
+    internal bool IsWatched(Room room)
+    {
+        var lead = room is { IsSub: true, Lead: { } id } && store.Get(id) is { ProjectOn: true } ? id : null;
+        lock (_lock) return _watched.Contains(room.Id) || lead is not null && _watched.Contains(lead);
     }
 
     /// <summary>끝난 답을 아직 보지 않았는지. 실패는 글 없이 끝나기도 해서 읽을 줄이 없어도 알린다.</summary>
@@ -286,6 +316,24 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
             return Mine(ctx) is { } mine && devices.EndPush(mine.Hash) is { } error ? Refuse(error) : Results.NoContent();
         });
     }
+
+    internal static TimeSpan? IdleTime()
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref last) ? TimeSpan.FromMilliseconds(Math.Max(0, unchecked((int)(GetTickCount() - last.Tick)))) : null;
+    }
+
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Tick;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInput last);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetTickCount();
 
     /// <param name="RoomId">null이면 켠 뒤 보내 보는 알림.</param>
     /// <param name="Card">승인 · 질문 카드의 id, 답 끝이면 null.</param>

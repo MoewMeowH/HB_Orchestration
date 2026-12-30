@@ -686,37 +686,30 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>화면이 다시 보일 때: 끊겼으면 기다리지 않고 바로 붙고, 폰은 오래(30초) 꺼져 있었으면 멀쩡해 보여도 새로 붙는다. PC는 그대로 둔다.</summary>
+    /// <summary>화면이 다시 보일 때: 끊겼으면 기다리지 않고 바로 붙고, 멀쩡하면 그대로 둔다 (새로 붙으면 터미널에서 보던 자리를 잃는다). 폰은 가려질 때 놓는다 — ReactPhoneTests.</summary>
     [ReactFact]
     public async Task Reconnect_AtOnce_WhenScreenComesBack()
     {
         var room = app.Room("껐다 켜기", ChatApp.User("q", 0));
         await using var page = await OpenDroppableAsync(room);
-        // 가려졌다가 seconds초 뒤 다시 보인다. 새로 붙었는지는 그 자리에서 본다
+        // 가려졌다가 다시 보인다. 새로 붙었는지는 그 자리에서 본다
         await page.EvalAsync("""
             (() => {
-              const now = Date.now.bind(Date);
-              let hidden = false, late = 0;
+              let hidden = false;
               Object.defineProperty(document, 'hidden', { get: () => hidden });
-              Date.now = () => now() + late;
-              window.away = (seconds, meanwhile) => {
+              window.away = (meanwhile) => {
                 const before = es;
                 hidden = true; document.dispatchEvent(new Event('visibilitychange'));
                 meanwhile?.();
-                late += seconds * 1000;
                 hidden = false; document.dispatchEvent(new Event('visibilitychange'));
                 return es !== before && before.readyState === 2;
               };
             })()
             """);
         const string open = "es.readyState === 1 && !document.querySelector('.hdr-sub.err')";
-        Assert.False(await page.EvalAsync<bool>("away(31)")); // PC
-        Assert.True(await page.EvalAsync<bool>("away(5, () => { es.close(); es.onerror(); })"));
+        Assert.False(await page.EvalAsync<bool>("away()"));
+        Assert.True(await page.EvalAsync<bool>("away(() => { es.close(); es.onerror(); })"));
         await page.WaitForAsync(open, "끊긴 뒤 다시 붙음");
-        await page.TouchAsync();
-        Assert.False(await page.EvalAsync<bool>("away(5)"));
-        Assert.True(await page.EvalAsync<bool>("away(31)"));
-        await page.WaitForAsync(open, "오래 가려진 뒤 다시 붙음");
 
         Assert.Null(Hub.Send(room.Id, "say 1"));
         await page.WaitForAsync(Has(Said, "say-1"), "새 연결로 온 답", ChatPage.TurnWait);

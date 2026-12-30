@@ -19,6 +19,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
     private readonly List<(string To, string? Ttl, string? Urgency)> _sent = [];
     private HttpStatusCode _reply = HttpStatusCode.Created;
     private TimeSpan _later;
+    private TimeSpan? _pcIdle = TimeSpan.Zero;
 
     private ChatApp App => remote.App;
     private RoomHub Hub => App.Services.GetRequiredService<RoomHub>();
@@ -46,6 +47,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
             _sent.Add((ask.RequestUri!.ToString(), ask.Headers.GetValues("TTL").Single(), ask.Headers.GetValues("Urgency").Single()));
             return Task.FromResult(_reply);
         },
+        PcIdle = () => _pcIdle,
     };
 
     /// <summary>새 기기로 들어와 알림을 켠 브라우저의 알림 쿠키.</summary>
@@ -106,6 +108,101 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(("승인 요청 · 카드 방", room.Id, "/Room/" + room.Id), (notice.Title, notice.Tag, notice.Url));
         Assert.Empty(Take(push, devices, cookie));
         Hub.Stop(room.Id);
+    }
+
+    /// <summary>PC를 1분 안 만졌으면 카드는 바로 알린다. 폰에서 그 방을 보고 있거나 안 만진 시간을 모르면 기다린다.</summary>
+    [Theory]
+    [InlineData(60, false, true)]
+    [InlineData(60, true, false)]
+    [InlineData(59, false, false)]
+    [InlineData(null, false, false)]
+    public async Task Card_SignalsAtOnce_WhenPcIsLeftAlone(int? idle, bool watched, bool atOnce)
+    {
+        _pcIdle = idle is { } s ? TimeSpan.FromSeconds(s) : null;
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var (room, _) = await CardAsync("급한 카드");
+        push.Watch("0123456789ab"); // 다른 방을 보는 것은 상관없다
+        if (watched) push.Watch(room.Id);
+        await push.LookAsync(default);
+        Assert.Equal(atOnce ? 1 : 0, _sent.Count);
+        if (watched)
+        {
+            push.Watch(room.Id); // 화면 둘에서 보다가 하나만 가림
+            push.Unwatch(room.Id);
+            await push.LookAsync(default);
+            Assert.Empty(_sent);
+            push.Unwatch(room.Id);
+            await push.LookAsync(default);
+        }
+        _later = push.Wait;
+        await push.LookAsync(default);
+        Assert.Single(_sent); // 늦게라도 한 번만
+        Assert.Equal("승인 요청 · 급한 카드", Assert.Single(Take(push, devices, cookie)).Title);
+        Hub.Stop(room.Id);
+    }
+
+    /// <summary>작업방의 카드는 프로젝트의 총괄 화면에도 뜬다 — 폰에서 총괄 방을 보고 있으면 바로 울리지 않는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CardOfSubRoom_Waits_WhileLeadIsWatched(bool project)
+    {
+        _pcIdle = RemotePush.Away;
+        var devices = Open();
+        var push = Push(devices);
+        TurnOn(devices, 1);
+        var lead = App.Store.Create("ws", PermissionLevel.App, "opus", "총괄", shape: r => r with { Project = project });
+        var (room, _) = await CardAsync("작업방 카드");
+        App.Store.Update(room.Id, r => r with { IsSub = true, Lead = lead.Id });
+        push.Watch(lead.Id);
+        await push.LookAsync(default);
+        Assert.Equal(project ? 0 : 1, _sent.Count);
+        Hub.Stop(room.Id);
+    }
+
+    /// <summary>답 끝 · 실패 · 예약 작업은 PC를 안 만지고 있어도 기다린다 — 알림이 잦아지지 않게.</summary>
+    [Fact]
+    public async Task EndsAndSchedules_StillWait_WhenPcIsLeftAlone()
+    {
+        _pcIdle = TimeSpan.FromHours(1);
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1);
+        var ended = await EndedAsync("끝난 방", "say 1");
+        var failed = await EndedAsync("실패한 방", "fail");
+        var run = await RanAsync("막히는 예약", "fail");
+        await push.LookAsync(default);
+        Assert.Empty(_sent);
+        _later = push.Wait * 2;
+        await push.LookAsync(default);
+        Assert.Equal(["답 끝 · 끝난 방", "실패 · 실패한 방", "예약 못 끝냄 · 막히는 예약"], Take(push, devices, cookie).Select(n => n.Title).Order());
+        foreach (var id in new[] { ended.Id, failed.Id, run.RoomId! }) App.Store.Update(id, r => r with { ReadUpTo = 1000 });
+    }
+
+    [Fact]
+    public void PcIdle_IsReadFromWindows() => Assert.InRange(RemotePush.IdleTime() ?? TimeSpan.MinValue, TimeSpan.Zero, TimeSpan.FromDays(24));
+
+    /// <summary>폰이 방 화면을 띄운 동안만 보고 있는 것으로 센다. PC 화면은 세지 않는다.</summary>
+    [Fact]
+    public async Task OpenRoomOnPhone_IsWatched_UntilItLeaves()
+    {
+        var push = App.Services.GetRequiredService<RemotePush>();
+        var room = App.Room("보는 방");
+        using var pc = await _http.GetAsync(App.NewUrl("/events/" + room.Id), HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, pc.StatusCode);
+        Assert.False(push.IsWatched(room));
+        using (var ask = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{remote.Port}/events/{room.Id}"))
+        {
+            ask.Headers.Host = RemoteApp.Host;
+            ask.Headers.Add(RemoteGate.LoginHeader, RemoteApp.Login);
+            ask.Headers.Add("Cookie", remote.Cookie);
+            using var phone = await _http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead);
+            Assert.Equal(HttpStatusCode.OK, phone.StatusCode);
+            Assert.True(push.IsWatched(room));
+        }
+        await Until(() => !push.IsWatched(room));
     }
 
     [Fact]

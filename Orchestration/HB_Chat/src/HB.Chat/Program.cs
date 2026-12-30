@@ -477,6 +477,8 @@ app.MapGet("/events/{id}", async (string id, RoomStore store, RoomHub hub, HttpC
     ctx.Response.Headers.ContentType = "text/event-stream";
     ctx.Response.Headers.CacheControl = "no-store";
     var ch = hub.Subscribe(id);
+    var push = phone ? ctx.RequestServices.GetRequiredService<RemotePush>() : null;
+    push?.Watch(id);
     try
     {
         await foreach (var ev in ch.Reader.ReadAllAsync(ctx.RequestAborted))
@@ -489,6 +491,7 @@ app.MapGet("/events/{id}", async (string id, RoomStore store, RoomHub hub, HttpC
     catch (OperationCanceledException) { }
     finally
     {
+        push?.Unwatch(id);
         hub.Unsubscribe(id, ch);
     }
 });

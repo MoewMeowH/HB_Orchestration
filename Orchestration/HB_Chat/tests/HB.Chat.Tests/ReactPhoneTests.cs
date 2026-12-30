@@ -186,6 +186,52 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         wide.AssertNoErrors();
     }
 
+    /// <summary>폰 화면을 가리면(잠금 · 다른 앱) 그 방을 안 보는 것으로 되고, 다시 보면 그 사이의 답까지 이어 받는다.</summary>
+    [ReactFact]
+    public async Task Hidden_LetsGoOfTheRoom_AndCatchesUpWhenShown()
+    {
+        var push = App.Services.GetRequiredService<RemotePush>();
+        var room = App.Room("가렸다 보기", ChatApp.User("q", 0));
+        await using var phone = await PhoneAsync($"/Room/{room.Id}", ".msg .body");
+        await Watched(true);
+        await Hide(true);
+        await Watched(false);
+        Assert.Null(App.Services.GetRequiredService<RoomHub>().Send(room.Id, "say 1"));
+        await Task.Delay(1000);
+        Assert.False(push.IsWatched(room));
+        Assert.False(await Seen(phone, ".hdr-sub.err")); // 스스로 놓은 것은 끊김이 아니다
+        Assert.Equal("q", await Texts(phone, ".msg .body"));
+        await Hide(false);
+        await Watched(true);
+        await phone.WaitForAsync("[...document.querySelectorAll('.msg .body')].map(e => e.textContent.trim()).join('|') === 'q|say 1|say-1'", "가린 사이의 답", ChatPage.TurnWait);
+        phone.AssertNoErrors();
+
+        Task Hide(bool hidden) => phone.EvalAsync($"Object.defineProperty(document, 'hidden', {{ configurable: true, get: () => {(hidden ? "true" : "false")} }}); document.dispatchEvent(new Event('visibilitychange'))");
+        async Task Watched(bool yes)
+        {
+            for (var until = DateTime.UtcNow + ChatPage.TurnWait; push.IsWatched(room) != yes; await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, yes ? "보는 것으로 되지 않음" : "안 보는 것으로 되지 않음");
+        }
+    }
+
+    /// <summary>가려진 채 방이 열려도(누르자마자 잠금) 붙지 않고, 보이면 그때 붙는다.</summary>
+    [ReactFact]
+    public async Task HiddenWhileOpening_AttachesWhenShown()
+    {
+        var push = App.Services.GetRequiredService<RemotePush>();
+        var room = App.Room("가린 채 연 방", ChatApp.User("q", 0));
+        await using var phone = await PhoneAsync("/", $".sidebar a[href='/Room/{room.Id}']");
+        await Hide(true);
+        await Click(phone, $".sidebar a[href='/Room/{room.Id}']");
+        await phone.WaitForAsync("document.querySelector('.msg .body')", "방의 말");
+        await Task.Delay(1000);
+        Assert.False(push.IsWatched(room));
+        await Hide(false);
+        for (var until = DateTime.UtcNow + ChatPage.TurnWait; !push.IsWatched(room); await Task.Delay(50)) Assert.True(DateTime.UtcNow < until, "보여도 붙지 않음");
+        phone.AssertNoErrors();
+
+        Task Hide(bool hidden) => phone.EvalAsync($"Object.defineProperty(document, 'hidden', {{ configurable: true, get: () => {(hidden ? "true" : "false")} }}); document.dispatchEvent(new Event('visibilitychange'))");
+    }
+
     /// <summary>지휘자 브라우저 화면은 보이고, 요소 고르기는 폰에서 막혔다.</summary>
     [ReactFact]
     public async Task BrowserTab_ShowsPage_WithoutPicking()
