@@ -915,6 +915,9 @@ export interface RemoteJson {
   byHand: boolean;
   linked: boolean;
   needsRestart: boolean;
+  pcName: string;
+  defaultPcName: string;
+  maxPcName: number;
 }
 
 export interface RemotePlanJson {

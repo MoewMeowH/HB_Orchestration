@@ -218,7 +218,7 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
             if (!_boxes.TryGetValue(push.Hash, out var box)) return [];
             kept = box.Given = [.. box.Kept];
         }
-        return [.. kept.Select(n => Show(push, n)).OfType<Notice>()];
+        return [.. kept.Select(n => Show(push, n)).OfType<Notice>().Select(n => n with { Pc = devices.PcName })];
     }
 
     /// <summary>브라우저가 받아 간 것을 띄웠다 — 버린다.</summary>
@@ -306,7 +306,11 @@ public sealed class RemotePush(RemoteDevices devices, RoomStore store, RoomHub h
         public DateTimeOffset Next;
     }
 
-    internal sealed record Notice(string Title, string Tag, string Url);
+    internal sealed record Notice(string Title, string Tag, string Url)
+    {
+        /// <summary>어느 PC의 알림인지 (제목 아래 줄).</summary>
+        public string Pc { get; init; } = "";
+    }
 
     /// <param name="Change">켜는 것이 아니라 받을 것만 바꾼다.</param>
     private sealed record Asked(string? Address, bool Ends, string? Name, bool Change);

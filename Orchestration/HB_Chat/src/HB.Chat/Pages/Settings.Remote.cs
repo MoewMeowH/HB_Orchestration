@@ -11,9 +11,10 @@ public sealed record RemotePushJson(string Id, string Name, DateTimeOffset Since
 /// <summary>
 /// 설정 "연결" 탭의 폰 절 — Address는 연 폰 주소, Closed는 못 연 까닭 (설정이 없으면 둘 다 null). Code는 지금 쓸 수 있는 등록 번호.
 /// ByHand = 설정(Chat:Remote)에 적은 것을 쓴다, Linked = "폰 연동 하기"로 적어 두었다, NeedsRestart = 그것이 켠 뒤에 바뀌었다.
+/// PcName = 폰에 보일 이 PC의 이름, DefaultPcName = 비우면 보일 이름.
 /// </summary>
 public sealed record RemoteJson(string? Address, string? Closed, string? LoadError, string? Code, DateTimeOffset? CodeUntil, int MaxName, IReadOnlyList<RemoteDeviceJson> Devices,
-    bool ByHand, bool Linked, bool NeedsRestart);
+    bool ByHand, bool Linked, bool NeedsRestart, string PcName, string DefaultPcName, int MaxPcName);
 
 /// <summary>"폰 연동 하기"를 누르면 보일 것 — Why가 있으면 할 수 없는 까닭이고 나머지는 비어 있다. Serve = tailscale serve를 새로 건다. Devices = 전에 등록한 기기 수.</summary>
 public sealed record RemotePlanJson(string? Why, string? Address, string? Login, int Port, bool Serve, int Devices);
@@ -27,7 +28,7 @@ public sealed partial class SettingsModel
         var pushes = remoteDevices.Pushes().ToLookup(p => p.DeviceId, p => new RemotePushJson(p.Hash, p.Name ?? RemoteDevices.NoName, p.Since, p.Ends));
         return Json(new RemoteJson(PhoneAddress, entrance.Closed, remoteDevices.LoadError, code?.Digits, code?.Until, RemoteDevices.MaxName,
             [.. remoteDevices.All().Select(d => new RemoteDeviceJson(d.Id, d.Name, d.CreatedAt, d.LastLoginAt, d.Key.BackedUp, [.. pushes[d.Id]]))],
-            remoteLink.ByHand, !remoteLink.ByHand && remoteLink.Saved is not null, remoteLink.NeedsRestart));
+            remoteLink.ByHand, !remoteLink.ByHand && remoteLink.Saved is not null, remoteLink.NeedsRestart, remoteDevices.PcName, remoteDevices.DefaultPcName, RemoteDevices.MaxPcName));
     }
 
     public async Task<IActionResult> OnGetRemotePlanJson()
@@ -57,6 +58,7 @@ public sealed partial class SettingsModel
 
     public IActionResult OnPostRemoteCode() => RemoteDone(remoteDevices.NewCode, "remote-code");
     public IActionResult OnPostRemoteRename(string? id, string? name) => RemoteDone(() => remoteDevices.Rename(id, name), "remote-renamed");
+    public IActionResult OnPostRemotePcName(string? name) => RemoteDone(() => remoteDevices.NamePc(name), "remote-pc-name");
     public IActionResult OnPostRemoteRemove(string? id) => RemoteDone(() => remoteDevices.Remove(id), "remote-removed");
     public IActionResult OnPostRemotePushOff(string? id) => RemoteDone(() => remoteDevices.EndPush(id), "remote-push-off");
 

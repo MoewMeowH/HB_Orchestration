@@ -21,7 +21,7 @@ export function Remote({ active, data, error, reload }: TabProps & { data: Remot
   useEffect(() => { if (count !== undefined) saved(); }, [count, saved]); // 폰이 등록을 마치면 왼쪽 분류의 대수도
   if (!data) return <Section id="phone" title="폰에서 쓰기"><Loading error={error} onRetry={reload} /></Section>;
   return (
-    <Section id="phone" title="폰에서 쓰기" badge={data.needsRestart ? <Badge kind="on">다시 켜기 필요</Badge> : data.address ? <Badge kind="ok">입구 열림</Badge> : data.closed ? <Badge kind="warn">열지 못함</Badge> : <Badge>꺼짐</Badge>} warn={!!data.closed || !!data.loadError} save={save} also="휴대폰 모바일 핸드폰 원격"
+    <Section id="phone" title="폰에서 쓰기" badge={data.needsRestart ? <Badge kind="on">다시 켜기 필요</Badge> : data.address ? <Badge kind="ok">입구 열림</Badge> : data.closed ? <Badge kind="warn">열지 못함</Badge> : <Badge>꺼짐</Badge>} warn={!!data.closed || !!data.loadError} save={save} also="휴대폰 모바일 핸드폰 원격 PC 이름 아이콘"
       action={data.address && <button type="button" className="btn" disabled={save.busy || !!data.loadError} onClick={() => void save.run("RemoteCode")}>{code ? "번호 새로 만들기" : "등록 번호 만들기"}</button>}>
       <Loading has error={error} onRetry={reload} />
       {data.address ? <p className="muted note">폰(다른 PC)의 Chrome에서 <span className="mono">{data.address}</span>을 열고, 여기서 만든 번호를 넣으면 등록돼요. 그 뒤로는 지문으로 들어와요.</p>
@@ -34,6 +34,7 @@ export function Remote({ active, data, error, reload }: TabProps & { data: Remot
         <>
           <More>한 번 들어오면 12시간 동안 지문을 다시 묻지 않아요. 폰을 잃어버렸으면 여기서 끊으세요 — 열려 있던 화면도 바로 닫혀요.</More>
           {code && <div className="pair-box" role="status"><p className="pair-code">{code.slice(0, 4)} {code.slice(4)}</p><p className="muted note">{clock(data.codeUntil!)}까지, 한 번만 쓸 수 있어요.</p></div>}
+          <PcName data={data} save={save} />
           {data.devices.length > 0 && (
             <ul className="set-rows">
               {data.devices.map((d) => <Device key={d.id} d={d} max={data.maxName} busy={save.busy} onRename={(name) => save.run("RemoteRename", { id: d.id, name })} onPushOff={(id) => void save.run("RemotePushOff", { id })}
@@ -87,6 +88,20 @@ function LinkUp({ save }: { save: Save }) {
         <button type="button" className="btn" disabled={save.busy} onClick={() => setPlan(null)}>그만두기</button>
       </p>
     </div>
+  );
+}
+
+/** 이 PC의 이름 — 한 폰에 PC를 여럿 이어도 갈리게. */
+function PcName({ data, save }: { data: RemoteJson; save: Save }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const now = draft ?? data.pcName;
+  return (
+    <form className="add-form" onSubmit={(e) => { e.preventDefault(); if (now !== data.pcName) void save.run("RemotePcName", { name: now }).then((ok) => { if (ok) setDraft((x) => (x === draft ? null : x)); }); }}>
+      <label className="note" htmlFor="pc-name">이 PC의 이름</label>
+      <input id="pc-name" className="field" size={16} maxLength={data.maxPcName} placeholder={data.defaultPcName} value={now} onChange={(e) => setDraft(e.target.value)} />
+      {now !== data.pcName && <button type="submit" className="btn primary" disabled={save.busy}>바꾸기</button>}
+      <span className="muted note">폰의 앱 아이콘 · 알림 · 화면에 보여요. 비우면 Tailscale의 PC 이름이에요.</span>
+    </form>
   );
 }
 

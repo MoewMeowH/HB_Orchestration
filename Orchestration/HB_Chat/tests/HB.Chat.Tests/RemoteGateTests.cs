@@ -386,11 +386,30 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(HttpStatusCode.OK, (await Phone("/api/rooms", cookie: cookie)).Code); // 로그인은 그대로
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemoteRemove", ("id", id))).Code);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/api/rooms", cookie: cookie)).Code);
-        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff", "RemotePlanJson", "RemoteLink", "RemoteUnlink" })
+        foreach (var handler in new[] { "RemoteJson", "RemoteCode", "RemotePcName", "RemoteRename", "RemoteRemove", "RemotePushOff", "RemotePlanJson", "RemoteLink", "RemoteUnlink" })
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
                 Assert.Equal((HttpStatusCode.Forbidden, RemoteGate.NotOpen), await Phone("/Settings?handler=" + handler, method));
         using var pc = await http.Http.GetAsync("/remote/state");
         Assert.Equal(HttpStatusCode.NotFound, pc.StatusCode);
+    }
+
+    /// <summary>폰에 놓는 앱 이름에 PC 이름이 들어간다. 앱을 알아보는 값(id · scope)은 그대로여야 이미 놓은 앱과 켜 둔 알림이 이어진다.</summary>
+    [Fact]
+    public async Task PcName_IsInAppInfo()
+    {
+        using var http = new AppClient(App);
+        async Task<JsonNode> Manifest() => JsonNode.Parse((await Phone("/manifest.webmanifest", cookie: "")).Text)!;
+        Assert.Equal(("pc · HB Chat", "pc · HB Chat"), ((string?)(await Manifest())["name"], (string?)(await Manifest())["short_name"]));
+
+        const string Name = "회<사\"&'";
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemotePcName", ("name", Name))).Code);
+        var shown = (await http.GetAsync<JsonNode>("/Settings?handler=RemoteJson"))!;
+        Assert.Equal((Name, "pc"), ((string?)shown["pcName"], (string?)shown["defaultPcName"]));
+        var made = await Manifest();
+        Assert.Equal(Name + " · HB Chat", (string?)made["name"]);
+        Assert.Equal(("/", "/", "/", 2), ((string?)made["id"], (string?)made["scope"], (string?)made["start_url"], made["icons"]!.AsArray().Count));
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/Settings?handler=RemotePcName", ("name", ""))).Code);
+        Assert.Equal("pc · HB Chat", (string?)(await Manifest())["name"]);
     }
 
     [Theory]
@@ -610,7 +629,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         RemoteDevicesTests.Add(devices, 1);
         var id = Assert.Single(devices.All()).Id;
         using var http = new AppClient(app);
-        foreach (var handler in new[] { "RemoteCode", "RemoteRename", "RemoteRemove", "RemotePushOff" })
+        foreach (var handler in new[] { "RemoteCode", "RemotePcName", "RemoteRename", "RemoteRemove", "RemotePushOff" })
         {
             var (code, text) = await http.PostAsync("/Settings?handler=" + handler, ("id", id), ("name", "바꾼 이름"));
             Assert.True(code == HttpStatusCode.BadRequest && text.Contains("폰 입구를 연 앱"), $"{handler}: {code} {text}");

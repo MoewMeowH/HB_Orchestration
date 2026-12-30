@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getJson, HttpError, loginNeeded } from "../shared/api";
+import { appName } from "../shared/nav";
 
 /** until = 들어온 것이 끝나는 때 (이 기기 시계, 0이면 안 들어옴). */
 interface Entry { until: number; hasDevices: boolean }
@@ -36,10 +37,11 @@ export function Gate({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", look);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", look); };
   }, [until]);
+  useEffect(() => { if (!until) document.title = appName; }, [until]);
   if (until) return children;
   return (
     <main className="gate">
-      <h1>HB Chat</h1>
+      <h1>{appName}</h1>
       {error ? <><p className="error-line" role="alert">{error}</p><button type="button" className="btn" onClick={() => void check()}>다시</button></>
         : entry ? <Enter hasDevices={entry.hasDevices} onIn={check} />
           : <p className="muted">여는 중…</p>}

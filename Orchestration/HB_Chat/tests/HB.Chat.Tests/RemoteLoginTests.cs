@@ -175,6 +175,50 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         Assert.Single(Devices.All());
     }
 
+    /// <summary>PC 설정에서 붙인 이름이 폰의 지문 화면 · 방 목록에 보인다. PC 화면은 그대로다.</summary>
+    [ReactFact]
+    public async Task PcName_ShowsOnPhoneOnly()
+    {
+        const string Name = "회<사\"&' 가나다라마"; // 가장 긴 이름
+        static async Task Shot(ChatPage page, string name)
+        {
+            if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, name + ".png"));
+        }
+        RemoveAll();
+        Assert.Null(Devices.NewCode());
+        await using var pc = await screen.Browser.OpenAsync(screen.Remote.App.NewUrl("/Settings#phone"), 1100, 800, "#pc-name");
+        Assert.Equal("pc", await pc.EvalAsync<string>("document.querySelector('#pc-name').value"));
+        try
+        {
+            await pc.EvalAsync("document.querySelector('#pc-name').form.requestSubmit()"); // 고치지 않고 Enter — 기본 이름이 정한 이름으로 굳지 않는다
+            await ReactScreenTests.TypeAsync(pc, "#pc-name", Name);
+            await pc.EvalAsync("document.querySelector('#pc-name').form.requestSubmit()");
+            await pc.WaitForAsync($"document.querySelector('#phone').textContent.includes('이 PC의 이름을 바꿨어요') && !document.querySelector('#pc-name ~ .btn')", "저장함");
+            Assert.Equal(Name, Devices.PcName);
+            await Shot(pc, "pc-name-settings");
+
+            await using var phone = await PhoneAsync("/", "#gate-code");
+            Assert.Equal("HB Chat · " + Name, await phone.EvalAsync<string>("document.querySelector('.gate h1').textContent"));
+            Assert.Equal("HB Chat · " + Name, await phone.EvalAsync<string>("document.title"));
+            await Shot(phone, "pc-name-gate");
+            await RegisterAsync(phone, Devices.Code!.Digits);
+            await phone.WaitForAsync("document.querySelector('.brand')", "방 목록");
+            Assert.Equal("HB Chat · " + Name, await phone.EvalAsync<string>("document.querySelector('.brand').textContent"));
+            Assert.Equal("방 목록 · HB Chat · " + Name, await phone.EvalAsync<string>("document.title"));
+            Assert.True(await phone.EvalAsync<bool>("(h => h.scrollWidth <= h.clientWidth && h.querySelector('.new-room').getBoundingClientRect().height < 40)(document.querySelector('.side-head'))")); // 긴 이름이 '새 방' 단추를 밀어내지 않는다
+            await Shot(phone, "pc-name-list");
+            phone.AssertNoErrors();
+
+            await ReactScreenTests.TypeAsync(pc, "#pc-name", "");
+            await pc.EvalAsync("document.querySelector('#pc-name').form.requestSubmit()");
+            await pc.WaitForAsync("document.querySelector('#pc-name').value === 'pc'", "비우면 폰 주소의 앞부분");
+            await using var home = await screen.Browser.OpenAsync(screen.Remote.App.NewUrl("/"), 1100, 800, ".brand");
+            Assert.Equal("HB Chat", await home.EvalAsync<string>("document.querySelector('.brand').textContent"));
+        }
+        finally { Assert.Null(Devices.NamePc(null)); }
+        pc.AssertNoErrors();
+    }
+
     /// <summary>폰이 PC에 닿지 않는 동안에도 시간이 다 되면 닫히고, 들어온 것을 확인하지 못했으면 까닭을 보인다.</summary>
     [ReactFact]
     public async Task Phone_Unreachable_StillLocksAndTellsWhy()
@@ -249,6 +293,7 @@ public sealed class RemoteLoginTests(RemoteScreen screen) : IClassFixture<Remote
         Assert.True(await signals.WaitAsync(0)); // 켠 뒤 한 번 보내 본다
         await phone.PushAsync(Origin);
         await NoticeAsync(phone, "알림을 켰어요");
+        Assert.Equal("pc", await phone.EvalAsync<string>("navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((all) => all[0].body)")); // 어느 PC인지
 
         var hub = screen.Remote.App.Services.GetRequiredService<RoomHub>();
         var room = screen.Remote.App.Store.Create("ws", PermissionLevel.Command, "opus", "기다리는 방");

@@ -278,6 +278,7 @@ public sealed partial class SettingsModel(
         "chrome" => "기본 Chrome 브라우저를 저장했어요 — Chrome 쓰기 방의 다음 말부터 적용돼요.",
         "remote-code" => "번호를 만들었어요.",
         "remote-renamed" => "기기 이름을 바꿨어요.",
+        "remote-pc-name" => "이 PC의 이름을 바꿨어요. 이미 놓은 앱 아이콘은 폰이 늦게 바꾸거나 물어볼 수 있어요.",
         "remote-removed" => "기기를 끊었어요. 그 기기에 열려 있던 화면도 바로 막혀요.",
         "remote-push-off" => "알림을 껐어요. 다시 받으려면 그 기기의 방 목록 아래에서 켜세요.",
         "remote-linked" => "연동했어요.",

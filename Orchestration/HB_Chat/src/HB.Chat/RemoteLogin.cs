@@ -21,7 +21,7 @@ public static class RemoteLogin
 
     public static void AddRemoteLogin(this IServiceCollection services, RemoteGate? remote)
     {
-        services.AddSingleton(sp => new RemoteDevices(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "remote-devices.json")));
+        services.AddSingleton(sp => new RemoteDevices(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "remote-devices.json"), defaultPcName: remote?.Address.Host.Split('.')[0] ?? ""));
         if (remote is null) return;
         services.AddSingleton<RemotePush>();
         services.AddHostedService(sp => sp.GetRequiredService<RemotePush>());

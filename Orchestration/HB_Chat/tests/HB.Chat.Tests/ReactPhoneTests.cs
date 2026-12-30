@@ -70,7 +70,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         App.Room("전에 쓰던 방", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
         await using var phone = await PhoneAsync("/", ".room");
         Assert.Equal(384, await phone.EvalAsync<int>($"document.querySelector('{List}').getBoundingClientRect().width"));
-        Assert.Equal(("방 목록 · HB Chat", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
+        Assert.Equal(("방 목록 · HB Chat · pc", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
         await phone.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
         Assert.Equal("알림 켜기|예약|부탁한 일|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
         Assert.DoesNotContain("고르기", await Texts(phone, ".list-tools"));

@@ -13,7 +13,7 @@ import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { ContextMenus } from "./shared/ContextMenu";
-import { mini, newRoomPage, phone, roomPage, type Go } from "./shared/nav";
+import { appName, mini, newRoomPage, phone, roomPage, type Go } from "./shared/nav";
 import { hears, isKey, shortcuts, takeShortcuts, useKeys, type Shortcut } from "./shared/shortcuts";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
@@ -200,7 +200,7 @@ interface PageProps { onList: () => void; onRooms: () => void; onTheme: () => vo
 /** 방 SSE가 없는 화면은 앱 전체 알림에 붙는다. */
 function usePage(title: string, { onRooms, onTheme }: PageProps) {
   useLive("/events", () => { onRooms(); onTheme(); }); // 테마가 바뀐 것도 방 신호로 온다
-  useEffect(() => { document.title = `${title} · HB Chat`; }, [title]);
+  useEffect(() => { document.title = `${title} · ${appName}`; }, [title]);
 }
 
 /** 폰의 첫 화면: 방 목록이 창을 채우고, 본문은 방 색인이 깨졌다는 알림뿐이다. */

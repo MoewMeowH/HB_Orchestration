@@ -6,6 +6,9 @@ export const mini = new URLSearchParams(location.search).get("view") === "mini";
 /** 폰 입구로 연 화면인가 — 서버가 첫 문서에 표시한다. 폰에서 막힌 기능은 보이지 않게 한다. */
 export const phone = "remote" in document.documentElement.dataset;
 
+/** 폰 화면의 앱 이름 — 한 폰에 이은 PC끼리 갈리게 PC 이름을 붙인다. */
+export const appName = phone ? `HB Chat · ${document.documentElement.dataset.remote}` : "HB Chat";
+
 /** 폰의 첫 화면(/)은 방 목록이다. */
 export const newRoomPage = phone ? "/#new" : "/";
 

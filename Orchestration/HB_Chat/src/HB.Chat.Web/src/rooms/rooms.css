@@ -41,7 +41,7 @@
 .hit-row .muted { font-size: 11px; }
 .hit-text { font-size: 11.5px; color: var(--text-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .company .av { font-size: 0; } .company .av img { display: none; } .company .av::before { content: "●"; font-size: 13px; }
-.brand { color: inherit; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.brand { min-width: 0; color: inherit; font-weight: 700; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-head .btn { padding: 4px 6px; }
 .list-btn, .hide-btn { flex: none; }
 .side-banner { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 8px 8px 0; padding: 7px 10px; border: 1px solid var(--ochre); border-radius: var(--radius-sm); background: var(--ochre-soft); color: var(--text-primary); font-size: 12px; text-decoration: none; overflow-wrap: anywhere; }

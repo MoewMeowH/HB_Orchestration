@@ -629,7 +629,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Equal(HttpStatusCode.NoContent, (await Phone("/push/check", both)).Code);
         Assert.Equal(1, signals);
         var notice = Assert.Single(JsonNode.Parse((await Phone("/remote/notices", cookie!)).Text)!.AsArray())!; // 로그인이 끝난 뒤에도
-        Assert.Equal(("알림을 켰어요", "/"), ((string)notice["title"]!, (string)notice["url"]!));
+        Assert.Equal(("알림을 켰어요", "/", "pc"), ((string)notice["title"]!, (string)notice["url"]!, (string)notice["pc"]!));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Phone("/remote/notices/shown", remote.Cookie)).Code);
         Assert.Equal(HttpStatusCode.NoContent, (await Phone("/remote/notices/shown", cookie!)).Code);
         Assert.Empty(JsonNode.Parse((await Phone("/remote/notices", cookie!)).Text)!.AsArray());

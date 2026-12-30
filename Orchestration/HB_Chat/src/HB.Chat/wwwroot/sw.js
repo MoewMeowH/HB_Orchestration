@@ -15,9 +15,9 @@ async function news() {
     if (!res.ok) throw new Error(String(res.status));
     list = await res.json();
   } catch {
-    return show("HB Chat — 새 소식", "news", "/", { body: "PC에 닿지 못해 제목을 받지 못했어요." });
+    return show("HB Chat — 새 소식", "news", "/", { body: `PC(${location.hostname.split(".")[0]})에 닿지 못해 제목을 받지 못했어요.` });
   }
-  for (const n of list) await show(n.title, n.tag, n.url);
+  for (const n of list) await show(n.title, n.tag, n.url, { body: n.pc });
   if (!list.length && !(await registration.getNotifications()).length) await show("그 사이 답했거나 읽었어요", "news", "/", { renotify: false, silent: true });
   await ask("/shown").catch(() => {}); // PC가 버린다 — 알리지 못했으면 다음 신호에 한 번 더 뜬다
 }

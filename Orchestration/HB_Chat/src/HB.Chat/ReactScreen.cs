@@ -1,3 +1,5 @@
+using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Antiforgery;
 
 namespace HB.Chat;
@@ -33,11 +35,12 @@ public static class ReactScreen
         ctx.Response.ContentType = "text/html; charset=utf-8";
         ctx.Response.Headers.CacheControl = "no-cache"; // 빌드할 때마다 스크립트 이름이 바뀐다
         if (!get) return;
-        // 테마를 심어 보낸다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다. data-remote = 폰 입구로 연 화면 (지문 화면을 거친다) — 홈 화면에 앱으로 놓을 수 있게 앱 정보도 단다
+        // 테마를 심어 보낸다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다. data-remote = 폰 입구로 연 화면 (지문 화면을 거친다), 값은 이 PC의 이름 — 홈 화면에 앱으로 놓을 수 있게 앱 정보도 단다
         using var html = new StreamReader(index.CreateReadStream());
         var theme = ctx.RequestServices.GetRequiredService<ProfileStore>().Theme();
         var phone = remote?.IsRemote(ctx) == true;
-        await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\"{(phone ? " data-remote" : "")}>")
+        var pc = phone ? $" data-remote=\"{HtmlEncoder.Default.Encode(ctx.RequestServices.GetRequiredService<RemoteDevices>().PcName)}\"" : "";
+        await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\"{pc}>")
             .Replace("</head>", phone ? "<link rel=\"manifest\" href=\"/manifest.webmanifest\"></head>" : "</head>"));
     });
 
@@ -57,8 +60,19 @@ public static class ReactScreen
         </html>
         """;
 
-    public static void MapReactScreen(this WebApplication app)
+    public static void MapReactScreen(this WebApplication app, RemoteGate? remote)
     {
+        // 홈 화면에 놓는 앱의 정보 — 폰에는 이름만 이 PC의 것으로 바꿔 준다. id · scope가 그대로여야 이미 놓은 앱과 켜 둔 알림이 이어진다
+        if (remote is not null)
+            app.MapGet("/manifest.webmanifest", async (RemoteDevices devices, HttpContext ctx) =>
+            {
+                await using var file = app.Environment.WebRootFileProvider.GetFileInfo("manifest.webmanifest").CreateReadStream();
+                var manifest = (await JsonNode.ParseAsync(file))!;
+                var name = $"{devices.PcName} · HB Chat"; // PC 이름이 앞 — 아이콘 아래에는 앞부분만 보인다
+                (manifest["name"], manifest["short_name"]) = (name, name);
+                ctx.Response.Headers.CacheControl = "no-cache";
+                return Results.Text(manifest.ToJsonString(), "application/manifest+json");
+            });
         // POST에 붙일 위조 방지 토큰 (다른 출처는 CORS가 없어 읽지 못한다)
         app.MapGet("/v2/token", (IAntiforgery antiforgery, HttpContext ctx) =>
         {

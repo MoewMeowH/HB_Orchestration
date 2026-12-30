@@ -162,6 +162,23 @@ public sealed class RemoteDevicesTests : IDisposable
         Assert.NotNull(devices.Find(cookie));
     }
 
+    /// <summary>폰에 보일 PC 이름 — 비우면 폰 주소의 앞부분. 다시 켜도 남고 기기 · 로그인은 그대로다.</summary>
+    [Fact]
+    public void PcName_IsKept_AndEmptyGoesBackToAddress()
+    {
+        RemoteDevices Open() => new(File_, () => _now, "desktop-ab12");
+        var devices = Open();
+        var cookie = Add(devices, 1);
+        Assert.Equal("desktop-ab12", devices.PcName);
+        Assert.Null(devices.NamePc(" 회사\n"));
+        Assert.Equal(("회사", "회사"), (devices.PcName, Open().PcName));
+        Assert.NotNull(Open().Find(cookie));
+        Assert.Null(devices.NamePc(new string('가', 100)));
+        Assert.Equal(new string('가', RemoteDevices.MaxPcName), devices.PcName);
+        Assert.Null(devices.NamePc("  "));
+        Assert.Equal(("desktop-ab12", "desktop-ab12"), (devices.PcName, Open().PcName));
+    }
+
     [Theory]
     [InlineData("{ 깨짐")]
     [InlineData("""{ "version": 1, "devices": [ { "id": "a", "name": "폰" } ], "logins": [] }""")]

@@ -7,7 +7,7 @@ import { MenuContext } from "../shared/ContextMenu";
 import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { launch } from "../shared/launch";
-import { inApp, newRoomPage, phone, roomPage, type Go } from "../shared/nav";
+import { appName, inApp, newRoomPage, phone, roomPage, type Go } from "../shared/nav";
 import { keyHint, useKeys } from "../shared/shortcuts";
 import { useStoredSet } from "../shared/stored";
 import { copyFolder, forkRoom, pinRoom, trashRoom } from "./actions";
@@ -73,7 +73,7 @@ export function RoomList(p: ListProps) {
   return (
     <nav className="sidebar" aria-label="방 목록">
       <div className="side-head">
-        <a className="brand" href="/" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
+        <a className="brand" href="/" onClick={link}>{appName}</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
         <a className="btn push new-room" href={newRoomPage} onClick={link}><Icon name="plus" size={14} />새 방</a>
         <button type="button" className="btn hide-btn" title={`방 목록 접기${keyHint(keys.rooms)}`} aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>

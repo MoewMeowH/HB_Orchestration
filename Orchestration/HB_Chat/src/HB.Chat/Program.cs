@@ -391,7 +391,7 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticTypes });
 app.MapRazorPages();
 app.MapStickerImages();
 app.MapMcp(TerminalMcp.Path);
-app.MapReactScreen(); // /v2/token
+app.MapReactScreen(remote); // /v2/token · /manifest.webmanifest
 app.MapRemoteLogin(remote); // /remote/* (폰 입구로만)
 RemotePush.Map(app, remote); // 폰 알림 /push/* · /remote/notices (폰 입구로만)
 // 화면 테마 (5차 a): 데스크톱 앱이 맨 위 줄 색 · WebView2 색 설정(대시보드 탭 포함)을 맞추려고 읽는다. 읽기만.

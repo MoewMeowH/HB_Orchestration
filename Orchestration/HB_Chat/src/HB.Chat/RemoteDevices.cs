@@ -6,12 +6,14 @@ using Microsoft.AspNetCore.Identity;
 namespace HB.Chat;
 
 /// <summary>
-/// 폰 입구로 들어올 수 있는 기기 · 로그인 · 알림 받을 곳 (데이터 폴더 remote-devices.json) · 등록 번호 (메모리만 — 앱을 다시 켜면 버린다).
+/// 폰 입구로 들어올 수 있는 기기 · 로그인 · 알림 받을 곳 · 폰에 보일 이 PC의 이름 (데이터 폴더 remote-devices.json) · 등록 번호 (메모리만 — 앱을 다시 켜면 버린다).
 /// 로그인 · 알림은 쿠키 값의 해시만 적는다. 파일을 읽지 못하면 덮지 않고, 아무도 들어오지 못한다.
 /// </summary>
 public sealed class RemoteDevices
 {
     internal const int MaxName = 40;
+    /// <summary>홈 화면 아이콘 아래에 보일 만큼.</summary>
+    internal const int MaxPcName = 12;
     internal const string NoName = "이름 없는 기기";
     /// <summary>번호를 이만큼 틀리면 버린다.</summary>
     internal const int MaxMisses = 5;
@@ -27,6 +29,7 @@ public sealed class RemoteDevices
     private List<Login> _logins = [];
     private List<PushTarget> _pushes = [];
     private byte[]? _pushKey;
+    private string? _pcName;
     private PairingCode? _code;
     private int _misses;
 
@@ -36,9 +39,13 @@ public sealed class RemoteDevices
 
     public string? LoadError { get; }
 
-    public RemoteDevices(string path, Func<DateTimeOffset>? clock = null)
+    /// <summary>이름을 적지 않은 PC의 이름 — 폰 주소의 앞부분 (Tailscale의 PC 이름).</summary>
+    internal string DefaultPcName { get; }
+
+    public RemoteDevices(string path, Func<DateTimeOffset>? clock = null, string defaultPcName = "")
     {
         Clock = clock ?? (() => DateTimeOffset.Now);
+        DefaultPcName = defaultPcName;
         _file = new(path, Json, version: 1);
         var read = _file.Read(patient: true);
         LoadError = read.Error;
@@ -51,6 +58,7 @@ public sealed class RemoteDevices
         _devices = [.. saved.Devices];
         _pushes = [.. (saved.Pushes ?? []).Where(p => _devices.Exists(d => d.Id == p.DeviceId) && RemotePush.IsPushServer(p.Address))];
         _pushKey = saved.PushKey;
+        _pcName = saved.PcName;
         var now = Clock();
         // 너무 먼 끝은 PC 시계가 뒤로 간 것 — 다시 들어오게 한다
         _logins = [.. saved.Logins.Where(l => l.Until > now && l.Until <= now + LoginLife && _devices.Exists(d => d.Id == l.DeviceId))
@@ -60,6 +68,25 @@ public sealed class RemoteDevices
     public IReadOnlyList<Device> All()
     {
         lock (_lock) return [.. _devices];
+    }
+
+    /// <summary>폰에 보일 이 PC의 이름 (아이콘 · 알림 · 화면) — 한 폰에 PC를 여럿 이어도 갈리게.</summary>
+    internal string PcName
+    {
+        get { lock (_lock) return _pcName ?? DefaultPcName; }
+    }
+
+    /// <summary>비우면 <see cref="DefaultPcName"/>으로 돌아간다. 오류 문구(null이면 바꿈).</summary>
+    internal string? NamePc(string? name)
+    {
+        lock (_lock)
+        {
+            var before = _pcName;
+            _pcName = Clean(name, MaxPcName);
+            var error = Save(_devices, _logins);
+            if (error is not null) _pcName = before;
+            return error;
+        }
     }
 
     /// <summary>PC 화면에 보일 번호 (없거나 시간이 지났으면 null).</summary>
@@ -250,15 +277,15 @@ public sealed class RemoteDevices
     private string? Save(List<Device> devices, List<Login> logins)
     {
         if (LoadError is not null) return _file.Refusal(LoadError);
-        if (_file.TryWrite(new(1, devices, [.. logins.Select(l => new SavedLogin(l.Hash, l.DeviceId, l.Until))], _pushes, _pushKey)) is { } error) return error;
+        if (_file.TryWrite(new(1, devices, [.. logins.Select(l => new SavedLogin(l.Hash, l.DeviceId, l.Until))], _pushes, _pushKey, _pcName)) is { } error) return error;
         (_devices, _logins) = (devices, logins);
         return null;
     }
 
-    private static string? Clean(string? name)
+    private static string? Clean(string? name, int max = MaxName)
     {
         var clean = string.Concat((name ?? "").Where(c => !char.IsControl(c))).Trim();
-        return clean.Length == 0 ? null : clean.Length > MaxName ? clean[..MaxName] : clean;
+        return clean.Length == 0 ? null : clean.Length > max ? clean[..max] : clean;
     }
 
     internal static string Secret() => RandomNumberGenerator.GetHexString(64, lowercase: true);
@@ -285,5 +312,5 @@ public sealed class RemoteDevices
 
     private sealed record SavedLogin(string Hash, string DeviceId, DateTimeOffset Until);
 
-    private sealed record DeviceFile(int Version, IReadOnlyList<Device> Devices, IReadOnlyList<SavedLogin> Logins, IReadOnlyList<PushTarget>? Pushes = null, byte[]? PushKey = null);
+    private sealed record DeviceFile(int Version, IReadOnlyList<Device> Devices, IReadOnlyList<SavedLogin> Logins, IReadOnlyList<PushTarget>? Pushes = null, byte[]? PushKey = null, string? PcName = null);
 }
