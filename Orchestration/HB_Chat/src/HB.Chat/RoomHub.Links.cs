@@ -9,9 +9,6 @@ public sealed partial class RoomHub
     /// <summary>방 목록에 보이는 제목.</summary>
     internal string TitleOf(Room room) => RoomList.TitleOf(room, transcripts.Read(room.SessionId));
 
-    /// <inheritdoc cref="RoomList.Reported"/>
-    internal bool Reported(Room room) => RoomList.Reported(room, transcripts.Read(room.SessionId));
-
     /// <summary>이 방이 하위 방을 둘 수 없는 까닭 (되면 null).</summary>
     public static string? WhyNotLead(Room? lead) =>
         lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있어요."

@@ -135,7 +135,7 @@ public sealed partial class RoomHub
         $"{RoomRelay.ResumeHead}\n\n앞 답이 {(cut.Reason == CutReason.App ? "앱이 꺼지면서" : "구독 한도에 걸려")} 도중에 끊겼어요. 끊긴 곳부터 이어서 해 주세요."
         + " 끊길 때 하던 명령 · 파일 고치기는 이미 됐을 수 있으니, 다시 하기 전에 됐는지 먼저 확인해 주세요."
         + (cut.Reason == CutReason.Limit ? " 아직 답하지 못한 말이 있으면 그것도 이어서 해 주세요." : "")
-        + (room.Report is { } report && report.At >= cut.StartedAt ? " 총괄 방에는 이미 보고했으니 달라진 것이 없으면 다시 보고하지 마세요." : "");
+        + (room.Report is { } report && (report.SaidAt ?? report.At) >= cut.StartedAt ? " 총괄 방에는 이미 보고했으니 달라진 것이 없으면 다시 보고하지 마세요." : "");
 
     /// <summary>예약한 답 가운데 때가 된 것을 하나 잇는다 (<see cref="ReservationWorker"/>). 이을 수 없으면 예약을 없애고 까닭을 줄에 남긴다.</summary>
     internal void RunReservations(DateTimeOffset now)

@@ -340,6 +340,22 @@ public sealed class RoomSteerTests : IDisposable
         Assert.Empty(Files.Read(_room.Id)!);
     }
 
+    /// <summary>하위 방이 답하는 중에 읽은 말도 새 일이다 — 그 앞에 한 보고는 옛것이 된다.</summary>
+    [Fact]
+    public async Task ReadInSubRoom_IsNewWork()
+    {
+        _store.Update(_room.Id, r => r with { IsSub = true });
+        await Answering($"tools {Gate("t")} {Gate("end")}");
+        _store.Update(_room.Id, r => r with { Report = new RoomReport("r1", RoomReportKind.Done, "끝", DateTimeOffset.Now) });
+        await Steered("one");
+        Assert.True(RoomList.Reported(_store.Get(_room.Id)!)); // 아직 읽지 않았다
+        Open("t");
+        await Until("said");
+        Assert.False(RoomList.Reported(_store.Get(_room.Id)!));
+        Open("end");
+        await Until("idle");
+    }
+
     /// <summary>답하는 사이 방 설정이 바뀌었으면 옛 설정으로 도는 답에 넣지 않는다 — 기다렸다가 새 설정으로 띄운 실행에.</summary>
     [Theory]
     [InlineData(false)]

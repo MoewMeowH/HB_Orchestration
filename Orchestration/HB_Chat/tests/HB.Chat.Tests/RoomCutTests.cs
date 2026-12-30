@@ -276,16 +276,22 @@ public sealed class RoomCutTests : IDisposable
         Assert.Null(Now.Cut!.ReserveAt);
     }
 
-    [Fact]
-    public async Task Limit_Subroom_IsToldNotToReportAgain()
+    /// <summary>잇는 말은 새 일이 아니다 — 앞선 보고가 그대로 유효하다. 앱이 남긴 합치기 결과는 그 답의 보고가 아니다.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    public async Task Limit_Subroom_IsToldNotToReportAgain(int saidAfter, bool told)
     {
         _store.Update(_room.Id, r => r with { IsSub = true });
         var hub = await CutByLimit();
-        _store.Update(_room.Id, r => r with { Report = new RoomReport("r1", RoomReportKind.Done, "끝", r.Cut!.StartedAt.AddSeconds(1)) });
+        _store.Update(_room.Id, r => r with { Report = new RoomReport("r1", RoomReportKind.Done, "끝", r.Cut!.StartedAt.AddSeconds(2)) { SaidAt = r.Cut.StartedAt.AddSeconds(saidAfter) } });
+        var asked = Now.AskedAt;
+        Assert.NotNull(asked);
         var ch = hub.Subscribe(_room.Id);
         Assert.Null(hub.Continue(_room.Id, Now.Cut!.Id));
-        Assert.Contains("이미 보고했으니", (await Until(ch, "start")).Prompt);
+        Assert.Equal(told, (await Until(ch, "start")).Prompt!.Contains("이미 보고했으니"));
         await Until(ch, "idle");
+        Assert.Equal((asked, told), (Now.AskedAt, RoomList.Reported(Now)));
     }
 
     /// <summary>예약하지 않으면 저절로 가지 않고, 예약하면 풀리고 1분 뒤 한 번만 간다.</summary>

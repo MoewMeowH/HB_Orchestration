@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import type { HomeJson, OptionJson, WorktreeNoticeJson } from "../api-types";
 import { errorText, post, postPage } from "../shared/api";
 import { projectDoes, projectLimits } from "../shared/project";
+import { RoomsContext } from "../rooms/useRooms";
 import { inApp, phone, roomPage, type Go } from "../shared/nav";
 import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
@@ -82,7 +83,9 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const folder = data.workspaces.find((w) => w.name === workspace);
-  const projects = folder && (folder.project || !phone); // 폰에서는 있는 프로젝트를 열기만 한다
+  const rooms = use(RoomsContext);
+  const project = rooms?.find((r) => r.project && r.workspace.toLowerCase() === workspace.toLowerCase())?.id;
+  const projects = folder && rooms && (project || !phone); // 방 목록을 받아야 있는지 안다. 폰에서는 있는 프로젝트를 열기만 한다
   const codex = wantCodex && !!folder?.codex;
   const run = codex ? codexRun : claude;
   const setRun = codex ? setCodexRun : setClaude;
@@ -141,13 +144,13 @@ function Form({ data, place, onPick, go }: { data: HomeJson; place: { workspace:
       {projects && (
         <section className="project-box" aria-label="프로젝트">
           <h2>프로젝트</h2>
-          {folder.project ? <p>이 폴더에는 프로젝트가 있어요. 할 일을 거기에 말하면, 오래 걸리는 것은 작업방에 나눠 맡겨요.</p> : (
+          {project ? <p>이 폴더에는 프로젝트가 있어요. 할 일을 거기에 말하면, 오래 걸리는 것은 작업방에 나눠 맡겨요.</p> : (
             <>
               <p>이 폴더의 일을 한곳에서 맡아요. 여기에 할 일을 말하면 짧은 것은 바로 하고, 오래 걸리는 것은 작업방에 나눠 맡겨 뒤에서 해요.</p>
               <details className="more"><summary>묻지 않고 하는 일</summary><ul>{projectDoes.map((d) => <li key={d}>{d}</li>)}</ul><p className="muted note">{projectLimits} 작업방의 명령도 묻지 않고 돌아요 (앱 단계).</p></details>
             </>
           )}
-          {folder.project ? <a className="btn primary" href={roomPage(folder.project)} onClick={inApp(() => onPick(folder.project!))}>프로젝트 열기</a>
+          {project ? <a className="btn primary" href={roomPage(project)} onClick={inApp(() => onPick(project))}>프로젝트 열기</a>
             : <button type="button" className="btn primary" disabled={busy} onClick={() => void openProject()}>프로젝트 만들기</button>}
         </section>
       )}

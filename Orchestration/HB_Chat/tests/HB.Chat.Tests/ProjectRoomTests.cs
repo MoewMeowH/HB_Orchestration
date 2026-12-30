@@ -335,10 +335,11 @@ public sealed class ProjectRoomTests : IDisposable
     {
         var plain = RoomRules.For(PermissionLevel.App, terminal: true);
         Assert.DoesNotContain("'프로젝트'를 켠", plain);
-        var lead = RoomRules.For(PermissionLevel.App, terminal: true, project: true);
+        var lead = RoomRules.For(PermissionLevel.App, terminal: true, project: true, workspace: "내 폴더");
         Assert.StartsWith(plain[..200], lead);
         Assert.Contains("'프로젝트'를 켠", lead);
         Assert.Contains($"하루 {ProjectRoom.MaxPerDay}번", lead);
+        Assert.Contains("workspace는 '내 폴더'", lead); // 폴더 경로에서 짐작한 이름으로 열면 카드로 빠진다
         Assert.DoesNotContain("프로젝트의 작업방", lead);
         Assert.DoesNotContain("프로젝트의 작업방", RoomRules.For(PermissionLevel.App, terminal: true, role: RoomRole.Sub));
         var worker = RoomRules.For(PermissionLevel.App, terminal: true, role: RoomRole.Sub, project: true);

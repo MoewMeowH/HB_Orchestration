@@ -29,6 +29,7 @@ public sealed class ProjectHomeTests(ChatApp app, ChatBrowser browser) : IClassF
         var done = Sub("끝난 방", RoomReportKind.Done, ChatApp.User("해 줘", 1));
         var merged = Sub("합친 방", RoomReportKind.Merged, ChatApp.User("해 줘", 1));
         var again = Sub("더 받은 방", RoomReportKind.Done, ChatApp.User("해 줘", 1), ChatApp.User("하나 더", 9));
+        app.Store.Update(again.Id, r => r with { AskedAt = ChatApp.Base.AddSeconds(9) });
         var newer = app.Store.Create("ws", PermissionLevel.Command, "opus", "따로 연 새 방");
 
         await using var page = await OpenAsync("/Room/" + plain.Id);
@@ -60,6 +61,8 @@ public sealed class ProjectHomeTests(ChatApp app, ChatBrowser browser) : IClassF
         await using var page = await OpenAsync("/?workspace=ToolWithCS");
         await page.WaitForAsync("document.querySelector('.project-box .btn')?.textContent === '프로젝트 만들기'", "프로젝트 먼저");
         Assert.True(await page.EvalAsync<bool>("!!(document.querySelector('.project-box').compareDocumentPosition(document.querySelector('[name=title]')) & Node.DOCUMENT_POSITION_FOLLOWING) && document.querySelector('.card-form').textContent.includes('따로 방 만들기')"));
+        await using var again = await OpenAsync("/?workspace=ToolWithCS"); // 만들기 전에 열어 둔 다른 창
+        await again.WaitForAsync("document.querySelector('.project-box .btn')?.textContent === '프로젝트 만들기'", "아직 없음");
         Assert.Contains("push는 하지 않아요", await page.EvalAsync<string>("document.querySelector('.project-box').textContent"));
         await ShotAsync(page, "project-new");
         await ReactScreenTests.ClickAsync(page, ".project-box .btn", "프로젝트 만들기");
@@ -67,7 +70,6 @@ public sealed class ProjectHomeTests(ChatApp app, ChatBrowser browser) : IClassF
         var made = Assert.Single(app.Store.All(), r => r is { ProjectOn: true, Workspace: "ToolWithCS" });
         Assert.Equal((PermissionLevel.App, "medium"), (made.Level, made.Effort));
 
-        await using var again = await OpenAsync("/?workspace=ToolWithCS");
         await again.WaitForAsync("document.querySelector('.project-box .btn')?.textContent === '프로젝트 열기'", "있으면 열기");
         await ReactScreenTests.ClickAsync(again, ".project-box .btn", "프로젝트 열기");
         await again.WaitForAsync($"location.pathname === '/Room/{made.Id}'", "그 프로젝트");

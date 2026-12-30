@@ -103,7 +103,9 @@ public sealed class RoomMerge(RoomStore store, RoomHub hub, IOptions<ChatOptions
         if (room.Report?.Id != reportId) return (null, "작업방이 새 보고를 남겼습니다.");
         if (room.Report is not { Kind: RoomReportKind.Done or RoomReportKind.NotMerged }) return (null, "작업방의 마지막 보고가 '끝'이 아닙니다.");
         if (room.Cut is not null || room.LastError is not null) return (null, "작업방의 마지막 답이 끝까지 가지 못했습니다: " + (room.LastError ?? RoomHub.CutText(room.Cut!)));
-        if (!hub.Reported(room)) return (null, "작업방이 보고한 뒤 일을 더 받았는데 그 일은 보고하지 않았습니다 — 끝났는지 묻고 새로 보고하게 하세요.");
+        if (room.Stopped) return (null, "사용자가 작업방의 마지막 답을 중지했습니다 — 합쳐도 되는지 사용자에게 물은 뒤, 작업방이 새로 '끝'을 보고하게 하세요.");
+        if (hub.WhyUnsent(roomId) is { } unsent) return (null, "작업방: " + unsent);
+        if (!RoomList.Reported(room)) return (null, "작업방이 보고한 뒤 일을 더 받았거나 답을 되돌렸는데 새로 보고하지 않았습니다 — 끝났는지 묻고 새로 보고하게 하세요.");
 
         if (options.Value.WorkspacePath(lead.Workspace) is not { } folder) return (null, "허용 목록에 없는 작업 폴더입니다.");
         var (repo, repoError) = await git.InspectAsync(folder, default);

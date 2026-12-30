@@ -35,11 +35,11 @@ public sealed partial class RoomHub
     /// <summary>그 하위 방을 합치기 시작한다고 적는다 — 앱이 꺼지면 켤 때 끝나지 않았다고 보고하게. 까닭, 되면 null.</summary>
     internal string? BeginMerge(string roomId)
     {
-        string? why = "작업방이 이 총괄 방에서 빠졌습니다.";
+        string? why = "작업방이 이 총괄 방에서 빠졌거나 지워졌습니다.";
         lock (_reportGate)
             store.Update(roomId, r =>
             {
-                why = r.Merging ? "이미 합치는 중입니다 — 결과는 보고로 옵니다." : r.Lead is null ? why : null;
+                why = r.Merging ? "이미 합치는 중입니다 — 결과는 보고로 옵니다." : r.Lead is null || r.DeletedAt is not null ? why : null;
                 return why is null ? r with { Merging = true } : r;
             });
         if (why is null) Touch(roomId);
@@ -60,7 +60,7 @@ public sealed partial class RoomHub
                 var to = store.All().Where(r => r.Lead is not null && (r.Id == roomId || worktreeId is not null && r.Worktree?.Id == worktreeId)).OrderBy(r => r.Id == roomId ? 0 : 1).FirstOrDefault();
                 store.UpdateAll(r => // 한 번에 저장한다 — 하나만 남으면 켤 때 알리지 못한다
                 {
-                    if (r.Id == roomId) r = r with { Merging = false };
+                    if (r.Id == roomId || r.Id == to?.Id) r = r with { Merging = false };
                     if (r.Id != to?.Id) return r;
                     var later = r.Report is { } p && p.Id != reportId ? p : null;
                     var kind = later?.Kind ?? (merged ? RoomReportKind.Merged : RoomReportKind.NotMerged);
@@ -118,6 +118,7 @@ public sealed partial class RoomHub
     /// /clear로 대화를 새로 시작한 방에 총괄 · 하위 관계를 옮긴다: 하위 방이면 새 방이 보고를 잇고, 총괄 방이면 하위 방들(휴지통 포함)이 새 방에 보고한다.
     /// 옮기면서 깨우지는 않는다 — 밀린 보고는 다음에 어느 쪽이든 턴이 끝날 때 간다.
     /// 새 방은 옛 방의 지금 자리를 잇는다 — 새 방을 만든 뒤 여기까지 오는 사이 옛 방을 넣거나 뺐을 수 있다.
+    /// 옛 방의 마지막 일이 끝까지 가지 않았으면 그 보고는 옛것으로 한다 — 새 방에는 그 자취(실패 · 중지 · 보내지 못한 말)가 없다.
     /// </summary>
     public void MoveRelation(string oldId, string freshId)
     {
@@ -125,14 +126,15 @@ public sealed partial class RoomHub
         {
             if (store.Get(oldId) is not { } old || store.Get(freshId) is not { } fresh) return;
             if (old.Lead is null && old.IsSub == fresh.IsSub && !old.Project && !store.All().Any(r => r.Lead == oldId)) return;
+            var asked = old is { LastError: null, Cut: null, Stopped: false } && WhyUnsent(oldId) is null ? old.AskedAt : DateTimeOffset.Now;
             store.UpdateAll(r =>
                 r.Lead == oldId ? r with { Lead = freshId }
                 : r.Id == freshId && old.Project ? r with { Project = true }
                 : r.Id == oldId && old.Project ? r with { Project = false }
                 : r.Id == freshId && old.Lead is null ? r with { IsSub = old.IsSub }
                 : old.Lead is null ? r
-                : r.Id == freshId ? r with { IsSub = true, Lead = old.Lead, Report = old.Report, AskRunMode = old.AskRunMode }
-                : r.Id == oldId ? r with { Lead = null, Report = null }
+                : r.Id == freshId ? r with { IsSub = true, Lead = old.Lead, Report = old.Report, AskedAt = asked, Merging = r.Merging || old.Merging, AskRunMode = old.AskRunMode }
+                : r.Id == oldId ? r with { Lead = null, Report = null, Merging = false }
                 : r);
             if (old.Lead is not null) Touch(old.Lead);
         }

@@ -97,7 +97,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             StickerPack = room.StickerPack,
             Lead = room.Lead,
             Project = room.ProjectOn,
-            Finished = room is { Lead: not null, Merging: false, Report.Kind: RoomReportKind.Done or RoomReportKind.Merged } && Reported(room, transcript),
+            Finished = room is { Lead: not null, Merging: false, Stopped: false, LastError: null, Cut: null, Report.Kind: RoomReportKind.Done or RoomReportKind.Merged }
+                && Reported(room) && hub.WhyUnsent(room.Id) is null,
             Pinned = room.Pinned,
             Quick = room.Quick,
             OffList = room.OffList,
@@ -239,9 +240,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             activity == RoomActivity.Idle && room.LastError is not null, room.Level, room.Model);
     }
 
-    /// <summary>하위 방이 마지막으로 받은 말 뒤에 보고했는지 — 보고한 뒤 일을 더 받고 보고 없이 멈춘 방이면 그 보고는 옛것이다.</summary>
-    internal static bool Reported(Room room, ChatTranscript? transcript) =>
-        room.Report is { } report && (LastAsk(transcript)?.Timestamp is not { } at || (report.SaidAt ?? report.At) >= at);
+    /// <summary>하위 방이 마지막으로 받은 일 뒤에 보고했는지 — 보고한 뒤 일을 더 받고 보고 없이 멈춘 방이면 그 보고는 옛것이다.</summary>
+    internal static bool Reported(Room room) => room.Report is { } report && (room.AskedAt is not { } asked || (report.SaidAt ?? report.At) >= asked);
 
     /// <summary>마지막 사용자 말 (앱이 쉬는 동안 건 요약은 빼고).</summary>
     internal static ChatEntry? LastAsk(ChatTranscript? transcript) =>

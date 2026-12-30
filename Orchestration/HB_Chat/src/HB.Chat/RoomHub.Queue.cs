@@ -22,6 +22,14 @@ public sealed partial class RoomHub
 
     private const string UnsentUnreadable = "보내지 못한 말을 읽지 못했어요 — 파일은 그대로 두었어요.";
 
+    /// <summary>쉬는 방에 보내지 못한 말이 남았다고 알리는 글 — 남긴 파일을 읽지 못했으면 그 까닭. 없으면 null.</summary>
+    internal string? WhyUnsent(string roomId)
+    {
+        if (Queues is null) return null;
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
+        lock (live.Gate) return !LoadUnsent(live) ? UnsentUnreadable : live.Unsent.Count > 0 ? "보내지 못한 말이 남아 있어요 — 그 방을 열어 보내거나 지우세요." : null;
+    }
+
     /// <summary>기록에 들어가지 않은 말을 모두 적는다. 끄는 중이면 적지 않는다 — 큐를 비우는 것이 남은 말을 지우지 않게. 방 잠금 안에서.</summary>
     /// <param name="removing">보냈거나 지운 말을 빼는 저장 — 실패하면 잃는 것이 아니라 다시 보인다.</param>
     private void SaveQueue(Live live, bool removing = false)

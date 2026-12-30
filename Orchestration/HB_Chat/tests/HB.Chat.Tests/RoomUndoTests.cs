@@ -192,6 +192,18 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Contains("새 말을 보냈거나", (await _hub.RedoAsync(room.Id, after.Undone[0].Id)).Error);
     }
 
+    /// <summary>하위 방의 답을 되돌리면 그 보고는 옛것이다 — 파일이 보고한 것과 다르다. 되살리면 다시 맞는다.</summary>
+    [Fact]
+    public async Task Undo_InSubRoom_VoidsItsReport()
+    {
+        var room = await Talk("edit a.txt=one");
+        _store.Update(room.Id, r => r with { IsSub = true, Stopped = true, Report = new RoomReport("r1", RoomReportKind.Done, "끝", DateTimeOffset.Now) });
+        await Undo(room);
+        Assert.Equal((false, false), (Now(room).Stopped, RoomList.Reported(Now(room))));
+        await Redo(room);
+        Assert.Equal((true, true), (Now(room).Stopped, RoomList.Reported(Now(room))));
+    }
+
     /// <summary>마지막 답 뒤에 앱이 대화를 요약했어도 되돌리는 것은 그 답이다 — 파일도 함께. 확인 창에서 그만두면 요약만 풀린다.</summary>
     [Fact]
     public async Task Undo_AfterTheAppCompacted_TakesBackTheAnswer()

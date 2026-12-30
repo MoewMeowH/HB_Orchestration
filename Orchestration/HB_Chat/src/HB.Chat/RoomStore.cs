@@ -96,6 +96,10 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Stopped { get; init; }
 
+    /// <summary>하위 방이 마지막으로 새 일을 받은 때 — 보고가 이보다 앞서면 옛것이다 (<see cref="RoomList.Reported"/>). 앱의 요약 · /compact · 끊긴 답 잇기는 새 일이 아니고, 답을 되돌리면 그때로 적는다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AskedAt { get; init; }
+
     /// <summary>이 작업방의 커밋을 합치는 중 (<see cref="RoomMerge"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Merging { get; init; }
@@ -283,6 +287,8 @@ public sealed record UndoneAnswer(string Id, string SessionId, long? KnownSize, 
     public string? RulesHash { get; init; }
     public DateTimeOffset? RunStartedAt { get; init; }
     public RoomCut? Cut { get; init; }
+    public bool Stopped { get; init; }
+    public DateTimeOffset? AskedAt { get; init; }
 }
 
 /// <summary>총괄 · 하위 관계에서 이 방의 자리 — 앱 도구와 규칙 글이 이것으로 갈린다.</summary>

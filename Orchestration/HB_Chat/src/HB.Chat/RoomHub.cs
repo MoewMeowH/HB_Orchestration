@@ -776,6 +776,21 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         }
     }
 
+    /// <summary>하위 방이 새 일을 받았다고 적는다 — 앞선 보고는 옛것이 된다. 저장하지 못한 까닭, 되면 null.</summary>
+    private string? MarkAsked(string roomId)
+    {
+        if (store.Get(roomId) is not { IsSub: true }) return null;
+        try
+        {
+            store.Update(roomId, r => r with { AskedAt = DateTimeOffset.Now });
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return "방 상태를 저장하지 못했어요: " + ex.Message;
+        }
+    }
+
     /// <summary>큐 상태를 실은 알림 (queued · start · snapshot): 글 목록(Pending)과 ID 붙은 목록(PendingItems — 하나씩 취소).</summary>
     private static LiveEvent QueueEvent(string kind, Live live) => new(kind)
     {
@@ -1008,6 +1023,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     : fromLead && store.Get(roomId) is { } sub && (RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub)
                         ?? (RoomRelay.IsProject(text!) ? ProjectRoom.WhyStop(sub, store.Get(sub.Lead ?? "")) : null)) is { } why
                         ? NotSent(sub, "총괄 방 글을 넘기지 않았어요 — " + why)
+                    : !resume && !quiet && text!.Trim() != "/compact" && MarkAsked(roomId) is { } unsaved ? NotSent(store.Get(roomId)!, unsaved)
                     : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, WithTodos(live, text!), cts.Token), generation, cts.Token);
             }
             catch (Exception ex)

@@ -28,7 +28,7 @@ public sealed class SubWaitsTests(ChatApp app, ChatBrowser browser) : IClassFixt
         var lead = Lead("분류 총괄");
         var asked = ChatApp.Base.AddSeconds(1);
         RoomReport Report(RoomReportKind kind, int seconds) => new("r1", kind, "보고", asked.AddSeconds(seconds));
-        Room Told(string title, RoomReport? report) => app.Store.Update(Sub(lead, title, ChatApp.User("해 줘", 1), ChatApp.Conductor("계획이에요 [[icon:질문]]\n\n진행할까요?", 2)).Id, r => r with { Report = report })!;
+        Room Told(string title, RoomReport? report) => app.Store.Update(Sub(lead, title, ChatApp.User("해 줘", 1), ChatApp.Conductor("계획이에요 [[icon:질문]]\n\n진행할까요?", 2)).Id, r => r with { Report = report, AskedAt = asked })!;
 
         var silent = Told("보고 없음", null);
         Told("보고함", Report(RoomReportKind.Done, 1));
@@ -47,24 +47,18 @@ public sealed class SubWaitsTests(ChatApp app, ChatBrowser browser) : IClassFixt
         app.Store.Update(unsent.Id, r => r with { LastError = "워크트리를 맞추지 못함" });
         app.Store.Update(Told("사용자가 중지함", null).Id, r => r with { Stopped = true });
 
+        var left = Told("앱이 꺼져 보내지 못한 말", Report(RoomReportKind.Done, 1));
+        Assert.Null(new RoomQueues(() => Path.Combine(app.Dir, "data")).Save(left.Id, [new QueuedMessage("q1", "하나 더")]));
+
         var waits = await Waits(lead);
-        Assert.Equal([silent.Id, again.Id, failed.Id, cut.Id, stale.Id, unsent.Id], waits.Select(w => w.Id));
+        Assert.Equal([silent.Id, again.Id, failed.Id, cut.Id, stale.Id, unsent.Id, left.Id], waits.Select(w => w.Id));
         Assert.All(waits, w => Assert.Empty(w.Approvals));
         Assert.Equal((false, "계획이에요 \n\n진행할까요?"), (waits[0].Stopped!.Failed, waits[0].Stopped!.Text));
         Assert.Equal((true, "한도에 걸림"), (waits[2].Stopped!.Failed, waits[2].Stopped!.Text));
         Assert.Equal((true, "앱이 꺼지면서 이 답이 끊겼어요"), (waits[3].Stopped!.Failed, waits[3].Stopped!.Text));
+        Assert.Contains("보내지 못한 말", waits[^1].Stopped!.Text);
 
         app.Store.Update(lead.Id, r => r with { Project = false });
-        Assert.Empty(await Waits(lead));
-    }
-
-    /// <summary>막힘을 보고한 뒤 앱이 쉬는 동안 요약해도 새로 시킨 말로 보지 않는다.</summary>
-    [Fact]
-    public async Task IdleCompaction_IsNotNewAsk()
-    {
-        var lead = Lead("요약 총괄");
-        var sub = Sub(lead, "요약한 방", ChatApp.User("해 줘", 1), ChatApp.Conductor("막혔어요", 2), ChatApp.User("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>", 30));
-        app.Store.Update(sub.Id, r => r with { Report = new("r1", RoomReportKind.Blocked, "막힘", ChatApp.Base.AddSeconds(2)) });
         Assert.Empty(await Waits(lead));
     }
 

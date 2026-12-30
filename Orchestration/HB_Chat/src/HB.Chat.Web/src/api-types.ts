@@ -482,7 +482,6 @@ export interface HomeWorkspaceJson {
   name: string;
   path: string;
   codex: boolean;
-  project?: string | null;
 }
 
 export interface HotkeyState {

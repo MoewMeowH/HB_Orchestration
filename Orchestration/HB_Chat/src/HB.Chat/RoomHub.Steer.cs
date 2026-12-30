@@ -114,6 +114,7 @@ public sealed partial class RoomHub
             if (live.Steered.Find(s => s.Uuid == uuid) is not { Read: false } steered) return;
             steered.Read = true;
             live.Said = true;
+            if (MarkAsked(live.Id) is { } unsaved) Notice(live, unsaved);
             Broadcast(live, QueueEvent("said", live) with { Text = steered.Message.Text });
         }
     }
