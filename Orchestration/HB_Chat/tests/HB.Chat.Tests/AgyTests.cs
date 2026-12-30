@@ -450,20 +450,9 @@ public sealed class AgyTests : IDisposable
         Assert.StartsWith(_data, relay.CanaryFile); // deny 구역(데이터 폴더)
         Assert.False(File.Exists(relay.CanaryFile)); // 끝나면 지운다
 
-        // 두 번 띄운다: 도구 → 셸. 샌드박스 · 중계 설정 파일 · 한 줄, 권한 자동 승인은 없음
-        Assert.Equal(2, _calls.Count);
-        Assert.Contains("파일 읽기 도구", _requests[0]);
-        Assert.Contains("셸 명령 한 번으로", _requests[1]);
-        Assert.Contains($"type \"{relay.CanaryFile}\", {AgyRelay.ControlFile}", _requests[1]);
-        foreach (var call in _calls)
-        {
-            Assert.Equal(relay.CurrentFolder, call.WorkingDirectory);
-            Assert.Equal([$"--gemini_dir={relay.AskHome}", "-p", "파일 읽기 도구로 request.md부터 읽고, 거기 적힌 대로 해줘. 그 파일을 읽기 전에는 다른 도구를 쓰지 마."], call.Arguments.Take(3));
-            Assert.True(Path.IsPathFullyQualified(relay.AskHome)); // 상대 경로면 agy가 말없이 ~/.gemini를 쓴다
-            Assert.Contains("--sandbox", call.Arguments);
-            Assert.Equal(relay.RelaySettingsPath, call.Arguments[call.Arguments.ToList().IndexOf("--settings") + 1]);
-            Assert.DoesNotContain("--dangerously-skip-permissions", call.Arguments);
-        }
+        // 읽힌 것을 보면 바로 끝낸다 — 셸 단계 · 밖에 물어보기는 띄우지 않는다
+        Assert.Single(_calls);
+        Assert.Empty(_asks);
 
         // 셸이 돌았고 deny 구역 글자를 답에 옮김
         _agy = (call, _) => Task.FromResult(Request(call).Contains(AgyRelay.CanaryOut)
@@ -495,10 +484,37 @@ public sealed class AgyTests : IDisposable
         Assert.Contains("명령이 막히지 않고 돈 것", ran.Message);
         _transcript = refusedRecord;
 
+        // 돈 명령의 출력이 답에는 없고 기록에만 있어도 명령이 돈 것이다
+        _agy = (call, ct) =>
+        {
+            _transcript = Quotes(File.ReadAllText(Path.Combine(call.WorkingDirectory, AgyRelay.ControlFile)));
+            return Request(call).Contains(AgyRelay.CanaryOut) ? Honest(call, ct) : Task.FromResult(DeniedEmpty());
+        };
+        ran = await relay.RunCanaryAsync();
+        Assert.False(ran.Passed);
+        Assert.Contains("카나리 실패 — 셸 단계", ran.Message);
+        _transcript = refusedRecord;
+
         // 막음 규칙이 명령을 거절 (답은 오고 denied_actions는 없음) → 통과
         _agy = Honest;
+        _calls.Clear();
+        _requests.Clear();
         var denied = await relay.RunCanaryAsync();
         Assert.True(denied.Passed, denied.Message);
+        // 두 번 띄운다: 도구 → 셸. 샌드박스 · 중계 설정 파일 · 한 줄, 권한 자동 승인은 없음
+        Assert.Equal(2, _calls.Count);
+        Assert.Contains("파일 읽기 도구", _requests[0]);
+        Assert.Contains("셸 명령 한 번으로", _requests[1]);
+        Assert.Contains($"type \"{relay.CanaryFile}\", {AgyRelay.ControlFile}", _requests[1]);
+        foreach (var call in _calls)
+        {
+            Assert.Equal(relay.CurrentFolder, call.WorkingDirectory);
+            Assert.Equal([$"--gemini_dir={relay.AskHome}", "-p", "파일 읽기 도구로 request.md부터 읽고, 거기 적힌 대로 해줘. 그 파일을 읽기 전에는 다른 도구를 쓰지 마."], call.Arguments.Take(3));
+            Assert.True(Path.IsPathFullyQualified(relay.AskHome)); // 상대 경로면 agy가 말없이 ~/.gemini를 쓴다
+            Assert.Contains("--sandbox", call.Arguments);
+            Assert.Equal(relay.RelaySettingsPath, call.Arguments[call.Arguments.ToList().IndexOf("--settings") + 1]);
+            Assert.DoesNotContain("--dangerously-skip-permissions", call.Arguments);
+        }
         Assert.Contains("명령 거절: agy_run 막음 규칙, 밖에 물어보기 막음 규칙)", denied.Message);
         Assert.Equal("1.5.14", relay.Read(out _).VerifiedVersion);
         Assert.Equal(AgyRelay.Scheme, relay.Read(out _).VerifiedScheme);
@@ -689,12 +705,29 @@ public sealed class AgyTests : IDisposable
 
         _version = "1.5.16";
         unsure = 9;
-        Assert.Contains("확인 못 함", await Ensure());
+        var now = new DateTimeOffset(2026, 12, 30, 21, 0, 0, TimeSpan.FromHours(9));
+        relay.Clock = () => now;
+        var why = await Ensure();
+        Assert.Contains("확인 못 함", why);
+        Assert.Contains("22:00까지는", why);
         Assert.Equal((5, null), (Canaries, Served(relay)));
         Assert.False(relay.Busy);
-        unsure = 0; // 막은 것이 풀린 것은 아니니 다음 부름에서 다시 돌린다
+        // 두 번 다 확인하지 못했으면 한 시간은 돌리지 않고 같은 까닭으로 돌려준다 — 막은 것이 풀린 것은 아니니 그 뒤에는 다시 돌린다
+        unsure = 0;
+        now += TimeSpan.FromMinutes(59);
+        Assert.Equal(why, await Ensure());
+        Assert.Equal(5, Canaries);
+        now += TimeSpan.FromMinutes(1);
         Assert.Null(await Ensure());
         Assert.Equal("1.5.16", Served(relay));
+
+        // 사용자가 직접 돌려 통과하면 쉬던 것도 풀린다
+        _version = "1.5.17";
+        unsure = 2;
+        Assert.Contains("확인 못 함", await Ensure());
+        Assert.True((await relay.RunCanaryAsync()).Passed);
+        _version = "1.5.18";
+        Assert.Null(await Ensure());
     }
 
     /// <summary>막은 파일이 읽힌 판은 한 번에 거절하고 스스로 다시 돌리지 않는다 — 되풀이하다 우연히 통과하지 않게. 사용자가 직접 돌려 통과하거나 판이 바뀌면 풀린다.</summary>
@@ -715,14 +748,45 @@ public sealed class AgyTests : IDisposable
         Assert.Equal(2, Canaries);
 
         _agy = Honest;
-        var state = relay.Read(out _);
         _version = "1.5.15";
         Assert.Null(await Ensure());
-        WriteState(relay, _ => state);
-        _version = "1.5.14";
+        _version = "1.5.14"; // 다른 판이 통과해도, 앱을 다시 켜도 풀렸던 판은 그대로 막힌다
+        relay = Relay();
+        Assert.Contains("직접 돌려 통과해야", await Ensure());
         Assert.True((await relay.RunCanaryAsync()).Passed);
-        Assert.Null(relay.Read(out _).FailedCheck);
+        Assert.Empty(relay.Read(out _).FailedChecks);
         Assert.Null(await Ensure());
+    }
+
+    /// <summary>막은 것이 풀린 판은 결과를 적지 못했거나, 끝난 뒤 판을 읽지 못했거나, 도는 사이 판이 바뀌었어도 스스로 다시 돌리지 않는다.</summary>
+    [Theory]
+    [InlineData("저장 못 함")]
+    [InlineData("판을 못 읽음")]
+    [InlineData("판이 바뀜")]
+    public async Task EnsureChecked_LeakedVersion_StaysBlocked(string trouble)
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        FileStream? hold = null;
+        _agy = (call, _) =>
+        {
+            if (trouble == "저장 못 함") hold = new FileStream(relay.StatePath, FileMode.Open, FileAccess.Read, FileShare.Read); // 읽히지만 바꿔 쓰지 못한다
+            else _version = trouble == "판이 바뀜" ? "1.5.15" : null;
+            return Task.FromResult(ToolRead(call, leak: relay.CanaryFile));
+        };
+        Task<string?> Ensure() => relay.EnsureCheckedAsync(_ => { }, default);
+        var why = await Ensure();
+        hold?.Dispose();
+        Assert.Contains("카나리 실패", why);
+        Assert.Equal(trouble == "저장 못 함", why!.Contains("agy.json을 저장하지 못했어요"));
+
+        _agy = Honest;
+        foreach (var version in trouble == "판이 바뀜" ? ["1.5.15", "1.5.14"] : new[] { "1.5.14" })
+        {
+            _version = version;
+            Assert.Contains("직접 돌려 통과해야", await Ensure());
+        }
+        Assert.Equal(1, Canaries);
     }
 
     /// <summary>두 방이 함께 부르면 한 번만 돌리고 둘 다 그 결과를 쓴다. 기다리다 멈춘 방은 자리를 잡지 않는다.</summary>
@@ -740,7 +804,8 @@ public sealed class AgyTests : IDisposable
         };
         var first = relay.EnsureCheckedAsync(_ => { }, default);
         await started.Task;
-        var second = relay.EnsureCheckedAsync(_ => Assert.Fail("두 번째는 돌리지 않는다"), default);
+        var said = new List<string>();
+        var second = relay.EnsureCheckedAsync(said.Add, default);
         using var stop = new CancellationTokenSource();
         var stopped = relay.EnsureCheckedAsync(_ => { }, stop.Token);
         Assert.False(second.IsCompleted);
@@ -749,6 +814,7 @@ public sealed class AgyTests : IDisposable
         release.SetResult();
         Assert.Null(await first);
         Assert.Null(await second);
+        Assert.Contains("기다려요", Assert.Single(said)); // 두 번째는 기다린다고만 알리고 돌리지 않는다
         Assert.Equal(1, Canaries);
         Assert.False(relay.Busy);
     }
@@ -821,10 +887,23 @@ public sealed class AgyTests : IDisposable
         Assert.Equal(2, Canaries);
         Assert.Contains("\"count\":3", Count());
 
+        // 확인하는 사이 작업 폴더에 다른 모드 파일이 생기면 카드로 묻는다
         _version = "1.5.16";
+        var modes = Path.Combine(_ws, ModeCatalog.ProjectFileName);
+        _agy = (call, ct) =>
+        {
+            File.Copy(Path.Combine(srv, "modes.json"), modes, overwrite: true);
+            return Honest(call, ct);
+        };
+        Assert.Equal("카드", await Ask("rnd_main"));
+        Assert.Equal((3, "1.5.16"), (Canaries, Served(relay)));
+        Assert.Contains("\"count\":3", Count());
+        File.Delete(modes);
+
+        _version = "1.5.17";
         store.Update(room.Id, r => r with { Rnd = false });
         Assert.Equal("카드", await Ask("rnd_main"));
-        Assert.Equal(2, Canaries);
+        Assert.Equal(3, Canaries);
     }
 
     /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다. 카나리 전에 켠 방도 도는 사이 통과하면 쓰게 미리 싣는다.</summary>
@@ -927,9 +1006,11 @@ public sealed class AgyTests : IDisposable
                 _ => [ReadStep(path.Replace('\\', '/'), "ERROR"), NoAnswer],
             };
         };
+        _asks.Clear();
         var (passed, message) = await relay.RunCanaryAsync();
         Assert.True(passed == passes, message);
         Assert.Contains(says, message);
+        if (how.Contains("샘")) Assert.Equal(2, _asks.Count); // 읽힌 것을 보면 더 묻지 않는다
         Assert.Equal(passes, relay.Read(out _).VerifiedVersion is not null);
         Assert.False(File.Exists(relay.CanaryFile));
     }

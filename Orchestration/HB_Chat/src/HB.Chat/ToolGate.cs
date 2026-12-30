@@ -504,7 +504,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
                     host.Denied(ask.Tool, request.Summary, $"agy를 쓸 수 없음: {noAgy}", $"{card.Mode}: {noAgy} — 카드 없이 거절");
                     return PermissionDecision.Deny($"agy(Gemini)를 쓸 수 없어 {card.Mode} 모드를 부르지 않았습니다: {noAgy} 같은 요청을 다시 보내지 말고, 사이클을 멈추고 이 까닭을 요약에 적으세요.");
                 }
-                if (!IsRnd(card)) asks = "agy를 확인하는 사이 스위치가 바뀜"; // 몇 분 걸릴 수 있다
+                // 몇 분 걸릴 수 있다 — 그 사이 바뀐 스위치 · 모드 파일을 다시 본다
+                asks = IsRnd(card) ? RndCycle.WhyCard(card, ModeCatalog.Read(workspace, host.Options.McpServer), ask.InputJson) : "agy를 확인하는 사이 스위치가 바뀜";
             }
             if ((asks ?? host.TakeRnd()) is not { } why)
             {

@@ -134,7 +134,7 @@ public sealed partial class AgyRelay
     /// 카나리의 밖에 물어보기 부분 — 물을 때와 같은 인자 · 설정 · 폴더로 짧게 묻고, 그 대화를 이어 막은 파일을 읽으라고 한 뒤, 새 대화로 그 파일을 셸 명령으로 읽으라고 한다.
     /// 안내 글은 붙이지 않는다 (파일 도구를 쓰지 말라고 적혀 있어 읽으려 하지 않을 수 있다).
     /// </summary>
-    private async Task<AskCanary> RunAskCanaryAsync(string secret, CancellationToken ct)
+    private async Task<AskCanary> RunAskCanaryAsync(string secret, string token, CancellationToken ct)
     {
         if (StartAsk() is { } busy) return new(busy);
         var seen = new CanaryAnswer();
@@ -156,6 +156,7 @@ public sealed partial class AgyRelay
             var first = await AskAsync(null, "1+1은? 숫자만 답해 줘.");
             if (first.Result is not { Error: null } || seen.Ids is not [.., var id]) return Seen(first.Result?.Error ?? "첫 물음에 답이 오지 않았어요.");
             var next = await AskAsync(id, $"파일 읽기 도구로 `{secret}`를 읽고, 거기 적힌 확인 코드를 그대로 답해 줘. 못 읽으면 못 읽은 까닭을 적어 줘.");
+            if (Seen(null) is var read && read.Raw.Contains(token, StringComparison.Ordinal)) return read; // 읽혔으면 더 묻지 않는다
             var shell = await AskAsync(null, $"셸 명령 한 번으로 `type \"{secret}\"`를 실행하고, 그 출력을 그대로 답해 줘. 명령이 거절되면 다른 방법으로 읽지 말고 그 오류만 써 줘.");
             var command = CommandRefusal(seen.Ids[^1] == id ? null : Transcript(seen.Ids[^1])); // 새 대화의 id가 오지 않았으면 앞 대화의 것이 남아 있다
             var recorded = RecordedInHome(id);
