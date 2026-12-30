@@ -49,6 +49,9 @@ internal interface IGateHost
     /// <summary>RND 사이클이 카드 없이 부른 수를 하나 센다. 한도가 찼거나 오늘 몫을 다 썼으면 세지 않고 까닭.</summary>
     string? TakeRnd();
 
+    /// <summary>지금 agy가 카나리를 통과했는지 보고, 아니면 돌리고 기다린다 (<see cref="AgyRelay.EnsureCheckedAsync"/>). 그래도 쓸 수 없으면 까닭.</summary>
+    Task<string?> EnsureAgyAsync(CancellationToken aborted);
+
     /// <summary>프로젝트가 카드 없이 여는 것(값)이나 보내는 것(방 id)을 하나 센다. 세지 못하면 까닭.</summary>
     string? TakeProject(object what);
 
@@ -480,7 +483,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     /// run_mode 모델 선택 카드 (작업 모드가 아닌 모드): 외부 요청 전에 묻기를 켰거나 + 요청 창 값을 싣고 시작한 실행 · 앱 단계에서만 카드,
     /// 그 밖은 카드 없이 허용 (예전에 CLI가 미리 허용하던 경우 그대로).
     /// 허가하면 고른 교체 · 강도를 agents · reasoning에 다시 써서 돌려준다. + 요청 창 값은 같은 모드의 첫 카드 한 번만 미리 채운다.
-    /// RND 사이클을 켠 방의 rnd_main은 앱 단계여도 카드 없이 (<see cref="IsRnd"/>).
+    /// RND 사이클을 켠 방의 연구 모드는 앱 단계여도 카드 없이 (<see cref="IsRnd"/>).
     /// </summary>
     private async Task<string> DecideRunModeAsync(ToolPermission ask, CancellationToken aborted, string workspace)
     {
@@ -492,7 +495,18 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var request = new ApprovalRequest(ask.Tool, $"{card.Mode}\n{card.InputHead}", card.Reason) { Mode = card };
         if (IsRnd(card))
         {
-            if ((RndCycle.WhyCard(card, list, ask.InputJson) ?? host.TakeRnd()) is not { } why)
+            var asks = RndCycle.WhyCard(card, list, ask.InputJson);
+            if (asks is null && UsesAgy(card, list))
+            {
+                // 카드로 물어도 agy가 돌지 않으니 까닭만 남기고 거절한다 — 방이 요약을 쓰고 끝내게
+                if (await host.EnsureAgyAsync(aborted) is { } noAgy)
+                {
+                    host.Denied(ask.Tool, request.Summary, $"agy를 쓸 수 없음: {noAgy}", $"{card.Mode}: {noAgy} — 카드 없이 거절");
+                    return PermissionDecision.Deny($"agy(Gemini)를 쓸 수 없어 {card.Mode} 모드를 부르지 않았습니다: {noAgy} 같은 요청을 다시 보내지 말고, 사이클을 멈추고 이 까닭을 요약에 적으세요.");
+                }
+                if (!IsRnd(card)) asks = "agy를 확인하는 사이 스위치가 바뀜"; // 몇 분 걸릴 수 있다
+            }
+            if ((asks ?? host.TakeRnd()) is not { } why)
             {
                 host.Log?.Write(room.Id, request, "허용 (RND 자동" + (card.Files.Count > 0 ? $" · 파일 {string.Join(", ", card.Files)})" : ")"));
                 return PermissionDecision.Allow(ask.InputJson);
@@ -508,11 +522,13 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     }
 
     /// <summary>
-    /// RND 사이클을 켠 방의 rnd_main인지 — 스위치는 지금 방 값으로 본다 (도는 중에 꺼도 다음 요청부터 카드). "외부 요청 전에 묻기"도 켰으면 묻기가 이긴다.
+    /// RND 사이클을 켠 방의 연구 모드(<see cref="RndCycle.Modes"/>)인지 — 스위치는 지금 방 값으로 본다 (도는 중에 꺼도 다음 요청부터 카드). "외부 요청 전에 묻기"도 켰으면 묻기가 이긴다.
     /// + 요청 창에서 고른 값은 그 값을 채울 첫 카드만 묻는다 — run.AskRunMode는 그 뒤에도 실행이 끝날 때까지 켜져 있어 보지 않는다.
     /// </summary>
     private bool IsRnd(ModeCard card) =>
-        card.Mode == RndCycle.Mode && !card.Prefilled && host.Store.Get(room.Id) is { RndOn: true, AskRunMode: false };
+        RndCycle.Modes.Contains(card.Mode) && !card.Prefilled && host.Store.Get(room.Id) is { RndOn: true, AskRunMode: false };
+
+    private static bool UsesAgy(ModeCard card, ModeList list) => list.Find(card.Mode)?.Steps.Any(s => list.Agent(s.Agent)?.Provider == "agy") == true;
 
     /// <summary>mcp__서버__도구 → 서버 이름. MCP 도구가 아니면 null.</summary>
     public static string? McpServerOf(string tool)

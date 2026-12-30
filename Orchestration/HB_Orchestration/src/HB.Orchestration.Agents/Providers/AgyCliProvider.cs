@@ -15,8 +15,8 @@ namespace HB.Orchestration.Agents.Providers;
 /// headless는 권한을 물을 수 없어 허용 목록 밖 도구를 자동 거부하고 응답을 비워 보낸다 (1.5.21 실측). deny에 걸린 셸 명령은 그것만 거절되고 응답은 이어진다 (1.6.5 실측).
 /// 프롬프트는 인자로만 받으므로(stdin 불가, 1.5.21) 긴 글은 작업 폴더의 파일에 쓰고 그 파일을 읽으라고 한다.
 /// 전용 폴더(<c>--gemini_dir</c>)로 띄운다 — 사용자의 ~/.gemini를 쓰면 agy가 그 스킬 목록 · 다른 저장소의 규칙 글을 스스로 붙여 보낸다.
-/// HB_Chat은 agy를 켜고 카나리를 통과한 방의 실행에만 설정 파일 · 작업 폴더 · 전용 폴더 · 카나리로 확인한 실행 파일 · 판을 환경 변수로 넘긴다 —
-/// 하나라도 없으면 실행하지 않고, 실행마다 그 실행 파일의 판이 확인한 판과 같은지 본다 (agy는 스스로 올라간다).
+/// HB_Chat은 agy를 켠 방의 실행에만 설정 파일 · 작업 폴더 · 전용 폴더 · 실행 파일 · 카나리 결과 파일 자리를 환경 변수로 넘긴다 —
+/// 하나라도 없으면 실행하지 않고, 실행마다 카나리 결과를 새로 읽어 그 실행 파일의 판이 통과한 판과 같은지 본다 (agy는 스스로 올라가고, 카나리는 턴이 도는 사이에도 새로 통과할 수 있다).
 /// </summary>
 public sealed class AgyCliProvider : IChatClientProvider
 {
@@ -31,7 +31,8 @@ public sealed class AgyCliProvider : IChatClientProvider
 
     private static AgySandbox FromEnvironment() =>
         new(Environment.GetEnvironmentVariable(ChatContract.AgySettings), Environment.GetEnvironmentVariable(ChatContract.AgyWorkDir),
-            Environment.GetEnvironmentVariable(ChatContract.AgyHome), Environment.GetEnvironmentVariable(ChatContract.AgyExe), Environment.GetEnvironmentVariable(ChatContract.AgyVersion));
+            Environment.GetEnvironmentVariable(ChatContract.AgyHome), Environment.GetEnvironmentVariable(ChatContract.AgyExe),
+            Environment.GetEnvironmentVariable(ChatContract.AgyState), Environment.GetEnvironmentVariable(ChatContract.AgyScheme));
 }
 
 /// <param name="Timeout">프로세스 전체 시간 상한.</param>
@@ -42,7 +43,7 @@ public sealed record AgyCliSettings(string Model, TimeSpan Timeout)
 }
 
 /// <summary>HB_Chat이 넘긴 샌드박스 값 (환경 변수 그대로 — 검사는 공급자가).</summary>
-public sealed record AgySandbox(string? Settings, string? WorkDir, string? Home, string? Executable, string? Version);
+public sealed record AgySandbox(string? Settings, string? WorkDir, string? Home, string? Executable, string? State, string? Scheme);
 
 public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySandbox> sandbox, CliRunner run) : IChatClient
 {
@@ -109,18 +110,22 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
     {
         if (!string.IsNullOrWhiteSpace(box.WorkDir) && string.IsNullOrWhiteSpace(box.Home)) // 전용 폴더를 모르는 옛 앱 — 설정 파일도 옛 이름으로 넘겨 비어 보이므로 먼저 본다
             return "[agy-cli] HB_Chat에서 agy 전용 폴더를 받지 못했습니다 — HB_Chat을 새 판으로 올리고 카나리를 다시 돌리세요.";
-        if (string.IsNullOrWhiteSpace(box.Settings) || string.IsNullOrWhiteSpace(box.WorkDir) || string.IsNullOrWhiteSpace(box.Executable) || string.IsNullOrWhiteSpace(box.Version))
+        if (string.IsNullOrWhiteSpace(box.Settings) || string.IsNullOrWhiteSpace(box.WorkDir) || string.IsNullOrWhiteSpace(box.Executable))
             return "[agy-cli] HB_Chat 방에서 agy를 켜고 카나리를 통과했을 때만 씁니다 (설정 → 연결 → agy) — 다른 에이전트를 고르세요.";
+        if (string.IsNullOrWhiteSpace(box.State) || string.IsNullOrWhiteSpace(box.Scheme)) // 통과한 판을 값으로 넘기던 옛 앱
+            return "[agy-cli] HB_Chat에서 카나리 결과 파일 자리를 받지 못했습니다 — HB_Chat을 새 판으로 올리세요.";
         if (!File.Exists(box.Settings) || !Directory.Exists(box.WorkDir) || !Path.IsPathFullyQualified(box.Executable) || !File.Exists(box.Executable))
             return "[agy-cli] agy 설정 파일 · 작업 폴더 · 실행 파일이 없습니다 — HB_Chat 설정 → 연결 → agy에서 확인하세요.";
         // 절대 경로가 아니면 agy가 말없이 ~/.gemini를 쓴다 (1.6.4)
         if (!Path.IsPathFullyQualified(box.Home) || !Directory.Exists(box.Home))
             return $"[agy-cli] agy 전용 폴더가 없습니다 ({box.Home}) — HB_Chat 설정 → 연결 → agy에서 확인하세요.";
 
-        // 턴 시작 뒤 agy가 스스로 올라갔으면 카나리를 안 거친 판이다
+        if (ChatContract.VerifiedAgyVersion(box.State, box.Scheme, box.Executable) is not { } verified)
+            return "[agy-cli] agy가 카나리를 통과한 기록이 없습니다 — HB_Chat 설정 → 연결 → agy에서 카나리를 돌리세요.";
+        // 카나리 뒤 agy가 스스로 올라갔으면 카나리를 안 거친 판이다
         var now = await VersionAsync(box.Executable, run, ct);
-        return now == box.Version ? null
-            : $"[agy-cli] agy 판 {now ?? "(읽지 못함)"}이 카나리를 통과한 판 {box.Version}과 다릅니다 — HB_Chat 설정 → 연결 → agy에서 카나리를 다시 돌리세요.";
+        return now == verified ? null
+            : $"[agy-cli] agy 판 {now ?? "(읽지 못함)"}이 카나리를 통과한 판 {verified}과 다릅니다 — HB_Chat 설정 → 연결 → agy에서 카나리를 다시 돌리세요.";
     }
 
     /// <summary>agy --version → 판 (HB_Chat CliVersions.Clean과 같은 모양). 읽지 못하면 null.</summary>

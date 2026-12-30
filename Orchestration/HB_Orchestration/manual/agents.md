@@ -17,7 +17,7 @@
 | `agy_cli_helium` | agy | gemini-helium-medium | `design_main` · `design_high` · `rnd_main` · `work_order_main` |
 
 - codex는 ChatGPT 구독, agy는 Google 구독의 한도를 씁니다. 다 차면 대체 없이 실패합니다. codex는 `[실패] Quota`, agy는 `[실패] Client`("agy가 실패했습니다")로 보입니다.
-- agy는 HB_Chat에서 agy를 켜고 카나리(격리 확인)를 통과한 방에서만 돕니다. 이미지를 받지 못합니다. agy 판이 올라가면 카나리를 다시 돌릴 때까지 실패합니다.
+- agy는 HB_Chat에서 agy를 켜고 카나리(격리 확인)를 통과했을 때만 돕니다. 이미지를 받지 못합니다. agy 판이 올라가면 카나리를 다시 통과할 때까지 실패합니다 — 서버가 부를 때마다 결과를 새로 읽으니, 통과하면 떠 있는 방에서도 바로 됩니다.
 - 실제로 쓰는 값은 publish 폴더의 appsettings.json입니다. 이번 설정으로 무엇이 켜졌는지는 `list_modes` 끝의 `에이전트:` 줄에 보입니다.
 
 ## appsettings.json

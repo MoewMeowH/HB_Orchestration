@@ -5,16 +5,17 @@ using System.Text.RegularExpressions;
 namespace HB.Chat;
 
 /// <summary>
-/// RND 사이클 (<see cref="Room.RndOn"/>): 사용자가 없어도 한 주제를 이어 가게, 켠 방의 <see cref="Mode"/> 요청만 카드 없이 허용한다.
+/// RND 사이클 (<see cref="Room.RndOn"/>): 사용자가 없어도 한 주제를 이어 가게, 켠 방의 <see cref="Modes"/> 요청만 카드 없이 허용한다.
 /// 나머지는 자동 압축을 늦추고(<see cref="ContextUse.Window"/>) 멈추는 조건을 방 규칙에 넣는 것(<see cref="RoomRules"/>)이다.
 /// 실수로 끝없이 도는 것을 막는 장치이지 보안 경계는 아니다 — 앱 단계 방은 원래 명령을 자유롭게 돌린다.
 /// </summary>
 public static partial class RndCycle
 {
-    public const string Mode = "rnd_main";
+    /// <summary>카드 없이 허용하는 모드: 한 바퀴의 점검 · 조건서를 고정하기 전의 점검.</summary>
+    public static readonly IReadOnlyList<string> Modes = ["rnd_main", "rnd_check"];
 
-    /// <summary>모든 방을 합쳐 하루에 카드 없이 허용하는 수.</summary>
-    public const int MaxPerDay = 12;
+    /// <summary>모든 방 · 두 모드를 합쳐 하루에 카드 없이 허용하는 수.</summary>
+    public const int MaxPerDay = 20;
 
     /// <summary>Claude 5시간 · 7일 한도를 이만큼 썼으면 카드로 묻는다 (%).</summary>
     public const double LimitPercent = 90;
@@ -30,7 +31,7 @@ public static partial class RndCycle
         list.Error is not null ? "모드 목록을 읽지 못함"
         // 작업 폴더의 모드 파일은 방이 고칠 수 있어, 같은 이름으로 다른 일을 시킬 수 있다
         : !list.ServerDefault ? $"서버의 기본 모드 파일이 아님 ({ModeCatalog.ProjectFileName}이나 따로 지정한 파일)"
-        : card.Error is not null ? $"서버의 모드 파일에 {Mode}이 없음 (HB_Orchestration.bat modes로 새 모드 파일을 넣어야 해요)"
+        : card.Error is not null ? $"서버의 모드 파일에 {card.Mode} 모드가 없음 (HB_Orchestration.bat modes로 새 모드 파일을 넣어야 해요)"
         : JsonNode.Parse(inputJson) is JsonObject input && input.FirstOrDefault(p => !Plain.Contains(p.Key) && !Empty(p.Value)) is { Key: { } extra } ? $"인자 {extra}가 있음"
         : card.Files.FirstOrDefault(f => SecretName().IsMatch(f)) is { } secret ? $"비밀이 들었을 수 있는 파일이 붙음 ({secret})"
         : null;

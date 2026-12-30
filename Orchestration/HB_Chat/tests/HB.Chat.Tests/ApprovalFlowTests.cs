@@ -1972,15 +1972,15 @@ public sealed class ApprovalFlowTests : IDisposable
     }
 
     /// <summary>
-    /// RND 사이클을 켠 앱 단계 방: rnd_main만, 인자가 보통일 때만 카드 없이 그대로 허용하고 기록한다. 조건이 하나라도 어긋나면 카드로 묻고 까닭을 알린다.
+    /// RND 사이클을 켠 앱 단계 방: rnd_main · rnd_check만, 인자가 보통일 때만 카드 없이 그대로 허용하고 기록한다. 조건이 하나라도 어긋나면 카드로 묻고 까닭을 알린다.
     /// 방 값 · 한도 · 횟수는 요청마다 그때의 것을 본다 — 앞 카드가 떠 있는 동안 바꾼 것이 바로 먹는다.
     /// </summary>
     [Fact]
-    public async Task Rnd_OnlyPlainRndMain_SkipsTheCard()
+    public async Task Rnd_OnlyPlainRndModes_SkipTheCard()
     {
         const string Rnd = """{"mode":"rnd_main","input":"brief"}""";
         const string Full = """{"mode":"rnd_main","input":"brief","context":[{"path":"a.md","startLine":1,"endLine":2}],"files":[],"agents":[],"followUp":null,"second":false,"reason":"r","ownReview":"mine"}""";
-        const string Modes = """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]},"design_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""";
+        const string Modes = """{"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]},"rnd_check":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]},"design_main":{"Steps":[{"Role":"R","Agent":"gpt_main_sol"}]}}}""";
         var room = ModeRoom(PermissionLevel.App, ask: false);
         File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), Modes);
         var (own, count) = (Path.Combine(_dir, "ws", "hb-modes.json"), Path.Combine(_options.DataFolder, "rnd.json"));
@@ -1991,6 +1991,7 @@ public sealed class ApprovalFlowTests : IDisposable
         [
             ("보통", Rnd, null, null),
             ("빈 인자", Full, null, null),
+            ("고정 전 점검", """{"mode":"rnd_check","input":"brief"}""", null, null),
             ("다른 모드", """{"mode":"design_main","input":"x"}""", null, ""),
             ("에이전트 교체", """{"mode":"rnd_main","input":"x","agents":["gpt_main_sol=codex_cli_sol"]}""", null, "인자 agents"),
             ("강도", """{"mode":"rnd_main","input":"x","reasoning":["*=high"]}""", null, "인자 reasoning"),
@@ -2003,7 +2004,7 @@ public sealed class ApprovalFlowTests : IDisposable
             ("하위 방", Rnd, () => Set(r => r with { AskRunMode = false, IsSub = true }), ""),
             ("한도 파일 깨짐", Rnd, () => { Set(r => r with { IsSub = false }); File.WriteAllText(Path.Combine(_options.DataFolder, "limits.json"), "{ 깨짐"); }, "한도를 읽지 못함"),
             ("한도 90%", Rnd, () => Limit(90), "한도 90%"),
-            ("오늘 몫 다 씀", Rnd, () => { Limit(89); File.WriteAllText(count, $$"""{"day":"{{DateTimeOffset.Now:yyyy-MM-dd}}","count":12}"""); }, "오늘 12번을 다 씀"),
+            ("오늘 몫 다 씀", Rnd, () => { Limit(89); File.WriteAllText(count, $$"""{"day":"{{DateTimeOffset.Now:yyyy-MM-dd}}","count":20}"""); }, "오늘 20번을 다 씀"),
             ("다시 됨", Rnd, () => File.Delete(count), null),
         ];
         Set(r => r with { Rnd = true });
@@ -2030,7 +2031,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.All(why, w => Assert.True(table[w.Key].Why is "" ? w.Value == "" : w.Value.Contains(table[w.Key].Why!), $"{table[w.Key].Name}: {w.Value}"));
         var answers = File.ReadAllLines(asks + ".out").Select(l => JsonNode.Parse(l)!).ToList();
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Full), answers[1]["updatedInput"]), answers[1].ToJsonString()); // 지휘자 입력 그대로
-        Assert.Equal(3, Log().Split("허용 (RND 자동").Length - 1);
+        Assert.Equal(4, Log().Split("허용 (RND 자동").Length - 1);
         Assert.Contains("허용 (RND 자동 · 파일 a.md:1-2)", Log());
         Assert.Contains("rnd_main (RND 카드: Claude 7일 한도 90%)", Log()); // 알림이 지워진 뒤에도 까닭이 남는다
         Assert.Contains("\"count\":1", File.ReadAllText(count)); // 카드로 물은 것은 세지 않는다

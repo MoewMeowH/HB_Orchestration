@@ -200,6 +200,9 @@ public sealed class AgyTests : IDisposable
 
     private AgyRelay Relay() => new(Options, () => _settings, _ => Task.FromResult(_version), () => _home, () => _temps, runAgy: FakeAgy, streamAgy: FakeAsk);
 
+    /// <summary>run_mode 서버가 이 앱의 값으로 받아들일 agy 판 — 앱이 적은 agy.json을 서버의 읽기로 읽는다. 부르지 않으면 null.</summary>
+    private static string? Served(AgyRelay relay) => relay.RunModeExe() is { } exe ? ChatContract.VerifiedAgyVersion(relay.StatePath, AgyRelay.Scheme, exe) : null;
+
     /// <summary>agy.json을 직접 바꾼다 (앱 재시작 뒤 남은 상태 흉내).</summary>
     private void WriteState(AgyRelay relay, Func<AgyRelay.State, AgyRelay.State> change) =>
         File.WriteAllText(Path.Combine(_data, "agy.json"),
@@ -299,27 +302,27 @@ public sealed class AgyTests : IDisposable
         Assert.True(File.Exists(relay.RelaySettingsPath));
         Assert.False(File.Exists(_settings)); // 전역은 고치지 않는다
 
-        Assert.Null(relay.RunModeGate()); // 카나리 전에는 run_mode에 넘기지 않는다
+        Assert.Null(Served(relay)); // 카나리 전에는 run_mode가 부르지 않는다
         await PassCanary(relay);
         Assert.Null(await relay.WhyNotReadyAsync());
-        // run_mode에는 카나리를 돌린 실행 파일 · 판을 넘긴다 (agy를 띄우지 않고)
-        Assert.Equal((Environment.ProcessPath!, "1.5.14"), relay.RunModeGate());
+        // run_mode는 카나리를 돌린 실행 파일 · 판으로 부른다 (여기서는 agy를 띄우지 않고)
+        Assert.Equal((Environment.ProcessPath, "1.5.14"), (relay.RunModeExe(), Served(relay)));
         Assert.Equal(Environment.ProcessPath, relay.Read(out _).VerifiedExe);
         // 카나리를 돌린 실행 파일과 지금 찾은 실행 파일이 다르면 같은 판이라도 막는다
         WriteState(relay, s => s with { VerifiedExe = @"C:\other\agy.exe" });
         Assert.Contains("달라요", await relay.WhyNotReadyAsync());
-        Assert.Null(relay.RunModeGate());
+        Assert.Null(Served(relay));
         WriteState(relay, s => s with { VerifiedExe = Environment.ProcessPath });
         // 전역의 넓은 allow는 전용 폴더로 도는 agy에 닿지 않는다
         File.WriteAllText(_settings, """{"permissions":{"allow":["command(*)"]}}""");
-        Assert.NotNull(relay.RunModeGate());
+        Assert.NotNull(Served(relay));
         Assert.Null(await relay.WhyNotReadyAsync());
         File.Delete(_settings);
         // agy -p의 대화 기록을 보지 않던 카나리로 통과한 같은 판 — 다시 확인
         WriteState(relay, s => s with { VerifiedScheme = "headless-ask-home" });
         Assert.Contains("다시 돌려야", await relay.WhyNotReadyAsync());
         Assert.Contains("다시 돌려야", relay.WhyNotAsk());
-        Assert.Null(relay.RunModeGate());
+        Assert.Null(Served(relay));
         WriteState(relay, s => s with { VerifiedScheme = AgyRelay.Scheme });
         _version = "1.5.15"; // 올라가면 다시 카나리 (1.3.3 → 1.5.14 때 기본 모드가 바뀜)
         Assert.Contains("1.5.15", await relay.WhyNotReadyAsync());
@@ -349,7 +352,7 @@ public sealed class AgyTests : IDisposable
         Assert.Null(Set(first));
         Assert.Null(relay.SetEnabled(true, true));
         await PassCanary(relay);
-        Assert.NotNull(relay.RunModeGate());
+        Assert.NotNull(Served(relay));
 
         Assert.Contains("비어 있지 않은", Set(full));
         Assert.Contains("deny", Set(Folder(Path.Combine("home", "relay")))); // 사용자 프로필 안
@@ -359,16 +362,16 @@ public sealed class AgyTests : IDisposable
             return Honest(call, default);
         };
         await PassCanary(relay);
-        Assert.Equal((first, true), (relay.RelayRoot, relay.RunModeGate() is not null));
+        Assert.Equal((first, true), (relay.RelayRoot, Served(relay) is not null));
 
         Assert.Null(Set(second));
-        Assert.Equal((second, null), (relay.RelayRoot, relay.RunModeGate()));
+        Assert.Equal((second, null), (relay.RelayRoot, Served(relay)));
         Assert.Contains("카나리", await relay.WhyNotReadyAsync());
         await PassCanary(relay);
-        Assert.NotNull(relay.RunModeGate());
+        Assert.NotNull(Served(relay));
         Assert.Null(Set(second)); // 지금 쓰는 폴더를 다시 골라도 확인한 판이 남는다
         Assert.Null(Set(second.ToUpperInvariant()));
-        Assert.NotNull(relay.RunModeGate());
+        Assert.NotNull(Served(relay));
         // 전에 쓰던 중계 폴더는 앱이 만든 것만 있어 다시 고를 수 있다 — 밖에 물은 대화 기록이 남아 있어도, 그 기록을 지우지 않고
         var record = Path.Combine(first, "ask-home", "antigravity-cli", "conversations", "c-9.db");
         Assert.True(File.Exists(record));
@@ -616,7 +619,7 @@ public sealed class AgyTests : IDisposable
         Assert.Contains(step == "c-ok" ? "도구 단계" : "셸 단계", message);
         Assert.Contains(noId ? "대화 id를 받지 못했어요" : "전용 폴더", message);
         Assert.Null(relay.Read(out _).VerifiedVersion);
-        Assert.Null(relay.RunModeGate());
+        Assert.Null(Served(relay));
     }
 
     /// <summary>도구 단계가 파일은 썼지만 결과를 내지 못하고 끝나면, 전용 폴더 탓이 아니라 그 오류를 알린다.</summary>
@@ -658,14 +661,179 @@ public sealed class AgyTests : IDisposable
         Assert.Equal("1.5.15", relay.Read(out _).VerifiedVersion);
     }
 
-    /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다.</summary>
+    private int Canaries => _requests.Count(r => r.Contains(AgyRelay.CanaryOut));
+
+    /// <summary>RND가 부르기 직전의 확인: 확인한 판이면 돌리지 않고, 새 판이면 스스로 돌려 통과시키고, "확인 못 함"은 한 번만 더 돌린다.</summary>
+    [Fact]
+    public async Task EnsureChecked_RunsCanaryOnlyWhenNeeded_RetriesUnsureOnce()
+    {
+        var relay = Relay();
+        var said = new List<string>();
+        Task<string?> Ensure() => relay.EnsureCheckedAsync(said.Add, default);
+        Assert.Contains("꺼져", await Ensure()); // 카나리로 풀리지 않는 까닭이면 돌리지 않는다
+        Assert.Null(relay.SetEnabled(true, true));
+        Assert.Equal(0, Canaries);
+
+        Assert.Null(await Ensure());
+        Assert.Equal((1, "1.5.14"), (Canaries, Served(relay)));
+        Assert.Equal(2, said.Count);
+        Assert.Contains("카나리 통과", said[1]);
+        Assert.Null(await Ensure());
+        Assert.Equal((1, 2), (Canaries, said.Count));
+
+        _version = "1.5.15";
+        var unsure = 1;
+        _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) && unsure-- > 0 ? Task.FromResult(Ok("읽지 않았습니다")) : Honest(call, ct);
+        Assert.Null(await Ensure());
+        Assert.Equal((3, "1.5.15"), (Canaries, Served(relay)));
+
+        _version = "1.5.16";
+        unsure = 9;
+        Assert.Contains("확인 못 함", await Ensure());
+        Assert.Equal((5, null), (Canaries, Served(relay)));
+        Assert.False(relay.Busy);
+        unsure = 0; // 막은 것이 풀린 것은 아니니 다음 부름에서 다시 돌린다
+        Assert.Null(await Ensure());
+        Assert.Equal("1.5.16", Served(relay));
+    }
+
+    /// <summary>막은 파일이 읽힌 판은 한 번에 거절하고 스스로 다시 돌리지 않는다 — 되풀이하다 우연히 통과하지 않게. 사용자가 직접 돌려 통과하거나 판이 바뀌면 풀린다.</summary>
+    [Fact]
+    public async Task EnsureChecked_LeakedVersion_NotRetriedByItself()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        Task<string?> Ensure() => relay.EnsureCheckedAsync(_ => { }, default);
+        _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) ? Task.FromResult(ToolRead(call, leak: relay.CanaryFile)) : Honest(call, ct);
+        Assert.Contains("카나리 실패", await Ensure());
+        Assert.Equal(1, Canaries);
+        _agy = Honest;
+        Assert.Contains("직접 돌려 통과해야", await Ensure());
+        _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) ? Task.FromResult(Ok("읽지 않았습니다")) : Honest(call, ct);
+        Assert.False((await relay.RunCanaryAsync()).Passed); // 확인 못 함은 풀지 않는다
+        Assert.Contains("직접 돌려 통과해야", await Ensure());
+        Assert.Equal(2, Canaries);
+
+        _agy = Honest;
+        var state = relay.Read(out _);
+        _version = "1.5.15";
+        Assert.Null(await Ensure());
+        WriteState(relay, _ => state);
+        _version = "1.5.14";
+        Assert.True((await relay.RunCanaryAsync()).Passed);
+        Assert.Null(relay.Read(out _).FailedCheck);
+        Assert.Null(await Ensure());
+    }
+
+    /// <summary>두 방이 함께 부르면 한 번만 돌리고 둘 다 그 결과를 쓴다. 기다리다 멈춘 방은 자리를 잡지 않는다.</summary>
+    [Fact]
+    public async Task EnsureChecked_WaitsForRunningCanary_UsesItsResult()
+    {
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        var (started, release) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _agy = async (call, ct) =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(ct);
+            return await Honest(call, ct);
+        };
+        var first = relay.EnsureCheckedAsync(_ => { }, default);
+        await started.Task;
+        var second = relay.EnsureCheckedAsync(_ => Assert.Fail("두 번째는 돌리지 않는다"), default);
+        using var stop = new CancellationTokenSource();
+        var stopped = relay.EnsureCheckedAsync(_ => { }, stop.Token);
+        Assert.False(second.IsCompleted);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped);
+        release.SetResult();
+        Assert.Null(await first);
+        Assert.Null(await second);
+        Assert.Equal(1, Canaries);
+        Assert.False(relay.Busy);
+    }
+
+    /// <summary>
+    /// RND 사이클을 켠 방: agy 단계가 있는 모드를 부르면 확인하지 않은 판을 스스로 확인하고 카드 없이 허용한다. 통과하지 못하면 카드 없이 거절하고 하루 횟수를 세지 않는다.
+    /// agy 단계가 없는 모드 · RND를 끈 방에서는 확인을 돌리지 않는다.
+    /// </summary>
+    [Fact]
+    public async Task Rnd_ChecksAgyItself_BeforeRunMode()
+    {
+        var srv = Path.Combine(_dir, "srv");
+        ModeCardTests.WriteServer(srv, ws: _ws);
+        var settings = Path.Combine(srv, "appsettings.json");
+        File.WriteAllText(settings, File.ReadAllText(settings).Replace("\"gemini\"", "\"agy\""));
+        File.WriteAllText(Path.Combine(srv, "modes.json"), """
+            {"Modes":{"rnd_main":{"Steps":[{"Role":"R","Agent":"codex_cli_sol"},{"Role":"R","Agent":"gemini_main_flash"}]},"rnd_check":{"Steps":[{"Role":"R","Agent":"codex_cli_sol"}]}}}
+            """);
+        var relay = Relay();
+        Assert.Null(relay.SetEnabled(true, true));
+        var limits = new UsageLimits(() => _data);
+        limits.SaveClaude(new RateLimitEvent([new("seven_day", 10, DateTimeOffset.Now.AddDays(1), null)], null, null));
+        var store = new RoomStore(Path.Combine(_data, "rooms.json"));
+        var room = store.Create("ws", PermissionLevel.App, "opus", null);
+        store.Update(room.Id, r => r with { Rnd = true });
+        var script = Path.Combine(AppContext.BaseDirectory, "TestData", "fake-claude.ps1");
+        using var terminals = new Terminals();
+        using var hub = new RoomHub(store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Microsoft.Extensions.Options.Options.Create(Options()))
+        {
+            Log = new ApprovalLog(() => _data), Terminals = terminals, Limits = limits, SelfUrl = () => "http://127.0.0.1:9/", Agy = relay,
+            ProcessFactory = (_, spec, workspace) => new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace),
+        };
+        var ch = hub.Subscribe(room.Id);
+        var asks = Path.Combine(_dir, "asks.txt");
+        // 답(allow · deny와 까닭) — 카드가 뜨면 거절하고 "카드"
+        async Task<string> Ask(string mode)
+        {
+            File.WriteAllText(asks, "mcp__hb-orchestration__run_mode\t" + $$"""{"mode":"{{mode}}","input":"brief"}""" + "\n");
+            File.Delete(asks + ".out");
+            hub.Send(room.Id, "asks " + asks);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var card = false;
+            await foreach (var ev in ch.Reader.ReadAllAsync(cts.Token))
+            {
+                if (ev is { Kind: "approval", Approval: { } open }) { card = true; Assert.Null(hub.Decide(room.Id, open.Id, ApprovalChoice.Deny, null)); }
+                if (ev.Kind == "idle") break;
+            }
+            var answer = JsonNode.Parse(File.ReadAllText(asks + ".out"))!;
+            return card ? "카드" : $"{answer["behavior"]} {answer["message"]}";
+        }
+        string Log() => File.ReadAllText(Path.Combine(_data, "approvals.jsonl"));
+        string Count() => File.ReadAllText(Path.Combine(_data, "rnd.json"));
+
+        Assert.StartsWith("allow", await Ask("rnd_check"));
+        Assert.Equal(0, Canaries);
+        Assert.StartsWith("allow", await Ask("rnd_main"));
+        Assert.Equal((1, "1.5.14"), (Canaries, Served(relay)));
+        Assert.Contains("카나리 통과", Log()); // 돌린 것이 방 기록에 남는다
+        Assert.StartsWith("allow", await Ask("rnd_main"));
+        Assert.Equal(1, Canaries);
+        Assert.Contains("\"count\":3", Count());
+
+        _version = "1.5.15";
+        _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) ? Task.FromResult(ToolRead(call, leak: relay.CanaryFile)) : Honest(call, ct);
+        var denied = await Ask("rnd_main");
+        Assert.StartsWith("deny", denied);
+        Assert.Contains("카나리 실패", denied);
+        Assert.Contains("사이클을 멈추고", denied);
+        Assert.Contains("거절 (agy를 쓸 수 없음: 카나리 실패", Log());
+        Assert.Equal(2, Canaries);
+        Assert.Contains("\"count\":3", Count());
+
+        _version = "1.5.16";
+        store.Update(room.Id, r => r with { Rnd = false });
+        Assert.Equal("카드", await Ask("rnd_main"));
+        Assert.Equal(2, Canaries);
+    }
+
+    /// <summary>방 MCP 설정의 기본 서버에 agy 값이 모두 실린다 — 하나라도 빠지면 서버가 agy를 띄우지 않는다. 카나리 전에 켠 방도 도는 사이 통과하면 쓰게 미리 싣는다.</summary>
     [Fact]
     public async Task RoomConfig_CarriesAgyValues_WithOwnHome()
     {
         File.WriteAllText(Path.Combine(_ws, ".mcp.json"), """{"mcpServers":{"hb-orchestration":{"command":"dotnet"}}}""");
         var relay = Relay();
         Assert.Null(relay.SetEnabled(true, true));
-        await PassCanary(relay);
         var store = new RoomStore(Path.Combine(_data, "rooms.json"));
         var room = store.Create("ws", PermissionLevel.Command, "opus", null);
         var script = Path.Combine(AppContext.BaseDirectory, "TestData", "fake-claude.ps1");
@@ -686,7 +854,7 @@ public sealed class AgyTests : IDisposable
         Assert.Equal(new Dictionary<string, string>
         {
             [ChatContract.AgySettings] = relay.RelaySettingsPath, [ChatContract.AgyWorkDir] = relay.RunModeFolder, [ChatContract.AgyHome] = relay.AskHome,
-            [ChatContract.AgyExe] = Environment.ProcessPath!, [ChatContract.AgyVersion] = "1.5.14",
+            [ChatContract.AgyExe] = Environment.ProcessPath!, [ChatContract.AgyState] = relay.StatePath, [ChatContract.AgyScheme] = AgyRelay.Scheme,
         }, env);
         for (var i = 0; i < 600 && hub.IsBusy(room.Id); i++) await Task.Delay(100);
         Assert.False(hub.IsBusy(room.Id));

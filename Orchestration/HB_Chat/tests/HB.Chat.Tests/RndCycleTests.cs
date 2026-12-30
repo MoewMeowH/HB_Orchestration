@@ -29,9 +29,9 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
     public void WhyCard_MissingMode_And_SecretLookingFiles()
     {
         var list = ModeList.Empty with { ServerDefault = true };
-        string? Why(string[] files, string? error = null) => RndCycle.WhyCard(new ModeCard(RndCycle.Mode, null, null, "", 0, files, 0, [], [], error), list, "{}");
-        Assert.Contains("rnd_main이 없음 (HB_Orchestration.bat modes", Why([], "모드 목록에 'rnd_main'가 없어요"));
-        Assert.Contains("읽지 못함", RndCycle.WhyCard(new ModeCard(RndCycle.Mode, null, null, "", 0, [], 0, [], [], "x"), ModeList.Empty with { Error = "x" }, "{}"));
+        string? Why(string[] files, string? error = null) => RndCycle.WhyCard(new ModeCard("rnd_main", null, null, "", 0, files, 0, [], [], error), list, "{}");
+        Assert.Contains("rnd_main 모드가 없음 (HB_Orchestration.bat modes", Why([], "모드 목록에 'rnd_main'가 없어요"));
+        Assert.Contains("읽지 못함", RndCycle.WhyCard(new ModeCard("rnd_main", null, null, "", 0, [], 0, [], [], "x"), ModeList.Empty with { Error = "x" }, "{}"));
         foreach (var secret in new[] { ".mcp.json:1-9", "@orch/.npmrc:1-2", ".claude/settings.json", "a\\id_rsa", "tools/api-token.json:1-3", "Secrets.yaml" })
             Assert.Contains("비밀", Why([secret]));
         Assert.Null(Why(["연구/2026-12-30_주제/바퀴-01/조건서.md:1-80", "./src/Tokenizer.cs:1-20", "../a/token_count.csv:1-5", "연구/1.2/결과.json"]));
@@ -75,9 +75,10 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
     [Fact]
     public void Rules_OnlyWhenOn()
     {
-        Assert.DoesNotContain(RndCycle.Mode, RoomRules.For(PermissionLevel.App));
+        Assert.All(RndCycle.Modes, m => Assert.DoesNotContain(m, RoomRules.For(PermissionLevel.App)));
         var on = RoomRules.For(PermissionLevel.App, rnd: true);
         Assert.Contains("RND_CYCLE.md", on);
+        Assert.Contains("rnd_main · rnd_check", on);
         Assert.Contains($"하루 {RndCycle.MaxPerDay}번", on);
     }
 }
