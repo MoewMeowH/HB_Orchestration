@@ -112,10 +112,29 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         await ShotAsync(page, "outside-settings.png");
 
         await page.WaitForAsync($"!{Row}.find(e => e.value === 'ws').disabled", "저장 끝");
+        // 파일 읽기는 켠 폴더에서만 따로 켠다. 밖에 물어보기를 끄면 같이 꺼진다
+        var reads = () => new OutsideReadSettings(() => Path.Combine(off.Dir, "data")).Workspaces();
+        const string Read = Row + ".find(e => e.name === 'reads')";
+        Assert.Empty(reads());
+        await page.EvalAsync($"{Read}.click()");
+        Assert.Contains("파일을 스스로 골라 읽게 할까요", await page.EvalAsync<string>("asked[2]"));
+        for (var until = DateTime.UtcNow.AddSeconds(10); reads().Count == 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        Assert.Equal(["ws"], reads());
+        await page.WaitForAsync($"{Read}.checked && !{Read}.disabled", "읽기 켬");
+        await ShotAsync(page, "outside-settings-reads.png");
+        await using (var chat = await browser.OpenAsync(off.NewUrl($"/Room/{room.Id}"), 1110, 800, ".hdr-title"))
+        {
+            await chat.WaitForAsync("document.querySelector('.ask-out')", "묻는 길");
+            await chat.EvalAsync("document.querySelector('.ask-out').click()");
+            await chat.WaitForAsync($"[...document.querySelectorAll('{Box} .note')].some(e => e.textContent.includes('작업 폴더의 파일을 읽을 수 있고'))", "읽는다는 알림");
+            await ShotAsync(chat, "outside-ask-reads.png");
+        }
+
         await page.EvalAsync($"{Row}.find(e => e.value === 'ws').click()");
         for (var until = DateTime.UtcNow.AddSeconds(10); allowed().Count > 0 && DateTime.UtcNow < until;) await Task.Delay(20);
         Assert.Empty(allowed());
-        Assert.Equal(2, await page.EvalAsync<int>("asked.length")); // 끌 때는 묻지 않는다
+        Assert.Empty(reads());
+        Assert.Equal(3, await page.EvalAsync<int>("asked.length")); // 끌 때는 묻지 않는다
         Assert.False(await WayAsync());
         page.AssertNoErrors();
     }

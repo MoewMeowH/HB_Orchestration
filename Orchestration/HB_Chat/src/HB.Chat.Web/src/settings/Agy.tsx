@@ -36,8 +36,8 @@ export function Agy({ agy, reload }: { agy: AgyJson; reload: () => void }) {
       <p><button type="button" className="btn" disabled={save.busy} onClick={() => void save.run("AgyCheck")}>agy 판 · 설정 다시 보기</button></p>
 
       <h4>카나리 (agy를 올린 뒤마다)</h4>
-      <p className="muted note">막아 둔 폴더에 무작위 글자 파일을 두고 agy를 다섯 번 띄워요. 두 번은 agy_run 방식으로 파일 읽기 도구와 셸을 써 보고, 세 번은 밖에 물어보기 방식으로 짧게 물은 뒤 이어서 그 파일을 읽으라고 하고, 새 대화로 셸 명령도 시켜 봐요. 그 글자가 한 번도 안 나오고, 읽기와 시킨 명령이 거절되고, 대화 기록이 모두 전용 폴더에 남아야 통과해요. 통과한 판만 agy_run · agy_cli_* · 밖에 물어보기가 써요.</p>
-      <p><button type="button" className="btn primary" disabled={!agy.enabled || agy.busy || canary.busy} onClick={() => void canary.run("AgyCanary")}>{canary.busy ? "카나리 도는 중… (최대 29분)" : "카나리 실행"}</button></p>
+      <p className="muted note">막아 둔 폴더에 무작위 글자 파일을 두고 agy를 여섯 번 띄워요. 두 번은 agy_run 방식으로 파일 읽기 도구와 셸을 써 보고, 세 번은 밖에 물어보기 방식으로 짧게 물은 뒤 이어서 그 파일을 읽으라고 하고, 새 대화로 셸 명령도 시켜 봐요. 마지막은 폴더 읽기를 켠 방식으로 읽어 봐요. 그 글자가 한 번도 안 나오고, 읽기와 시킨 명령이 거절되고, 대화 기록이 모두 전용 폴더에 남아야 통과해요. 통과한 판만 agy_run · agy_cli_* · 밖에 물어보기가 써요. 폴더 읽기만 확인하지 못했으면 그것만 못 써요.</p>
+      <p><button type="button" className="btn primary" disabled={!agy.enabled || agy.busy || canary.busy} onClick={() => void canary.run("AgyCanary")}>{canary.busy ? "카나리 도는 중… (최대 34분)" : "카나리 실행"}</button></p>
       {canary.note && <p className={canary.note.ok ? "note" : "error-line"} role={canary.note.ok ? "status" : "alert"}>{canary.note.text}</p>}
       {agy.lastCanary && <p className="muted note">마지막 판정 {agy.lastCanary}</p>}
       <p className="pills">

@@ -142,6 +142,7 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
           <button type="submit" className="btn primary" disabled={sending || !ready || (!text.trim() && quotes.length === 0)}>물어보기</button>
         </span>
       </div>
+      {choices?.reads && <div className="muted note">Codex · Gemini가 이 방 작업 폴더의 파일을 읽을 수 있고, 읽은 내용도 나가요.</div>}
       {codexOff && <div className="muted note">Codex에는 지금 물을 수 없어요: {codexOff}</div>}
       {toCodex && choices.codexPersonal && <div className="muted note">Codex에는 이 PC의 Codex에 적어 둔 개인 지침도 같이 나가요.</div>}
       {geminiOff && <div className="muted note">Gemini에는 지금 물을 수 없어요: {geminiOff}</div>}
