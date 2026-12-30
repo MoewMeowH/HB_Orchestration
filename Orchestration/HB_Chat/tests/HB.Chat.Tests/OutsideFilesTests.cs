@@ -35,6 +35,12 @@ public sealed class OutsideFilesTests : IDisposable
         Put(".gitignore", ignore);
     }
 
+    private void Link(string rel, string to)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", Path.Combine(_ws, rel), to]) { CreateNoWindow = true, UseShellExecute = false })!;
+        p.WaitForExit();
+    }
+
     private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     [Fact]
@@ -53,7 +59,7 @@ public sealed class OutsideFilesTests : IDisposable
     [Fact]
     public async Task Outside_Links_AndSecrets_AreRefused()
     {
-        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", Path.Combine(_ws, "link"), _dir]) { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
+        Link("link", _dir);
         var folder = new OutsideFolder(_ws);
         foreach (var bad in new[] { "../outside.txt", "src/../../outside.txt", Path.Combine(_dir, "outside.txt"), "link/outside.txt", ".env", "appsettings.Local.json", "src/id_rsa", ".env.", ".env::$DATA", "APPSET~1.JSO", "없는.txt", "" })
             Assert.Equal(OutsideFolder.NotHere, await folder.ReadAsync(bad));
@@ -77,6 +83,61 @@ public sealed class OutsideFilesTests : IDisposable
         Assert.Equal("1\t계획\n", await folder.ReadAsync("docs/plans/a.md"));
         foreach (var bad in new[] { "docs/.env", "logs/run.log", "logs/docs/c.md", "packages/x/docs/d.md", ".git/config" }) Assert.Equal(OutsideFolder.NotHere, await folder.ReadAsync(bad));
         Assert.Equal("찾지 못했어요.", await folder.SearchAsync("SECRET"));
+    }
+
+    /// <summary>git은 junction 안도 나열한다 — 커밋한 폴더가 junction으로 바뀐 것까지, 그 너머의 이름은 보이지 않는다.</summary>
+    [Fact]
+    public async Task LinksInARepository_HideWhatIsBehind()
+    {
+        InGit("");
+        Put("lib/tracked.txt", "안");
+        TestGit.Run(_ws, "add", "lib", "src/Player.cs");
+        TestGit.Run(_ws, "commit", "-q", "-m", "x");
+        Directory.Delete(Path.Combine(_ws, "lib"), recursive: true);
+        var behind = Directory.CreateDirectory(Path.Combine(_dir, "behind")).FullName;
+        foreach (var rel in new[] { "tracked.txt", "new.txt", "docs/a.md", "deep/docs/b.md" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(behind, rel))!);
+            File.WriteAllText(Path.Combine(behind, rel), "SECRET");
+        }
+        Link("lib", behind);
+        Link("docs", behind);
+        var folder = new OutsideFolder(_ws);
+        Assert.Equal([".gitignore", "src/Player.cs"], Lines(await folder.ListAsync()));
+        Assert.Equal(OutsideFolder.NotHere, await folder.ReadAsync("lib/tracked.txt"));
+        foreach (var link in new[] { "lib", "docs" }) Directory.Delete(Path.Combine(_ws, link));
+    }
+
+    /// <summary>작업 폴더가 저장소들을 담은 폴더여도 저마다 무시하는 파일은 보이지 않는다. git이 답하지 않는 저장소는 통째로 뺀다.</summary>
+    [Fact]
+    public async Task RepositoriesInside_HideWhatTheyIgnore()
+    {
+        Put("work/a/x.cs", "x");
+        TestGit.Init(Path.Combine(_ws, "work", "a"));
+        Put("work/a/.gitignore", "logs/\ndocs/\n");
+        Put("work/a/logs/run.log", "SECRET");
+        Put("work/a/docs/plan.md", "계획");
+        Put("work/broken/.git", "없는 곳");
+        Put("work/broken/y.cs", "SECRET");
+        var folder = new OutsideFolder(_ws);
+        Assert.Equal(["src/Player.cs", "work/a/.gitignore", "work/a/docs/plan.md", "work/a/x.cs"], Lines(await folder.ListAsync()));
+        Assert.Equal("찾지 못했어요.", await folder.SearchAsync("SECRET"));
+    }
+
+    [Fact]
+    public async Task ToolFolders_AndLockedFiles_TellNothing()
+    {
+        Put(".claude/settings.json", "SECRET");
+        Put("src/.agents/a.md", "SECRET");
+        Put("src/.credentials.json", "SECRET");
+        Put("locked.txt", "x");
+        var folder = new OutsideFolder(_ws);
+        Assert.Equal(["locked.txt", "src/Player.cs"], Lines(await folder.ListAsync()));
+        Assert.Equal(OutsideFolder.NotHere, await folder.ReadAsync(".claude/settings.json"));
+        using var held = File.Open(Path.Combine(_ws, "locked.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var why = await folder.ReadAsync("locked.txt");
+        Assert.Contains("읽지 못했어요", why);
+        Assert.DoesNotContain(_dir, why); // 오류 글의 전체 경로
     }
 
     [Fact]
@@ -105,6 +166,8 @@ public sealed class OutsideFilesTests : IDisposable
         var hits = await folder.SearchAsync("같은 글");
         Assert.Equal(OutsideFolder.MaxHits + 1, Lines(hits).Length);
         Assert.Contains("더 있어요", hits);
+        Put("one.json", new string('y', 5000) + "바늘" + new string('z', 5000));
+        Assert.Matches("^one.json:1: …y+바늘z+\n$", await new OutsideFolder(_ws).SearchAsync("바늘"));
     }
 
     /// <summary>진짜 실행 파일을 stdio로 띄운다 — 앱이 켜지지 않고, 폴더는 환경 변수로만 받는다.</summary>

@@ -47,19 +47,19 @@ internal static class OutsideFiles
 
 /// <summary>
 /// 밖의 AI가 읽는 폴더 하나. git이 무시하지 않는 파일만 보이고, 무시한 것은 docs 폴더의 글만 더 보인다 (사용자 결정 2026-12-30 "docs/만 더 읽기").
-/// 폴더 밖 · 링크 · 비밀처럼 보이는 이름은 <see cref="WorkspaceFiles"/>가 거른다.
+/// 폴더 밖 · 링크 · 비밀처럼 보이는 이름은 <see cref="WorkspaceFiles"/>가 다시 거른다.
 /// </summary>
 internal sealed class OutsideFolder(string root)
 {
-    /// <summary>한 번에 주는 글자 수 — Codex는 도구 하나의 출력을 1만 토큰쯤에서 자른다.</summary>
-    public const int MaxChars = 16_000;
+    /// <summary>한 번에 주는 글자 수 — Codex는 도구 하나의 출력을 1만 토큰(UTF-8 40KB쯤)에서 자른다. 한글만 있어도 그 안에 든다.</summary>
+    public const int MaxChars = 12_000;
 
     public const int MaxHits = 100;
     private const int MaxHitChars = 300;
     internal static readonly TimeSpan SearchLimit = TimeSpan.FromSeconds(20);
 
     public const string NotHere = "읽을 수 없는 파일이에요 — 작업 폴더에 없거나, 밖에 있거나, git이 무시하거나, 비밀이 들었을 수 있는 이름이에요.";
-    private const string NoList = "파일 목록을 만들지 못했어요 (git이 답하지 않음).";
+    private const string NoList = "파일 목록을 만들지 못했어요 (git이 답하지 않거나, 파일이 너무 많거나, 오래 걸림).";
 
     private SortedSet<string>? _files; // 도구는 답 하나 동안만 살아 다시 읽지 않는다
 
@@ -84,10 +84,10 @@ internal sealed class OutsideFolder(string root)
     public async Task<string> ReadAsync([Description("작업 폴더 기준 상대 경로")] string path, [Description("읽기 시작할 줄 (1부터)")] int start = 1)
     {
         if (await FilesAsync() is not { } files) return NoList;
-        var rel = Relative(path);
+        var rel = Clean(path);
         if (!files.TryGetValue(rel, out var known) || WorkspaceFiles.Open(root, known) is not { } file) return NotHere;
-        var (content, why) = WorkspaceFiles.Read(file);
-        if (content is null) return why!;
+        if (WorkspaceFiles.Read(file).Text is not { } content) // 까닭의 오류 글에는 전체 경로가 들 수 있어 옮기지 않는다
+            return file.Length > WorkspaceFiles.MaxBytes ? $"파일이 {WorkspaceFiles.MaxBytes / 1024 / 1024}MB를 넘어 읽지 않아요." : "글 파일이 아니거나 다른 프로그램이 쓰는 중이라 읽지 못했어요.";
         var lines = content.TrimEnd('\n').Split('\n');
         start = Math.Max(1, start);
         if (start > lines.Length) return $"모두 {lines.Length}줄이에요.";
@@ -123,7 +123,9 @@ internal sealed class OutsideFolder(string root)
             {
                 number++;
                 if (!line.Contains(text, StringComparison.OrdinalIgnoreCase)) continue;
-                var hit = $"{rel}:{number}: {RoomList.Cut(line.Trim(), MaxHitChars)}\n";
+                var shown = line.Trim();
+                var from = Math.Max(0, shown.IndexOf(text, StringComparison.OrdinalIgnoreCase) - MaxHitChars / 3); // 긴 줄은 찾은 자리 둘레를
+                var hit = $"{rel}:{number}: {(from > 0 ? "…" : "")}{RoomList.Cut(shown[from..], MaxHitChars)}\n";
                 if (++hits > MaxHits || found.Length + hit.Length > MaxChars) return found.Append("… 더 있어요. 글이나 filter로 좁히세요.").ToString();
                 found.Append(hit);
             }
@@ -132,30 +134,45 @@ internal sealed class OutsideFolder(string root)
     }
 
     private static List<string> Pick(SortedSet<string> files, string? filter) =>
-        string.IsNullOrWhiteSpace(filter) ? [.. files] : [.. files.Where(f => f.Contains(Relative(filter), StringComparison.OrdinalIgnoreCase))];
+        string.IsNullOrWhiteSpace(filter) ? [.. files] : [.. files.Where(f => f.Contains(Clean(filter), StringComparison.OrdinalIgnoreCase))];
 
-    private static string Relative(string path)
+    private static string Clean(string path)
     {
         path = path.Trim().Replace('\\', '/');
         return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
     }
 
-    /// <summary>보이는 파일들. git 저장소가 아니면 모두, 저장소인데 git이 답하지 않으면 null — 무시한 파일을 가릴 수 없다.</summary>
+    /// <summary>보이는 파일들. 목록을 만들지 못했으면 null — git이 무시한 파일을 가릴 수 없다.</summary>
     private async Task<SortedSet<string>?> FilesAsync()
     {
         if (_files is { } known) return known;
-        IEnumerable<string>? listed = InRepository(root) ? await new GitChanges().FilesAsync(root) : Under(root);
-        if (listed is null) return null;
-        var files = new SortedSet<string>(listed.Where(f => !WorkspaceFiles.IsSecret(f)), StringComparer.OrdinalIgnoreCase);
+        var clock = Stopwatch.StartNew();
+        var links = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { [""] = false };
+        // git은 junction 안도 나열한다 — 그 너머는 작업 폴더 밖이라 이름도 알리지 않는다
+        bool Linked(string folder) => links.TryGetValue(folder, out var linked) ? linked
+            : links[folder] = Linked(Parent(folder)) || new DirectoryInfo(Path.Combine(root, folder)).LinkTarget is not null;
+        bool Shown(string file) => !file.EndsWith('/') && !IsSecret(file) && !Linked(Parent(file));
+
+        var listed = new List<string>();
+        if (InRepository(root) ? !await AddGitAsync(root, listed) : !await WalkAsync(root, listed, clock, repositories: true)) return null;
+        var files = new SortedSet<string>(listed.Where(Shown), StringComparer.OrdinalIgnoreCase);
         // docs는 무시하지 않는 파일이 있는 폴더 바로 아래 것만 — 받아 온 패키지 폴더 안의 docs까지 열리지 않게
+        var docs = new List<string>();
         foreach (var folder in files.SelectMany(Parents).Append("").ToHashSet(StringComparer.OrdinalIgnoreCase))
-            files.UnionWith(Under(Path.Combine(root, folder, "docs")).Where(f => !WorkspaceFiles.IsSecret(f)));
+            if (new DirectoryInfo(Path.Combine(root, folder, "docs")) is { Exists: true, LinkTarget: null } dir && !await WalkAsync(dir.FullName, docs, clock, repositories: false)) return null;
+        files.UnionWith(docs.Where(Shown));
         return _files = files;
     }
 
+    /// <summary>화면에서 가리는 것에 더해, agy_run이 보내지 않는 도구 설정 폴더도 가린다 (사용자 결정 2026-12-30).</summary>
+    private static bool IsSecret(string file) =>
+        WorkspaceFiles.IsSecret(file) || file.Split('/').Intersect(AgyRelay.SecretFolders, StringComparer.OrdinalIgnoreCase).Any();
+
+    private static string Parent(string path) => path.LastIndexOf('/') is > 0 and var at ? path[..at] : "";
+
     private static IEnumerable<string> Parents(string file)
     {
-        for (var at = file.LastIndexOf('/'); at > 0; at = file.LastIndexOf('/', at - 1)) yield return file[..at];
+        for (var at = Parent(file); at.Length > 0; at = Parent(at)) yield return at;
     }
 
     private static bool InRepository(string folder)
@@ -165,12 +182,33 @@ internal sealed class OutsideFolder(string root)
         return false;
     }
 
-    /// <summary>그 폴더 아래 파일들 (작업 폴더 기준 '/' 경로). 링크는 따라가지 않는다.</summary>
-    private IEnumerable<string> Under(string folder)
+    private string Relative(string folder, string file) => Path.GetRelativePath(root, Path.Combine(folder, file)).Replace('\\', '/');
+
+    /// <summary>그 저장소에서 git이 무시하지 않는 파일을 더한다. git이 답하지 않았으면 false.</summary>
+    private async Task<bool> AddGitAsync(string folder, List<string> to)
     {
-        var dir = new DirectoryInfo(folder);
-        if (!dir.Exists || folder != root && dir.LinkTarget is not null) return [];
-        return dir.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
-            .Select(f => Path.GetRelativePath(root, f.FullName).Replace('\\', '/'));
+        if (await new GitChanges().FilesAsync(folder) is not { } listed) return false;
+        to.AddRange(folder == root ? listed : listed.Where(f => !f.EndsWith('/')).Select(f => Relative(folder, f)));
+        return true;
+    }
+
+    /// <summary>그 폴더 아래 파일을 더한다. 링크는 따라가지 않는다. 오래 걸리면 그만두고 false.</summary>
+    /// <param name="repositories">안에 든 git 저장소는 git이 무시하지 않는 파일만 — git이 답하지 않는 저장소는 통째로 뺀다.</param>
+    private async Task<bool> WalkAsync(string start, List<string> to, Stopwatch clock, bool repositories)
+    {
+        var left = new Stack<string>([start]);
+        while (left.TryPop(out var folder))
+        {
+            if (clock.Elapsed > SearchLimit) return false;
+            if (repositories && Path.Exists(Path.Combine(folder, ".git")))
+            {
+                await AddGitAsync(folder, to);
+                continue;
+            }
+            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint }))
+                if (entry is DirectoryInfo) left.Push(entry.FullName);
+                else to.Add(Relative(folder, entry.Name));
+        }
+        return true;
     }
 }

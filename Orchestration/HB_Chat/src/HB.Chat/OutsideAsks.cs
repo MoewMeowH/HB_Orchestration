@@ -223,6 +223,12 @@ internal sealed class OutsideAsks(Action<string, Func<LiveEvent?>> inRoom, Func<
         foreach (var (ask, ai) in busy) Stop(roomId, ask, ai);
     }
 
+    /// <summary>지금 쓰는 답들. Reads는 폴더를 읽을 수 있는 답인지.</summary>
+    public IReadOnlyList<(string Room, string Ask, string Ai, bool Reads)> Writing()
+    {
+        lock (_gate) return [.. _rooms.Values.SelectMany(r => r.Asks.SelectMany(a => a.Answers.Where(x => x.State == Busy).Select(x => (r.Id, a.Id, x.Pick.Ai, x.Reads))))];
+    }
+
     /// <summary>방을 완전히 지울 때, 파일을 지우기 전에 — 쓰던 답은 끝내고 더 저장하지 않는다.</summary>
     public void Forget(string roomId)
     {

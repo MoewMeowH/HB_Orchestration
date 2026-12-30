@@ -739,7 +739,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
 
     /// <summary>
     /// 비밀이 든 것처럼 보이는 파일 이름: .env* · .mcp*.json(서버 env에 키) · .claude.json*(Claude 사용자 설정과 그 백업) · *.local.json · appsettings.*.json · 키 · 인증서 ·
-    /// 확장자 없는 SSH 키 · 패키지 관리자 · git 자격 증명 · credentials* · secrets.json, 그리고 이것들의 백업본(.bak · .old · .orig …). 지휘자가 고르는 경계라 이름만 본다.
+    /// 확장자 없는 SSH 키 · 패키지 관리자 · git 자격 증명 · credentials* · .credentials* · secrets.json, 그리고 이것들의 백업본(.bak · .old · .orig …). 이름만 본다.
     /// </summary>
     internal static bool LooksSecret(string name) =>
         IsSecretName(name) || BackupRegex().Match(name) is { Success: true } backup && IsSecretName(name[..backup.Index]);
@@ -757,7 +757,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
            && !name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
         || new[] { ".pem", ".key", ".pfx", ".p12" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
         || new[] { "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".npmrc", ".netrc", ".pypirc", ".git-credentials", "secrets.json" }.Contains(name, StringComparer.OrdinalIgnoreCase)
-        || name.StartsWith("credentials", StringComparison.OrdinalIgnoreCase);
+        || name.TrimStart('.').StartsWith("credentials", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>폴더 안을 비운다 (폴더는 남김). 링크는 따라가지 않고 링크만 지운다.</summary>
     internal static void ClearFolder(string dir)

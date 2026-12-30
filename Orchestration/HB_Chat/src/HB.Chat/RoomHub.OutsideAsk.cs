@@ -13,8 +13,21 @@ public sealed partial class RoomHub
 
     /// <summary>이 방에서 밖의 AI가 읽을 폴더 — 워크트리 방이면 그 워크트리. 읽기를 켜지 않았으면 null.</summary>
     public string? OutsideReads(string roomId) =>
-        store.Get(roomId) is { } room && CanAskOutside(room) && new OutsideReadSettings(() => options.Value.DataFolder, options.Value.WorkspacePath).Allowed(room.Workspace)
-            ? RoomPaths.WorkDir(options.Value, room) : null;
+        store.Get(roomId) is { } room && ReadsOutside(room) && RoomPaths.WhyNotRunnable(options.Value, room, out var folder) is null ? folder : null;
+
+    private bool ReadsOutside(Room room) =>
+        CanAskOutside(room) && new OutsideReadSettings(() => options.Value.DataFolder, options.Value.WorkspacePath).Allowed(room.Workspace);
+
+    /// <summary>읽기를 켰는데 그 폴더를 지금 쓸 수 없는 까닭 — 말없이 읽지 않는 물음으로 바꾸지 않고 묻지 않는다.</summary>
+    private string? WhyNoOutsideReads(string roomId) =>
+        store.Get(roomId) is { } room && ReadsOutside(room) ? RoomPaths.WhyNotRunnable(options.Value, room, out _) : null;
+
+    /// <summary>설정에서 끈 폴더의 방에서 쓰는 답을 멈춘다 — 읽기만 껐으면 읽을 수 있던 답만.</summary>
+    public void StopOutsideTurnedOff()
+    {
+        foreach (var (roomId, ask, ai, reads) in OutsideAsks.Writing())
+            if (store.Get(roomId) is { } room && (!CanAskOutside(room) || reads && !ReadsOutside(room))) OutsideAsks.Stop(roomId, ask, ai);
+    }
 
     private Task<OutsideResult> AskCodexOutsideAsync(OutsideCall call, IOutsideAnswer answer, CancellationToken ct)
     {
@@ -26,10 +39,11 @@ public sealed partial class RoomHub
     /// <summary>이 방의 작업 폴더에서 밖에 물을 수 있게 켰는지.</summary>
     public bool CanAskOutside(Room room) => new OutsideAskSettings(() => options.Value.DataFolder, options.Value.WorkspacePath).Allowed(room.Workspace);
 
-    public string? WhyNoOutsideCodex() =>
-        CodexAppServerFactory is null && options.Value.ResolveCodex() is null ? "Codex CLI를 찾지 못했어요. 설정 → 연결 → 경로에서 고르세요." : null;
+    public string? WhyNoOutsideCodex(string roomId) =>
+        WhyNoOutsideReads(roomId) ?? (CodexAppServerFactory is null && options.Value.ResolveCodex() is null ? "Codex CLI를 찾지 못했어요. 설정 → 연결 → 경로에서 고르세요." : null);
 
-    public string? WhyNoOutsideGemini(string roomId) => Agy is { } agy ? agy.WhyNotAsk(reads: OutsideReads(roomId) is not null) : "agy가 없어요.";
+    public string? WhyNoOutsideGemini(string roomId) =>
+        WhyNoOutsideReads(roomId) ?? (Agy is { } agy ? agy.WhyNotAsk(reads: OutsideReads(roomId) is not null) : "agy가 없어요.");
 
     /// <summary>밖에 묻는다. 오류 문구, 받으면 null.</summary>
     /// <param name="codex">물을 Codex 모델 (비면 Codex 기본). null이면 Codex에는 묻지 않는다.</param>
@@ -46,7 +60,7 @@ public sealed partial class RoomHub
         if (codex is not null)
         {
             var models = CodexModels.Available();
-            if ((WhyNoOutsideCodex() ?? CodexModels.Check(codex, effort, models)) is { } why) return why;
+            if ((WhyNoOutsideCodex(roomId) ?? CodexModels.Check(codex, effort, models)) is { } why) return why;
             picks.Add(new(OutsideAsks.Codex, codex, codex.Length == 0 ? "Codex 기본" : models.First(m => m.Slug == codex).Name, effort));
         }
         if (gemini is not null)
@@ -61,7 +75,7 @@ public sealed partial class RoomHub
 
     /// <summary>답하지 못한 답을 다시 묻는다.</summary>
     public string? AskOutsideAgain(string roomId, string? ask, string? ai) =>
-        WhyNotOutside(roomId) ?? (ai == OutsideAsks.Gemini ? WhyNoOutsideGemini(roomId) : WhyNoOutsideCodex()) ?? StartOutside(roomId, () => OutsideAsks.Again(roomId, ask, ai));
+        WhyNotOutside(roomId) ?? (ai == OutsideAsks.Gemini ? WhyNoOutsideGemini(roomId) : WhyNoOutsideCodex(roomId)) ?? StartOutside(roomId, () => OutsideAsks.Again(roomId, ask, ai));
 
     private string? WhyNotOutside(string roomId) =>
         store.Get(roomId) is not { } room ? "없는 방이에요."

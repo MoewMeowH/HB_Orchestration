@@ -52,6 +52,11 @@ public sealed class OutsideAskPageTests(ChatApp app) : IClassFixture<ChatApp>
         await c.DoneAsync("/Settings?handler=OutsideWorkspaces", ("reads", "ws"));
         await c.DoneAsync("/Settings?handler=OutsideWorkspaces", ("names", "ws"));
         Assert.All((await Json(c, "/Settings?handler=ConnectJson"))["outsideFolders"]!.AsArray(), f => Assert.False((bool)f!["reads"]!));
+
+        // 읽기 설정 파일이 깨져도 물어보기는 끌 수 있다
+        File.WriteAllText(Path.Combine(own.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.DataFolder, "outside-read.json"), "{");
+        await c.PostAsync("/Settings?handler=OutsideWorkspaces");
+        Assert.False((bool)(await Json(c, $"/Room/{room.Id}?handler=ChatJson"))["canAskOutside"]!);
     }
 
     [Fact]

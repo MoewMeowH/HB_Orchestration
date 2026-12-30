@@ -129,13 +129,13 @@ function Outside({ data, setData, reload }: { data: ConnectJson; setData: SetDat
     store(name, on ? { on } : { on, reads: false });
   };
   const toggleReads = (name: string, reads: boolean) => {
-    if (reads && !confirm(`"${name}" 폴더의 방에서 물을 때 Codex와 Gemini가 그 폴더의 파일을 스스로 골라 읽게 할까요?\n읽은 내용이 OpenAI와 Google로 나가요. git이 무시하는 파일은 docs 폴더 말고는 읽지 못하고, .env 같은 비밀 파일은 이름으로만 가려요.`)) return;
+    if (reads && !confirm(`"${name}" 폴더의 방에서 물을 때 Codex와 Gemini가 그 폴더의 파일을 스스로 골라 읽게 할까요?\n읽은 내용이 OpenAI와 Google로 나가요. git이 무시하는 파일은 docs 폴더 말고는 읽지 못하고, .claude 같은 도구 설정 폴더도 읽지 못해요. .env 같은 비밀 파일은 이름으로만 가려요.`)) return;
     store(name, { reads });
   };
   return (
     <Section title="밖에 물어보기" badge={<Badge>{on ? `켠 폴더 ${on}개` : "꺼짐"}</Badge>} desc="방에서 고른 말과 내 말을 Codex · Gemini에 바로 물을 작업 폴더를 골라요." warn={!!data.outsideError} save={save} also="OpenAI GPT Google Antigravity agy">
       <p className="callout"><b>고른 말과 내 말, 이어 묻는 대화의 답이 OpenAI와 Google로 나가요.</b> 사내 자료를 다루는 폴더에서는 켜지 마세요.</p>
-      <More>켠 폴더의 방에서는 폰에서도 물을 수 있어요. 고르지 않은 대화는 보내지 않고, 답은 같이 보기로 보내기 전에는 지휘자가 읽지 않아요. 처음에는 고른 폴더가 없어요. 파일 읽기는 폴더마다 따로 켜고, 켜도 고치거나 명령을 돌리지는 못해요. 켜거나 끄면 다음 물음은 새 대화로 시작해요.</More>
+      <More>켠 폴더의 방에서는 폰에서도 물을 수 있어요. 고르지 않은 대화는 보내지 않고, 답은 같이 보기로 보내기 전에는 지휘자가 읽지 않아요. 처음에는 고른 폴더가 없어요. 파일 읽기는 폴더마다 따로 켜고, 켜도 고치거나 명령을 돌리지는 못해요. 앞 물음 때와 켜짐이 다르면 새 대화로 시작하고, 끄면 쓰던 답은 멈춰요.</More>
       {data.outsideError && <Warn>{data.outsideError}</Warn>}
       {data.outsideGeminiOff && <p className="muted note wrap">Gemini에는 지금 물을 수 없어요: {data.outsideGeminiOff}</p>}
       <ul className="set-rows">{data.outsideFolders.map((f) => (

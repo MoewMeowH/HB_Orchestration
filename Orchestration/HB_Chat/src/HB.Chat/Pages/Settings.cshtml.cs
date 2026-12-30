@@ -111,18 +111,15 @@ public sealed partial class SettingsModel(
     public IActionResult OnPostOutsideWorkspaces(string[]? names, string[]? reads)
     {
         var known = options.Value.AllWorkspaces.Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        try
+        var asks = (names ?? []).Where(known.Contains).ToList();
+        // 한쪽 파일이 깨져도 다른 쪽은 저장한다 — 읽기 설정 때문에 물어보기를 끄지 못하면 안 된다
+        foreach (var save in new Action[] { () => outsideSettings.Save(asks), () => outsideReads.Save((reads ?? []).Where(r => asks.Contains(r, StringComparer.OrdinalIgnoreCase))) })
         {
-            var asks = (names ?? []).Where(known.Contains).ToList();
-            outsideReads.Save((reads ?? []).Where(r => asks.Contains(r, StringComparer.OrdinalIgnoreCase)));
-            outsideSettings.Save(asks);
+            try { save(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error = $"밖에 물어보기 설정을 다 저장하지 못했어요: {ex.Message}"; }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Error = $"밖에 물어보기 설정을 저장하지 못했어요: {ex.Message}";
-            return Page();
-        }
-        return Redirect("/Settings?done=outside");
+        hub.StopOutsideTurnedOff();
+        return Error is null ? Redirect("/Settings?done=outside") : Page();
     }
 
     /// <summary>화면 테마 저장 (5차 a). 저장하면 열린 화면이 방을 다시 연다 — 데스크톱 앱은 같은 신호로 /api/appearance를 다시 읽는다.</summary>

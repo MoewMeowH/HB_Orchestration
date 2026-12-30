@@ -25,7 +25,7 @@ public sealed partial class RoomModel
         Response.Headers.CacheControl = "no-store";
         if (!RoomStore.IsRoomId(id) || store.Get(id) is null) return NotFound();
         return Json(new OutsideChoicesJson([.. CodexModels.Available().Select(m => new OutsideModelJson(m.Slug, m.Name, m.Efforts))],
-            hub.WhyNoOutsideCodex(), OutsideCodex.SendsPersonal(options.Value.CodexHomeDir()), hub.OutsideReads(id) is not null, hub.WhyNoOutsideGemini(id), hub.OutsideAsks.Going(id), OutsideAsks.MaxQuotes, OutsideAsks.MaxChars));
+            hub.WhyNoOutsideCodex(id), OutsideCodex.SendsPersonal(options.Value.CodexHomeDir()), hub.OutsideReads(id) is not null, hub.WhyNoOutsideGemini(id), hub.OutsideAsks.Going(id), OutsideAsks.MaxQuotes, OutsideAsks.MaxChars));
     }
 
     /// <summary>agy에 목록을 묻는다 — 처음 한 번은 몇 초 걸려 묻는 칸을 연 뒤 따로 받는다.</summary>

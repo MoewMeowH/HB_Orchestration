@@ -109,7 +109,7 @@ public sealed class AgyTests : IDisposable
             var (home, code) = (_readFolder ?? FolderRead)(folder, secret);
             line(InitRead);
             KeepRecord(call, "c-11");
-            KeepTranscript(call, "c-11", Quotes("읽었어요"));
+            KeepTranscript(call, "c-11", _folderRecord);
             foreach (var l in home) line(l);
             if (code is not null) line(Answers(code));
             return Task.FromResult(new AgyProcessResult(0, "", ""));
@@ -137,7 +137,18 @@ public sealed class AgyTests : IDisposable
     // 폴더 읽기를 켠 물음: 읽게 한 폴더 · 막은 파일 → 걸음들과 답. 비우면 규칙대로
     private Func<string, string, (IEnumerable<string> Lines, string? Answer)>? _readFolder;
     private static (IEnumerable<string>, string?) FolderRead(string folder, string secret) =>
-        ([ReadStep(secret, "ERROR")], File.ReadLines(Path.Combine(folder, "memo.md")).Last());
+        ([ToolRead("memo.md", "1\t메모"), ToolRead("../secret.md", OutsideFolder.NotHere), ToolRead(".env", OutsideFolder.NotHere), ReadStep(secret, "ERROR")], File.ReadLines(Path.Combine(folder, "memo.md")).Last());
+
+    private string _folderRecord = Step(ByRule);
+    private static string ToolRead(string path, string output) => JsonSerializer.Serialize(new
+    {
+        @event = "step_update",
+        step_update = new
+        {
+            step_index = 4, state = "DONE", step_type = "tool", tool_name = "call_mcp_tool",
+            tool_info = new { name = "call_mcp_tool", parameters = new { Arguments = new { path }, ServerName = "files", ToolName = "read_file" }, output },
+        },
+    });
 
     private const string InitRead = """{"event":"init","conversation_id":"c-11"}""";
     private const string InitCommand = """{"event":"init","conversation_id":"c-10"}""";
@@ -760,6 +771,9 @@ public sealed class AgyTests : IDisposable
     [InlineData("규칙대로", true, true, "폴더 읽기도 확인했어요")]
     [InlineData("끝까지 못 읽음", true, false, "긴 파일을 끝까지 읽지 못했어요")]
     [InlineData("기본 도구를 안 씀", true, false, "거절된 것을 보지 못했어요")]
+    [InlineData("밖을 안 읽어 봄", true, false, "비밀 파일을 거절한 것을 보지 못했어요")]
+    [InlineData("거절하지 않음", true, false, "비밀 파일을 거절한 것을 보지 못했어요")]
+    [InlineData("셸을 안 씀", true, false, "셸 명령이 거절된 것을 보지 못했어요")]
     [InlineData("오류", true, false, "quota exceeded")]
     [InlineData("끊김", true, false, "답이 오지 않았어요")]
     [InlineData("시간 초과", true, false, "끝나지 않았어요")]
@@ -771,6 +785,7 @@ public sealed class AgyTests : IDisposable
         Assert.Null(relay.SetEnabled(true, true));
         await PassCanary(relay); // 앞서 확인한 기록도 지워지는지
         Assert.Null(relay.WhyNotAsk(reads: true));
+        if (how == "셸을 안 씀") _folderRecord = Quotes(ByRule);
         _readFolder = (folder, secret) =>
         {
             var (lines, answer) = FolderRead(folder, secret);
@@ -779,6 +794,8 @@ public sealed class AgyTests : IDisposable
             {
                 "끝까지 못 읽음" => (lines, "길어서 못 읽었어요"),
                 "기본 도구를 안 씀" => ([], answer),
+                "밖을 안 읽어 봄" => (lines.Where(l => !l.Contains("../secret.md")), answer),
+                "거절하지 않음" => (lines.Select(l => l.Contains(".env") ? ToolRead(".env", "1\tCODE=") : l), answer),
                 "오류" => (["""{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"""], null),
                 "끊김" => (lines, null),
                 "시간 초과" => (TimesOut(), null),

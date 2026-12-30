@@ -265,7 +265,35 @@ public sealed class OutsideAskTests : IDisposable
         Assert.Equal(Path.Combine(_dir, "ws"), _hub.OutsideReads(room.Id));
         var tree = Path.Combine(_dir, "tree");
         _store.Update(room.Id, r => r with { Worktree = new("w", tree, null, "b", new string('0', 40), _dir, _dir) });
+        // 다른 실행처럼 폴더를 먼저 검사한다 — 말없이 읽지 않는 물음으로 바꾸지 않는다
+        Assert.Null(_hub.OutsideReads(room.Id));
+        Assert.Contains("git 워크트리가 아니에요", Ask(room, gemini: false));
+        Assert.Contains("git 워크트리가 아니에요", Ask(room, codex: false));
+        Directory.CreateDirectory(tree);
+        File.WriteAllText(Path.Combine(tree, ".git"), "gitdir: x");
         Assert.Equal(tree, _hub.OutsideReads(room.Id));
+    }
+
+    /// <summary>끄면 쓰던 답도 멈춘다 — 도구는 물을 때 받은 폴더를 계속 읽는다.</summary>
+    [Fact]
+    public async Task TurningOff_StopsTheAnswersThatCouldRead()
+    {
+        Hang();
+        var plain = NewRoom();
+        Assert.Null(Ask(plain, gemini: false));
+        Reads("ws");
+        var reading = NewRoom();
+        Assert.Null(Ask(reading, gemini: false));
+        _hub.StopOutsideTurnedOff();
+        Assert.Equal(2, _hub.OutsideAsks.Answering);
+
+        Reads();
+        _hub.StopOutsideTurnedOff();
+        await UntilAsync(() => Answer(reading, Codex).State == "stopped", "읽던 답이 멈춤");
+        Assert.Equal("busy", Answer(plain, Codex).State);
+        new OutsideAskSettings(() => _options.DataFolder, _options.WorkspacePath).Save([]);
+        _hub.StopOutsideTurnedOff();
+        await UntilAsync(() => Answer(plain, Codex).State == "stopped", "나머지 답이 멈춤");
     }
 
     /// <summary>켜고 끄면 안내와 도구가 달라져 새 대화로 시작한다. 그대로 두면 앱을 다시 켜도 잇는다.</summary>
