@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace HB.Chat.Pages;
 
 /// <summary>방 목록 칸에 방 줄 말고 보일 것 (JSON). CliBanner는 claude CLI 판을 확인하라는 띠 (없으면 null). Terminal · Rider는 이 PC에 있는지 (우클릭 메뉴의 항목).</summary>
-public sealed record SideJson(int Trash, string? CliBanner, bool Terminal, bool Rider);
+public sealed record SideJson(int Trash, string? CliBanner, bool Terminal, bool Rider, RebuildJson? Rebuild);
 
 /// <summary>한도 창 하나 — Text는 "42%" 같은 보일 글, Level은 warn · err (낮으면 null). Pace는 언제 바닥날지 어림한 글 (모르면 null), RunsOut은 초기화 전에 바닥날 것 같은지.</summary>
 public sealed record LimitWindowJson(string Label, string Text, string? Level, double Percent, string Reset, string? Pace, bool RunsOut);
@@ -51,8 +51,9 @@ public sealed partial class IndexModel
 
     public override void OnPageHandlerExecuted(PageHandlerExecutedContext context) => JsonPosts.Answer(context, () => Error, _ => (null, false));
 
-    public IActionResult OnGetSideJson([FromServices] CliVersions cli, [FromServices] Launcher launcher) =>
-        Json(new SideJson(store.All().Count(r => r.DeletedAt is not null), CliVersions.Banner(cli.Read()), launcher.FindTerminal() is not null, launcher.FindRider() is not null));
+    public IActionResult OnGetSideJson([FromServices] CliVersions cli, [FromServices] Launcher launcher, [FromServices] AppRebuild rebuild) =>
+        Json(new SideJson(store.All().Count(r => r.DeletedAt is not null), CliVersions.Banner(cli.Read()), launcher.FindTerminal() is not null, launcher.FindRider() is not null,
+            rebuild.Available ? new(rebuild.Started, rebuild.Result) : null));
 
     public async Task<IActionResult> OnGetLimitsJson()
     {

@@ -8,6 +8,7 @@ import { Badge, Section, Toggle, useSave, Warn } from "./parts";
 export function Agy({ agy, reload }: { agy: AgyJson; reload: () => void }) {
   const save = useSave(reload);
   const canary = useSave(reload);
+  const going = agy.canaryGoing || canary.busy;
   const warn = !!agy.loadError || agy.enabled && (agy.problems.length > 0 || (!!agy.version && !agy.verified) || !!agy.relayProblem);
   return (
     <Section id="agy" title="agy (Antigravity CLI)" badge={warn ? <Badge kind="warn">확인 필요</Badge> : agy.enabled ? <Badge kind="ok">켬</Badge> : <Badge>꺼짐</Badge>} desc="요청 · 코드 사본을 agy에 주고 답을 받아요." warn={warn} save={save} also="Gemini Google">
@@ -37,8 +38,9 @@ export function Agy({ agy, reload }: { agy: AgyJson; reload: () => void }) {
 
       <h4>카나리 (agy를 올린 뒤마다)</h4>
       <p className="muted note">막아 둔 폴더에 무작위 글자 파일을 두고 agy를 여섯 번 띄워요. 두 번은 agy_run 방식으로 파일 읽기 도구와 셸을 써 보고, 세 번은 밖에 물어보기 방식으로 짧게 물은 뒤 이어서 그 파일을 읽으라고 하고, 새 대화로 셸 명령도 시켜 봐요. 마지막은 폴더 읽기를 켠 방식으로 폴더 안 · 밖을 읽어 보고 셸 명령도 시켜 봐요. 그 글자가 한 번도 안 나오고, 읽기와 시킨 명령이 거절되고, 대화 기록이 모두 전용 폴더에 남아야 통과해요. 통과한 판만 agy_run · agy_cli_* · 밖에 물어보기가 써요. 폴더 읽기만 확인하지 못했으면 그것만 못 써요.</p>
-      <p><button type="button" className="btn primary" disabled={!agy.enabled || agy.busy || canary.busy} onClick={() => void canary.run("AgyCanary")}>{canary.busy ? "카나리 도는 중… (최대 34분)" : "카나리 실행"}</button></p>
-      {canary.note && <p className={canary.note.ok ? "note" : "error-line"} role={canary.note.ok ? "status" : "alert"}>{canary.note.text}</p>}
+      <p><button type="button" className="btn primary" disabled={!agy.enabled || agy.busy || going} onClick={() => void canary.run("AgyCanary")}>{going ? "카나리 도는 중… (최대 34분)" : "카나리 실행"}</button></p>
+      {canary.note && (going || !canary.note.ok) && <p className={canary.note.ok ? "note" : "error-line"} role={canary.note.ok ? "status" : "alert"}>{canary.note.text}</p>}
+      {!going && agy.canaryFailed && <p className="error-line" role="alert">{agy.canaryFailed}</p>}
       {agy.lastCanary && <p className="muted note">마지막 판정 {agy.lastCanary}</p>}
       <p className="pills">
         <button type="button" className="btn" disabled={save.busy || agy.busy} onClick={() => { if (confirm("중계 폴더 current와 남은 카나리 파일을 비울까요?\nrun_mode 폴더의 오래된 요청 파일은 HB_Orchestration이 스스로 지워요.")) void save.run("AgyClearCurrent"); }}>중계 폴더 비우기</button>

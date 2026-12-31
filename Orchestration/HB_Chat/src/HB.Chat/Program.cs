@@ -198,6 +198,7 @@ builder.Services.AddSingleton(sp => new ProfileStore(sp.GetRequiredService<IOpti
 builder.Services.AddSingleton<ProfileView>();
 builder.Services.AddSingleton(sp => new ShortcutStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "shortcuts.json")));
 builder.Services.AddSingleton<HotkeyStatus>();
+builder.Services.AddSingleton(new AppRebuild(builder.Configuration["Chat:RebuildSignal"]));
 builder.Services.AddSingleton<FaceCatalog>();
 builder.Services.AddSingleton<StickerPacks>(); // 스티커 팩 (4차 D2)
 builder.Services.AddSingleton(sp => new HousePetCatalog(() => sp.GetRequiredService<IOptionsMonitor<StickerOptions>>().CurrentValue.Dir)); // 놀이방 캐릭터 (스티커 폴더 Pets)
@@ -421,6 +422,19 @@ app.MapPost("/api/hotkeys", IResult (HotkeyState[] states, HotkeyStatus hotkeys,
     var (bad, changed) = hotkeys.Take(states);
     if (bad) return Results.BadRequest();
     if (changed) hub.TouchAll();
+    return Results.NoContent();
+});
+// 데스크톱 앱이 폰의 "다시 빌드하고 켜기"(AppRebuild)에 답하고, 다시 켜진 뒤 결과를 알린다
+app.MapPost("/api/rebuild/answer", IResult (RebuildAnswer answer, AppRebuild rebuild) =>
+{
+    if (answer.Error?.Length > AppRebuild.MaxText) return Results.BadRequest();
+    return rebuild.Answer(answer.Error) ? Results.NoContent() : Results.Conflict();
+});
+app.MapPost("/api/rebuild/result", IResult (RebuildReport report, AppRebuild rebuild, RoomHub hub) =>
+{
+    if (report is not { Title.Length: > 0 and <= AppRebuild.MaxText } || report.Text?.Length > AppRebuild.MaxText) return Results.BadRequest();
+    rebuild.Finish(report);
+    hub.TouchAll();
     return Results.NoContent();
 });
 // 스티커 팩 그림 (4차 D2): 있는 팩 · 목록에 있는 태그만, 팩 폴더 → 없으면 기본 폴더 (StickerCatalog.FileFor가 폴더 밖을 막는다)

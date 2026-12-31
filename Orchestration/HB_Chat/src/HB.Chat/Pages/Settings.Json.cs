@@ -41,10 +41,10 @@ public sealed record CliTestJson(DateTimeOffset At, string? Version, bool Passed
 /// <summary>claude CLI 판과 카드 자가 시험.</summary>
 public sealed record CliJson(string? Seen, string? Checked, DateTimeOffset? CheckedAt, bool NeedsCheck, bool Running, CliTestJson? LastTest);
 
-/// <summary>agy 절. Settings로 끝나는 것은 파일 경로.</summary>
+/// <summary>agy 절. Settings로 끝나는 것은 파일 경로. CanaryFailed는 앱을 켠 뒤 돌린 마지막 카나리가 통과하지 못한 까닭.</summary>
 public sealed record AgyJson(bool Enabled, bool TelemetryOff, string? LoadError, string? Exe, string? Version, bool Verified, string? VerifiedVersion, DateTimeOffset? VerifiedAt,
-    string CurrentFolder, string? RelayProblem, string RunModeFolder, bool Busy, int ArchiveCount, string RelaySettings, IReadOnlyList<string> Problems, string? RelayText,
-    string GlobalSettings, IReadOnlyList<string> Warnings, string SuggestedText, bool OpenSuggestion, string? LastCanary);
+    string CurrentFolder, string? RelayProblem, string RunModeFolder, bool Busy, bool CanaryGoing, int ArchiveCount, string RelaySettings, IReadOnlyList<string> Problems, string? RelayText,
+    string GlobalSettings, IReadOnlyList<string> Warnings, string SuggestedText, bool OpenSuggestion, string? LastCanary, string? CanaryFailed);
 
 /// <summary>Codex 방을 만들 수 있는 작업 폴더.</summary>
 public sealed record CodexFolderJson(string Name, bool On);
@@ -94,11 +94,11 @@ public sealed partial class SettingsModel
     public override void OnPageHandlerExecuted(PageHandlerExecutedContext context) => JsonPosts.Answer(context, () => Error, code =>
     {
         Done = code;
-        return (DoneText ?? AgyMessage, code switch
+        return (DoneText, code switch
         {
             "cli" => Cli.LastTest is { Passed: false },
             "cli-updated" => CliTools.LastUpdate is { Ok: false },
-            _ => AgyFailed,
+            _ => false,
         });
     });
 
@@ -183,9 +183,10 @@ public sealed partial class SettingsModel
         var state = AgyState;
         var check = AgyChecked;
         var version = agy.LastVersion;
-        return new(state.Enabled, state.TelemetryOffAt is not null, AgyLoadError, options.Value.ResolveAgy(), version, AgyRelay.Verified(state, version),
-            state.VerifiedVersion, state.VerifiedAt, agy.CurrentFolder, AgyRelayProblem, agy.RunModeFolder, agy.Busy, agy.ArchiveCount, agy.RelaySettingsPath,
-            check.Problems, check.RelayJson, agy.SettingsPath, check.Warnings, check.SuggestedJson, check.OpenSuggestion, state.LastCanary);
+        var verified = AgyRelay.Verified(state, version);
+        return new(state.Enabled, state.TelemetryOffAt is not null, AgyLoadError, options.Value.ResolveAgy(), version, verified,
+            state.VerifiedVersion, state.VerifiedAt, agy.CurrentFolder, AgyRelayProblem, agy.RunModeFolder, agy.Busy, agy.CanaryGoing, agy.ArchiveCount, agy.RelaySettingsPath,
+            check.Problems, check.RelayJson, agy.SettingsPath, check.Warnings, check.SuggestedJson, check.OpenSuggestion, state.LastCanary, !verified && agy.LastResult is { Passed: false } failed ? failed.Text : null); // 그 뒤 RND 사이클이 스스로 통과시켰을 수 있다
     }
 
     public IActionResult OnGetDecorJson()

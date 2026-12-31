@@ -13,6 +13,9 @@ public sealed record OutsideChoicesJson(IReadOnlyList<OutsideModelJson> Codex, s
 /// <summary>agy가 쓸 수 있는 Gemini 모델. Error는 목록을 받지 못한 까닭.</summary>
 public sealed record OutsideGeminiJson(IReadOnlyList<GeminiModel> Models, string? Error);
 
+/// <summary>Gemini에 물으려면 돌려야 하는 카나리. Needed는 지금 돌리면 풀리는지, Text는 앱을 켠 뒤 돌린 마지막 것의 결과, Leaked는 전에 막은 것이 풀린 판이면 그 판.</summary>
+public sealed record CanaryJson(bool Needed, bool Going, bool Passed, string? Text, string? Leaked);
+
 /// <summary>밖에 물어보기 (<see cref="OutsideAsks"/>). 답은 outside-ask 알림으로 온다.</summary>
 public sealed partial class RoomModel
 {
@@ -36,6 +39,21 @@ public sealed partial class RoomModel
         if (!hub.CanAskOutside(room)) return BadRequest("이 작업 폴더에서는 밖에 물어보기를 켜지 않았어요.");
         var (models, error) = await agy.AskModelsAsync(HttpContext.RequestAborted);
         return Json(new OutsideGeminiJson(models, error));
+    }
+
+    public async Task<IActionResult> OnGetCanaryJson(string id, [FromServices] AgyRelay agy)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is null) return NotFound();
+        var needed = hub.NeedsCanary(id);
+        return Json(new CanaryJson(needed, agy.CanaryGoing, agy.LastResult?.Passed == true, agy.LastResult?.Text, needed ? await agy.LeakedVersionAsync() : null));
+    }
+
+    /// <summary>카나리를 뒤에서 돌린다 — 폰에서는 설정 화면을 열 수 없어 못 쓴다는 글이 뜬 자리에서 바로 돌린다.</summary>
+    public IActionResult OnPostCanary(string id, [FromServices] AgyRelay agy, [FromServices] IHostApplicationLifetime app)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is null) return NotFound();
+        return agy.StartCanary(app.ApplicationStopping) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 
     /// <summary>물음 하나 — 끊겼다 다시 붙은 화면이 그 사이 끝난 답을 받을 때.</summary>

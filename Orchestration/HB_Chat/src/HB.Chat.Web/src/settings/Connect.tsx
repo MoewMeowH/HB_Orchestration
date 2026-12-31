@@ -13,7 +13,7 @@ export function Connect({ active }: TabProps) {
   const { data, error, setData, reload } = useJson<ConnectJson>("/Settings?handler=ConnectJson", active, 0);
   const phone = useJson<RemoteJson>("/Settings?handler=RemoteJson", active, 0);
   // 앞서 띄운 올리기 · 시험 · 카나리가 도는 중이면 끝날 때까지 몇 초마다 다시 본다
-  const running = !!data && (data.toolsBusy || data.cli.running || data.agy.busy);
+  const running = !!data && (data.toolsBusy || data.cli.running || data.agy.busy || data.agy.canaryGoing);
   useEffect(() => {
     if (!active || !running) return;
     const timer = setInterval(reload, 5000);

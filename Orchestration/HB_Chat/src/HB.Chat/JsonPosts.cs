@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace HB.Chat;
 
-/// <summary>첫 화면 · 설정 처리기의 JSON 답. Id는 만들거나 되살린 방, Text는 한 일을 알리는 글, Failed는 돌리기는 했는데 결과가 실패인 것 (자가 시험 · 올리기 · 카나리).</summary>
+/// <summary>첫 화면 · 설정 처리기의 JSON 답. Id는 만들거나 되살린 방, Text는 한 일을 알리는 글, Failed는 돌리기는 했는데 결과가 실패인 것 (자가 시험 · 올리기).</summary>
 public sealed record PostedJson(string? Id, string? Text, bool Failed);
 
 /// <summary>

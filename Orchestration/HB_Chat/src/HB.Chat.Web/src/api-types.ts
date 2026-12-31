@@ -13,6 +13,7 @@ export interface AgyJson {
   relayProblem?: string | null;
   runModeFolder: string;
   busy: boolean;
+  canaryGoing: boolean;
   archiveCount: number;
   relaySettings: string;
   problems: string[];
@@ -22,6 +23,7 @@ export interface AgyJson {
   suggestedText: string;
   openSuggestion: boolean;
   lastCanary?: string | null;
+  canaryFailed?: string | null;
 }
 
 export interface AllTodosJson {
@@ -162,6 +164,14 @@ export interface CallJson {
   web?: WebSearchRecord | null;
   sources: ProvenanceRow[];
   sourceErrors: string[];
+}
+
+export interface CanaryJson {
+  needed: boolean;
+  going: boolean;
+  passed: boolean;
+  text?: string | null;
+  leaked?: string | null;
 }
 
 export interface ChangeDiffJson {
@@ -961,6 +971,23 @@ export interface QuickDeletedJson {
   left: string[];
 }
 
+export interface RebuildJson {
+  started: string;
+  result?: RebuildResult | null;
+}
+
+export interface RebuildResult {
+  ok: boolean;
+  title: string;
+  text?: string | null;
+  at: string;
+}
+
+export interface RebuildStopsJson {
+  counts: number[];
+  text?: string | null;
+}
+
 export interface RemoteDeviceJson {
   id: string;
   name: string;
@@ -1439,6 +1466,7 @@ export interface SideJson {
   cliBanner?: string | null;
   terminal: boolean;
   rider: boolean;
+  rebuild?: RebuildJson | null;
 }
 
 export interface SideRun {

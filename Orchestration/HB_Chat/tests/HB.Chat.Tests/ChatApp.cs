@@ -52,6 +52,9 @@ public sealed class ChatApp : IDisposable
     /// <summary>밖에 물은 Gemini가 흘리는 줄들 (<see cref="WithAgy"/>로 만든 앱에서만).</summary>
     internal Func<Action<string>, CancellationToken, Task> AgyTurn { get; set; } = (line, _) => { AgySays(line, "제미나이 답"); AgyEnds(line, "제미나이 답"); return Task.CompletedTask; };
 
+    /// <summary>agy를 한 번 띄워 끝날 때까지 받는 것(모델 목록 · 카나리)이 답하기 전에 기다릴 것.</summary>
+    internal Func<CancellationToken, Task> AgyRun { get; set; } = _ => Task.CompletedTask;
+
     internal static void AgySays(Action<string> line, string text)
     {
         line("""{"event":"init","conversation_id":"c-1"}""");
@@ -123,7 +126,7 @@ public sealed class ChatApp : IDisposable
                 b.UseSetting("Chat:AgyRelayDir", Relay);
                 b.ConfigureTestServices(s => s.AddSingleton(sp => new AgyRelay(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value, () => Path.Combine(Dir, "agy-settings.json"),
                     _ => Task.FromResult<string?>("1.6.4"), () => Path.Combine(Dir, "home"), () => [],
-                    runAgy: (_, _, _) => Task.FromResult(new AgyProcessResult(0, "gemini-4-neon-high\tGemini Neon (High)\ngemini-4-helium\tGemini Helium\n", "")),
+                    runAgy: async (_, _, ct) => { await AgyRun(ct); return new AgyProcessResult(0, "gemini-4-neon-high\tGemini Neon (High)\ngemini-4-helium\tGemini Helium\n", ""); },
                     streamAgy: async (_, _, onLine, _, ct) => { await AgyTurn(onLine, ct); return new AgyProcessResult(0, "", ""); })));
             }
             b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(new ErrorLog()));

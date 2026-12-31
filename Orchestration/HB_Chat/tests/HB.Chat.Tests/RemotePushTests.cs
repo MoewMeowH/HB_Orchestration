@@ -20,6 +20,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
     private HttpStatusCode _reply = HttpStatusCode.Created;
     private TimeSpan _later;
     private TimeSpan? _pcIdle = TimeSpan.Zero;
+    private readonly AppRebuild _rebuild = new(null);
 
     private ChatApp App => remote.App;
     private RoomHub Hub => App.Services.GetRequiredService<RoomHub>();
@@ -38,7 +39,7 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
     }
 
     /// <summary>이 시험만 쓰는 알림 (앱의 알림은 5초마다 스스로 돌아 차례를 정할 수 없다). 방 · 카드는 앱의 것.</summary>
-    private RemotePush Push(RemoteDevices devices) => new(devices, App.Store, Hub, App.Services.GetRequiredService<RoomList>(), App.Services.GetRequiredService<ChatTranscripts>(), Schedules, NullLogger<RemotePush>.Instance)
+    private RemotePush Push(RemoteDevices devices) => new(devices, App.Store, Hub, App.Services.GetRequiredService<RoomList>(), App.Services.GetRequiredService<ChatTranscripts>(), Schedules, _rebuild, NullLogger<RemotePush>.Instance)
     {
         Send = (ask, _) =>
         {
@@ -327,6 +328,27 @@ public sealed class RemotePushTests(RemoteApp remote) : IClassFixture<RemoteApp>
         }
         await Until(() => store.Get(id)!.Runs[0].Outcome != ScheduleOutcome.Running);
         return store.Get(id)!.Runs[0];
+    }
+
+    /// <summary>폰에서 누른 다시 빌드의 결과는 기다리지 않고 급한 신호로 한 번. 폰 화면에서 먼저 봤으면 띄우지 않는다.</summary>
+    [Fact]
+    public async Task Rebuild_SignalsAtOnce_Once_UnlessSeen()
+    {
+        var devices = Open();
+        var push = Push(devices);
+        var cookie = TurnOn(devices, 1, ends: false);
+        _rebuild.Finish(new(false, "빌드하지 못해 전에 빌드한 앱으로 켰어요", "a.cs(1,2): error"));
+        await push.LookAsync(default);
+        await push.LookAsync(default);
+        Assert.Equal("high", Assert.Single(_sent).Urgency);
+        Assert.Equal(new RemotePush.Notice("빌드하지 못해 전에 빌드한 앱으로 켰어요", "rebuild", "/"), Assert.Single(Take(push, devices, cookie))); // 까닭은 싣지 않는다
+        Assert.Empty(Take(push, devices, cookie));
+
+        _rebuild.Finish(new(true, "다시 빌드하고 켰어요", null));
+        await push.LookAsync(default);
+        Assert.Equal(2, _sent.Count);
+        _rebuild.Seen();
+        Assert.Empty(Take(push, devices, cookie));
     }
 
     /// <summary>예약 작업은 답 끝을 받지 않기로 한 폰에도 한 번 알린다. 알릴 것 없이 끝난 것은 조용하다.</summary>

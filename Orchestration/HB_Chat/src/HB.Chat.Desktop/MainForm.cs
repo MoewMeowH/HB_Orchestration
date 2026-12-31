@@ -197,6 +197,12 @@ public sealed class MainForm : Form
         {
             if (!_updating && !_confirming) Rebuild(batch!, args); // 새 판을 받는 중에 배치를 띄우면 도는 배치 파일이 바뀐다
         }) { Enabled = batch is not null });
+        _tellPhone = RebuildCommand.FromPhone(args);
+        if (batch is not null)
+        {
+            _phoneSignal = new EventWaitHandle(false, EventResetMode.AutoReset, _phoneSignalName);
+            _phoneWait = ThreadPool.RegisterWaitForSingleObject(_phoneSignal, (_, _) => OnShowSignal(() => RebuildForPhone(batch, args)), null, -1, false);
+        }
         _trayMenu.Items.Add("끝내기", null, (_, _) => Exit());
         _tray = new NotifyIcon { Icon = _trayIcons[TrayLevel.Idle], Text = "HB Chat", ContextMenuStrip = _trayMenu, Visible = true };
         _tray.DoubleClick += (_, _) => BringUp();
@@ -259,7 +265,8 @@ public sealed class MainForm : Form
         _job = new DesktopJob();
         var chatExe = _settings.ChatServerExe ?? layout!.ChatServerExe;
         var dashExe = _settings.DashboardServerExe ?? layout!.DashboardServerExe;
-        var chat = new LocalServer(ServerKind.Chat, _chatUrl, chatExe, layout?.ChatProjectDir ?? Path.GetDirectoryName(chatExe)!, [],
+        var chat = new LocalServer(ServerKind.Chat, _chatUrl, chatExe, layout?.ChatProjectDir ?? Path.GetDirectoryName(chatExe)!,
+            _phoneSignal is null ? [] : ["--Chat:RebuildSignal=" + _phoneSignalName],
             Path.Combine(_settings.LogFolder, "desktop-chat-server.log"));
         var publish = _settings.PublishDir ?? layout?.PublishDir();
         var dash = new LocalServer(ServerKind.Dashboard, _dashboardUrl, dashExe, layout?.DashboardProjectDir ?? Path.GetDirectoryName(dashExe)!,
@@ -310,6 +317,11 @@ public sealed class MainForm : Form
         Reopen(_chatView, _chatPending);
         _chatPending = null;
         if (_mini is { } mini) Reopen(mini.View, null);
+        if (_tellPhone)
+        {
+            _tellPhone = false;
+            TellPhone();
+        }
         // 듣기는 앱에서 하나만 — 서버를 다시 켜도 스스로 다시 붙는다
         if (_watcher is null)
         {
@@ -938,9 +950,11 @@ public sealed class MainForm : Form
         }
     }
 
-    private HttpRequestMessage HotkeysRequest(IReadOnlyList<HotkeyState> states)
+    private HttpRequestMessage HotkeysRequest(IReadOnlyList<HotkeyState> states) => ChatPost("/api/hotkeys", states);
+
+    private HttpRequestMessage ChatPost(string path, object body)
     {
-        var req = new HttpRequestMessage(HttpMethod.Post, new Uri(_chatUrl, "/api/hotkeys")) { Content = JsonContent.Create(states) };
+        var req = new HttpRequestMessage(HttpMethod.Post, new Uri(_chatUrl, path)) { Content = JsonContent.Create(body, body.GetType()) };
         req.Headers.Add("Origin", _chatUrl.GetLeftPart(UriPartial.Authority)); // 서버는 같은 출처의 요청만 받는다
         return req;
     }
@@ -1146,7 +1160,7 @@ public sealed class MainForm : Form
     /// <summary>새 판을 받고 다시 켜졌으면 앞 앱을 빌드한 커밋.</summary>
     private readonly string? _updatedFrom;
     private bool _updating;
-    /// <summary>지금 도는 배치는 도는 일이 멈춰도 되는지 이미 물은 것이다 (새 판을 받기 전에) — 받은 뒤 끄기를 취소하면 옛 서버가 새 파일을 읽는다.</summary>
+    /// <summary>지금 도는 배치는 도는 일이 멈춰도 되는지 이미 물은 것이다 (새 판을 받기 전이나 폰에서) — 받은 뒤 끄기를 취소하면 옛 서버가 새 파일을 읽고, 폰에서 눌렀으면 창에 답할 사람이 없다.</summary>
     private bool _stopAgreed;
 
     /// <summary>새 판이 있으면 묻고 받은 뒤 <see cref="Rebuild"/>로 잇는다. 받지 못하면 까닭을 보이고 앱은 그대로 둔다.</summary>
@@ -1235,24 +1249,89 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다.</summary>
+    // 폰의 "다시 빌드하고 켜기": 채팅 서버가 이 이름의 신호를 울린다. 이 앱이 띄운 서버만 이름을 안다 — 붙기만 한 서버는 앱을 꺼도 그대로라 새로 빌드하지 못한다
+    private readonly string _phoneSignalName = @"Local\HB_Chat_rebuild_" + Guid.NewGuid().ToString("N");
+    private readonly EventWaitHandle? _phoneSignal;
+    private readonly RegisteredWaitHandle? _phoneWait;
+    /// <summary>폰에서 눌러 다시 켜진 앱이라 채팅 서버가 준비되면 결과를 알려야 하는지.</summary>
+    private bool _tellPhone;
+
+    /// <summary>폰에서 누른 "다시 빌드하고 켜기". 먼저 서버에 답하고, 받아들여지면 시작한다 — 폰이 못 들었거나 그만둔 것을 PC가 하지 않게. 도는 일이 멈춰도 되는지는 폰에서 물었다.</summary>
+    private async void RebuildForPhone(string batch, IReadOnlyList<string> args)
+    {
+        string? WhyNot() => _updating || _confirming ? "PC에서 새 판을 받고 있거나 답을 기다리는 창이 떠 있어요. PC에서 먼저 끝내 주세요." : _rebuild is { HasExited: false } ? AlreadyRebuilding : null;
+        var why = WhyNot();
+        if (!await TellRebuildAsync("answer", new { error = why }) || why is not null || _closing) return;
+        why = WhyNot() ?? StartRebuild(batch, args, phone: true); // 답하는 사이 PC에서 무엇을 눌렀을 수 있다
+        if (why is null)
+        {
+            try
+            {
+                await _rebuild!.WaitForExitAsync(_cts.Token); // 잘 되면 배치보다 이 앱이 먼저 끝난다
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            why = "PC의 앱을 끄지 못했거나 빌드 도구(dotnet)를 찾지 못해 멈췄어요. 앱은 그대로 돌고 있어요. PC에 떠 있는 창이 없는지 봐 주세요.";
+        }
+        await TellRebuildAsync("result", new { ok = false, title = "다시 빌드하지 못했어요", text = why });
+    }
+
+    /// <summary>폰에서 눌러 다시 켜진 뒤의 결과를 서버에 알린다 — 폰 알림과 화면에 한 번 보인다. 막 켜진 서버가 바빠 늦을 수 있어 몇 번 다시 보낸다.</summary>
+    private async void TellPhone()
+    {
+        var errors = "";
+        try { errors = File.ReadAllText(RebuildCommand.ErrorLog(_settings)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var (ok, title, text) = RebuildCommand.Outcome(Environment.GetEnvironmentVariable("HB_BUILD_FAILED") is not null, Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null,
+            Environment.GetEnvironmentVariable("HB_NOT_REBUILT") ?? "", errors);
+        Trace("폰에서 누른 다시 빌드: " + title);
+        try
+        {
+            for (var tries = 1; !await TellRebuildAsync("result", new { ok, title, text }) && tries < 5; tries++) await Task.Delay(2000, _cts.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { } // 앱을 닫는 중
+    }
+
+    /// <summary>서버가 받았는지.</summary>
+    private async Task<bool> TellRebuildAsync(string what, object body)
+    {
+        try
+        {
+            using var req = ChatPost("/api/rebuild/" + what, body);
+            using var res = await _http.SendAsync(req, _cts.Token);
+            if (!res.IsSuccessStatusCode) Trace($"다시 빌드({what})를 서버에 알리지 못함: {(int)res.StatusCode}");
+            return res.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or ObjectDisposedException)
+        {
+            Trace($"다시 빌드({what})를 서버에 알리지 못함: {ex.Message}");
+            return false;
+        }
+    }
+
+    private const string AlreadyRebuilding = "이미 다시 빌드하는 중이에요 — 열린 콘솔 창을 보세요";
+
     private void Rebuild(string batch, IReadOnlyList<string> args, bool publish = false, string? updatedFrom = null)
     {
-        if (_rebuild is { HasExited: false })
-        {
-            SetStatus("이미 다시 빌드하는 중이에요 — 열린 콘솔 창을 보세요"); // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
-            return;
-        }
-        Trace("다시 빌드하고 켜기");
+        if (StartRebuild(batch, args, publish, updatedFrom) is { } why) SetStatus(why);
+    }
+
+    /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다. 시작하지 못한 까닭, 시작했으면 null.</summary>
+    private string? StartRebuild(string batch, IReadOnlyList<string> args, bool publish = false, string? updatedFrom = null, bool phone = false)
+    {
+        if (_rebuild is { HasExited: false }) return AlreadyRebuilding; // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
+        Trace("다시 빌드하고 켜기" + (phone ? " (폰에서)" : ""));
         try
         {
             _rebuild?.Dispose(); _rebuild = null;
-            _stopAgreed = updatedFrom is not null;
-            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings, publish, updatedFrom));
+            _stopAgreed = phone || updatedFrom is not null;
+            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings, publish, updatedFrom, phone));
+            return null;
         }
         catch (Win32Exception ex)
         {
-            SetStatus("다시 빌드하고 켜기를 시작하지 못했어요: " + ex.Message);
+            return "다시 빌드하고 켜기를 시작하지 못했어요: " + ex.Message;
         }
     }
 
@@ -1391,6 +1470,8 @@ public sealed class MainForm : Form
             ToastNotificationManagerCompat.OnActivated -= OnToastActivated;
             _showWait?.Unregister(null);
             _exitWait?.Unregister(null);
+            _phoneWait?.Unregister(null);
+            _phoneSignal?.Dispose();
             _cts.Cancel();
             _watcher?.Dispose();
             _tray.Visible = false; // 안 지우면 트레이에 빈 아이콘이 남는다

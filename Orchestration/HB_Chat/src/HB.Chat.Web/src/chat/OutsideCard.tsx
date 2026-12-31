@@ -5,6 +5,7 @@ import { minSec, shortTime } from "../shared/format";
 import { useAction } from "../shared/useAction";
 import { useNow } from "../shared/useNow";
 import { Html } from "./Body";
+import { asksCanary, Canary } from "./Canary";
 import { boxOf, changeDraft, useBox, type Attached } from "./draft";
 import { askKey } from "./live";
 import { LiveText } from "./LiveText";
@@ -71,6 +72,7 @@ function Answer({ room, ask, a, follows, canAsk }: { room: string; ask: string; 
           : <Html className="body" html={a.html} />)}
       {busy && (a.doing ? <div className="muted note">{a.doing}</div> : <span className="typing" role="img" aria-label={`${a.name}가 쓰는 중`}><i /><i /><i /></span>)}
       {a.note && <div className="outside-note" role="status">{a.note}</div>}
+      {!busy && canAsk && asksCanary(a.note) && <Canary room={room} />}
       {error && <div className="error-line" role="alert">{error}</div>}
     </div>
   );

@@ -25,17 +25,17 @@ public sealed class RemoteGate : IPageFilter
     /// <summary>폰에서 여는 처리기 (페이지 · 메서드 · 이름).</summary>
     internal static readonly HashSet<(string Page, string Method, string Handler)> OpenHandlers =
     [
-        .. Handlers("/Index", "Get", "HomeJson", "SideJson", "SearchJson", "LimitsJson", "SharesJson", "SchedulesJson", "ScheduleNextJson", "TodosJson"),
-        .. Handlers("/Index", "Post", "Create", "ScheduleSave", "ScheduleSwitch", "SchedulePause", "ScheduleDelete", "ScheduleRun"),
+        .. Handlers("/Index", "Get", "HomeJson", "SideJson", "SearchJson", "LimitsJson", "SharesJson", "SchedulesJson", "ScheduleNextJson", "TodosJson", "RebuildStopsJson"),
+        .. Handlers("/Index", "Post", "Create", "ScheduleSave", "ScheduleSwitch", "SchedulePause", "ScheduleDelete", "ScheduleRun", "Rebuild", "RebuildSeen"),
         .. Handlers("/Room", "Get",
             "ChatJson", "MessagesJson", "FindJson", "RunsJson", "OpinionsJson", "Commands",
             "InfoJson", "SideRunsJson", "SubRoomsJson", "SubWaitsJson", "ConnectionsJson", "RepoPeers", "ChangesJson", "ChangeDiffJson",
-            "OutsideChoices", "OutsideGemini", "OutsideAsk", "TodosJson",
+            "OutsideChoices", "OutsideGemini", "OutsideAsk", "CanaryJson", "TodosJson",
             "DocsJson", "Doc", "FileJson", "AttachmentsJson", "Attachment", "Shown", "ShownDoc", "Shot", "BrowserFrame"),
         .. Handlers("/Room", "Post",
             "Send", "Interrupt", "Steer", "SteerQueued", "SendNow", "CancelQueued", "SendUnsent", "DropUnsent", "Attach", "FileRefs",
             "Answer", "Approve", "TrustOff", "Stop", "StopTask", "WrapUp", "MarkRead", "LiveHtml",
-            "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare",
+            "OutsideAsk", "OutsideAskAgain", "OutsideAskStop", "OutsideAskShare", "Canary",
             "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell", "TodoRun", "TodoStop"),
         .. Handlers("/Runs", "Get", "ListJson", "CallJson", "Prompt", "Answer", "Source", "FileJson", "Image"),
         .. Handlers("/Verdicts", "Get", "VerdictsJson"),

@@ -22,12 +22,14 @@ public sealed class RemoteApp : IDisposable
     public RemoteApp()
     {
         Port = FreePort();
-        App = Start(Port);
+        App = Start(Port, ("Chat:RebuildSignal", RebuildSignal));
         Cookie = SignIn();
     }
 
     public int Port { get; }
     public ChatApp App { get; }
+    /// <summary>데스크톱 앱이 띄운 서버로 — "다시 빌드하고 켜기"가 울리는 신호.</summary>
+    internal string RebuildSignal { get; } = FakeDesktop.NewSignal();
     /// <summary>등록하고 들어온 기기의 Cookie 머리글.</summary>
     public string Cookie { get; }
 
@@ -35,8 +37,8 @@ public sealed class RemoteApp : IDisposable
 
     internal string SignIn() => $"{RemoteLogin.Cookie}={RemoteDevicesTests.Add(Devices, (byte)(Devices.All().Count + 1))}";
 
-    internal static ChatApp Start(int port) =>
-        new(("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login));
+    internal static ChatApp Start(int port, params (string Key, string Value)[] settings) =>
+        new([("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login), .. settings]);
 
     /// <summary>비어 있는 포트. Windows가 연결마다 나눠 주는 범위(49152~) 밖에서 고른다 — 안이면 앱이 열기 전에 다른 시험의 연결이 가져갈 수 있다.</summary>
     internal static int FreePort()
@@ -448,6 +450,8 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
     [InlineData("/house.js")]
     [InlineData("/api/limits/alerts")]
     [InlineData("/api/hotkeys")]
+    [InlineData("/api/rebuild/answer")]
+    [InlineData("/api/rebuild/result")]
     [InlineData("/mcp/terminal")]
     [InlineData("/MCP/terminal")]
     [InlineData("/Room/{room}/more")]
@@ -517,7 +521,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(84, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(89, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))

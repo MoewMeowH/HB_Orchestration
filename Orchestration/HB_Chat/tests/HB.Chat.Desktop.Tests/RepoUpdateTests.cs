@@ -250,6 +250,65 @@ public sealed class RepoUpdateTests : IDisposable
         Assert.Null(RebuildCommand.UpdatedFrom([]));
     }
 
+    /// <summary>폰에서 누른 것이면 배치에 오류를 적을 파일을 주고, 다시 켜진 앱이 결과를 알리게 한다. 그 뒤 트레이에서 누른 것에는 남지 않는다.</summary>
+    [Fact]
+    public void Batch_GetsPhoneMark_OnlyWhenAskedFromPhone()
+    {
+        var settings = new DesktopSettings { DataFolder = @"C:\d" };
+        var info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--data=C:\\d"], settings, phone: true);
+        Assert.Contains("\"--asked-from-phone\"", info.Arguments);
+        Assert.Equal(Path.Combine(settings.LogFolder, "rebuild-errors.log"), info.Environment["HB_REBUILD_ERRORS"]);
+        Assert.True(RebuildCommand.FromPhone(["--rebuild", "--asked-from-phone"]));
+
+        info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--rebuild", "--asked-from-phone"], settings);
+        Assert.DoesNotContain("--asked-from-phone", info.Arguments);
+        Assert.False(info.Environment.ContainsKey("HB_REBUILD_ERRORS"));
+        Assert.False(RebuildCommand.FromPhone([]));
+    }
+
+    [Fact]
+    public void Outcome_TellsWhyTheBuildFailed()
+    {
+        Assert.Equal((true, "다시 빌드하고 켰어요", null), RebuildCommand.Outcome(false, false, "", ""));
+        Assert.Equal((false, "다시 켰지만 화면은 빌드하지 못했어요", "전에 빌드한 화면을 써요."), RebuildCommand.Outcome(false, true, "", ""));
+        // 이미 떠 있어 건너뛴 서버 — 폰이 쓰는 채팅 서버면 다시 빌드한 것이 아니다
+        Assert.Equal((true, "다시 빌드하고 켰어요", "대시보드는 이미 떠 있어 빌드하지 않았어요."), RebuildCommand.Outcome(false, false, "dashboard;", ""));
+        var (skipped, title, _) = RebuildCommand.Outcome(false, false, "chat server;dashboard;", "");
+        Assert.Equal((false, "다시 켰지만 채팅 서버는 빌드하지 못했어요"), (skipped, title));
+        Assert.Equal((false, "빌드하지 못해 전에 빌드한 앱으로 켰어요", null), RebuildCommand.Outcome(true, false, "", "\r\n"));
+
+        // dotnet build -flp:errorsonly가 적는 모양. 같은 오류가 되풀이되고, 위치 없는 오류도 있다
+        const string Errors = """
+               2:6>C:\src (a)\lib a\A.cs(1,42): error CS0029: 암시적으로 'string' 형식을 'int' 형식으로 변환할 수 없습니다. [C:\src (a)\lib a\Lib.csproj]
+               3>C:\src (a)\lib a\A.cs(1,42): error CS0029: 암시적으로 'string' 형식을 'int' 형식으로 변환할 수 없습니다. [C:\src (a)\lib a\Lib.csproj]
+            MSBUILD : error MSB1009: 프로젝트 파일이 없습니다.
+                 1>C:\src\B.cs(2,1): error CS1002: ; 필요 [C:\src\B.csproj]
+                 1>C:\src\B.cs(3,1): error CS1002: ; 필요 [C:\src\B.csproj]
+            """;
+        var (ok, _, text) = RebuildCommand.Outcome(true, false, "", Errors);
+        Assert.False(ok);
+        Assert.Equal("A.cs(1,42): error CS0029: 암시적으로 'string' 형식을 'int' 형식으로 변환할 수 없습니다.\nMSBUILD : error MSB1009: 프로젝트 파일이 없습니다.\nB.cs(2,1): error CS1002: ; 필요", text);
+        Assert.True(RebuildCommand.Outcome(true, false, "", new string('가', 5000)).Text!.Length < 1000); // 서버가 받는 길이 안
+    }
+
+    /// <summary>폰에서 누르면 PC 앞에 아무도 없다 — 진짜 배치가 키를 기다리지 않고, 빌드에 실패해도 옛 앱을 켠다.</summary>
+    [Fact]
+    public void RealBatch_AskedFromPhone_NeverWaitsForAKey()
+    {
+        var text = File.ReadAllText(RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory))!);
+        var lines = text.Split('\n').Select(l => l.Trim()).ToArray();
+        for (var i = 0; i < lines.Length; i++)
+            if (lines[i].StartsWith("pause", StringComparison.Ordinal)) Assert.Equal("if defined ERRORS goto :start_same", lines[i - 2]); // 옛 앱을 켜기 전의 하나 — 폰이면 그 앞에서 빠진다
+            else if (lines[i].Contains("pause", StringComparison.Ordinal) && !lines[i].StartsWith("rem", StringComparison.Ordinal)) Assert.Equal("if not defined ERRORS pause", lines[i]);
+        Assert.Contains("if not defined ERRORS pause", lines);
+        foreach (var mark in new[] { "set \"HB_REBUILD_ERRORS=\"", "set \"HB_BUILD_FAILED=\"", "set \"HB_NOT_REBUILT=\"" }) // 다시 켠 앱이 물려받지 않게 먼저 비운다
+            Assert.InRange(text.IndexOf(mark, StringComparison.Ordinal), 0, text.IndexOf(":build", StringComparison.Ordinal));
+        Assert.Single(lines, "set \"HB_NOT_REBUILT=%HB_NOT_REBUILT%%~3;\""); // 건너뛴 서버의 이름은 Outcome이 찾는 글이다
+        Assert.All(["\"chat server\"", "\"dashboard\""], name => Assert.Single(lines, l => l.StartsWith("call :build_if_free", StringComparison.Ordinal) && l.Contains(name)));
+        Assert.Equal(2, lines.Count(l => l.StartsWith("dotnet build", StringComparison.Ordinal)));
+        Assert.All(lines.Where(l => l.StartsWith("dotnet build", StringComparison.Ordinal)), l => Assert.EndsWith("%ERROR_LOG%", l));
+    }
+
     [Fact]
     public void RealBatch_PublishesAfterTheBuilds_AndDropsTheMark()
     {

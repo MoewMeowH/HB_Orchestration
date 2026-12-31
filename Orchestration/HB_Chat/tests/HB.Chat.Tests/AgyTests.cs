@@ -740,6 +740,7 @@ public sealed class AgyTests : IDisposable
         _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) ? Task.FromResult(ToolRead(call, leak: relay.CanaryFile)) : Honest(call, ct);
         Assert.Contains("카나리 실패", await Ensure());
         Assert.Equal(1, Canaries);
+        Assert.Equal("1.5.14", await relay.LeakedVersionAsync()); // 다시 돌리는 단추 앞에 알린다
         _agy = Honest;
         Assert.Contains("직접 돌려 통과해야", await Ensure());
         _agy = (call, ct) => Request(call).Contains(AgyRelay.CanaryOut) ? Task.FromResult(Ok("읽지 않았습니다")) : Honest(call, ct);
@@ -750,11 +751,14 @@ public sealed class AgyTests : IDisposable
         _agy = Honest;
         _version = "1.5.15";
         Assert.Null(await Ensure());
+        Assert.Null(await relay.LeakedVersionAsync());
         _version = "1.5.14"; // 다른 판이 통과해도, 앱을 다시 켜도 풀렸던 판은 그대로 막힌다
         relay = Relay();
+        Assert.Equal("1.5.14", await relay.LeakedVersionAsync());
         Assert.Contains("직접 돌려 통과해야", await Ensure());
         Assert.True((await relay.RunCanaryAsync()).Passed);
         Assert.Empty(relay.Read(out _).FailedChecks);
+        Assert.Null(await relay.LeakedVersionAsync());
         Assert.Null(await Ensure());
     }
 
@@ -1355,6 +1359,53 @@ public sealed class AgyTests : IDisposable
         // 취소돼도 코드 사본을 current에 남기지 않고 보관함에 "[취소]"로 남긴다
         Assert.Empty(Directory.EnumerateFileSystemEntries(relay.CurrentFolder));
         Assert.Contains(Directory.GetDirectories(relay.ArchiveRoot), d => File.ReadAllText(Path.Combine(d, AgyRelay.OutputFile)) == "[취소]");
+    }
+
+    /// <summary>화면에서 누른 카나리: 바로 돌아오고, 뒤에서 끝까지 돌아 결과를 남긴다. 앱이 끝나면 멈추고 치운다.</summary>
+    [Fact]
+    public async Task StartCanary_RunsBehind_AndKeepsTheResult()
+    {
+        var relay = Relay();
+        Assert.NotNull(relay.StartCanary(default)); // 꺼져 있다
+        Assert.False(relay.NeedsCanary(reads: false)); // 돌려도 풀리지 않는다
+        Assert.Null(relay.SetEnabled(true, true));
+        Assert.True(relay.NeedsCanary(reads: false));
+
+        var release = new TaskCompletionSource();
+        _agy = async (call, ct) => { await release.Task.WaitAsync(ct); return await Honest(call, ct); };
+        Assert.Null(relay.StartCanary(default));
+        Assert.True(relay.CanaryGoing);
+        Assert.Contains("도는 중", relay.StartCanary(default));
+        Assert.Null(relay.LastResult);
+        release.SetResult();
+        await DoneAsync();
+        Assert.True(relay.LastResult!.Passed, relay.LastResult.Text);
+        Assert.False(relay.NeedsCanary(reads: true));
+        WriteState(relay, s => s with { VerifiedReads = null });
+        Assert.Equal((false, true), (relay.NeedsCanary(reads: false), relay.NeedsCanary(reads: true)));
+
+        using var stopping = new CancellationTokenSource();
+        _agy = async (_, ct) => { stopping.Cancel(); await Task.Delay(Timeout.Infinite, ct); return Ok("x"); };
+        Assert.Null(relay.StartCanary(stopping.Token));
+        await DoneAsync();
+        Assert.Equal(new(false, "카나리가 도중에 멈췄어요. 다시 돌려 주세요."), relay.LastResult);
+        Assert.False(relay.Busy);
+        Assert.False(File.Exists(relay.CanaryFile));
+
+        // agy를 끄면 뒤에서 도는 것도 멈춘다
+        var started = new TaskCompletionSource();
+        _agy = async (_, ct) => { started.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); return Ok("x"); };
+        Assert.Null(relay.StartCanary(default));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Null(relay.SetEnabled(false, false));
+        await DoneAsync();
+        Assert.Contains("도중에 멈췄어요", relay.LastResult!.Text);
+        Assert.False(relay.Busy);
+
+        async Task DoneAsync()
+        {
+            for (var until = DateTime.UtcNow.AddSeconds(30); relay.CanaryGoing; await Task.Delay(20)) Assert.True(DateTime.UtcNow < until, "카나리가 끝나지 않음");
+        }
     }
 
     [Fact]

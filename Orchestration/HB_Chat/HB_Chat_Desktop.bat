@@ -9,6 +9,8 @@ rem  If the desktop app is already running, this only brings its window to the f
 rem    <this>.bat --rebuild [app args] : close the running app (it asks if turns are running), build, start it again
 rem                 with the same args. The tray menu does this too. Do not run it from a chat room: it stops with the server.
 rem    HB_PUBLISH=1 in the environment (set by the tray menu "get the new version") : also publish the MCP server after the build.
+rem    HB_REBUILD_ERRORS=<file> in the environment (set when asked from the phone) : nobody is at the PC, so never wait for a key,
+rem                 and write the build errors to that file.
 rem  Desktop settings: %LOCALAPPDATA%\HB_Chat\desktop.json (optional). Server logs: %LOCALAPPDATA%\HB_Chat\logs.
 rem ============================================================================
 setlocal EnableExtensions
@@ -20,6 +22,15 @@ set "PUBLISH=%HB_PUBLISH%"
 set "HB_PUBLISH="
 rem Read by the app after an update: the screen could not be built, so it runs with the last good build.
 set "HB_SCREEN_FAILED="
+rem Read by the app after a rebuild asked from the phone: the build failed, so it runs with the last good build.
+set "HB_BUILD_FAILED="
+rem Read by the app too: the servers that were skipped because they were already running.
+set "HB_NOT_REBUILT="
+set "ERRORS=%HB_REBUILD_ERRORS%"
+set "HB_REBUILD_ERRORS="
+set "ERROR_LOG="
+if defined ERRORS set ERROR_LOG="-flp:errorsonly;logfile=%ERRORS%"
+if defined ERRORS del "%ERRORS%" >nul 2>nul
 set "CONFIGURATION=Release"
 if not defined CHAT_PORT set "CHAT_PORT=5290"
 if not defined DASH_PORT set "DASH_PORT=5280"
@@ -31,7 +42,7 @@ set "DESK_EXE=%~dp0src\HB.Chat.Desktop\bin\%CONFIGURATION%\net10.0-windows10.0.1
 where dotnet >nul 2>nul
 if errorlevel 1 (
     echo [ERROR] dotnet was not found on PATH. Install the .NET SDK first.
-    pause
+    if not defined ERRORS pause
     exit /b 1
 )
 
@@ -54,7 +65,7 @@ call :build_if_free "%DASH_PORT%" "%DASH_PROJ%" "dashboard"
 if errorlevel 1 goto :fail
 
 echo [Build] desktop app...
-dotnet build "%DESK_PROJ%" -c %CONFIGURATION% --nologo -v q
+dotnet build "%DESK_PROJ%" -c %CONFIGURATION% --nologo -v q %ERROR_LOG%
 if errorlevel 1 goto :fail
 
 rem The app starts even if this fails (an agent run is going on, ...): it tells that the publish is still to be done.
@@ -76,11 +87,13 @@ if not defined REBUILD goto :fail_end
 if not exist "%DESK_EXE%" goto :fail_end
 rem An app built before the React screen was the only one has no screen to show without it.
 if not exist "%~dp0src\HB.Chat\wwwroot\v2\index.html" goto :fail_end
+set "HB_BUILD_FAILED=1"
+if defined ERRORS goto :start_same
 echo 빌드에 실패했습니다. 아무 키나 누르면 전에 빌드한 앱을 켭니다.
 pause >nul
 goto :start_same
 :fail_end
-pause
+if not defined ERRORS pause
 exit /b 1
 
 rem A window app: only "start /wait" waits for it and passes its exit code on.
@@ -91,7 +104,7 @@ start "" /wait "%DESK_EXE%" --exit %*
 rem A crash gives a negative code, which "if errorlevel 1" would take as success.
 if not "%errorlevel%"=="0" (
     echo [ERROR] 앱이 끝나지 않아 멈췄습니다.
-    pause
+    if not defined ERRORS pause
     exit /b 1
 )
 rem Both ports: a server still closing would look "in use" and not be rebuilt.
@@ -106,6 +119,7 @@ rem The server is built first: a new screen on an old server would look as if sa
 powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -LocalPort %~1 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>nul
 if not errorlevel 1 (
     echo [Info] Port %~1 is in use - the %~3 seems to be running. Not rebuilding it; the desktop app will attach to it.
+    set "HB_NOT_REBUILT=%HB_NOT_REBUILT%%~3;"
     exit /b 0
 )
 if not exist "%~2" (
@@ -113,7 +127,7 @@ if not exist "%~2" (
     exit /b 1
 )
 echo [Build] %~3...
-dotnet build "%~2" -c %CONFIGURATION% --nologo -v q
+dotnet build "%~2" -c %CONFIGURATION% --nologo -v q %ERROR_LOG%
 if errorlevel 1 exit /b 1
 if "%~4"=="" exit /b 0
 call "%~4"

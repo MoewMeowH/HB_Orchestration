@@ -10,6 +10,8 @@
 
 /* 폰의 방 목록 아래 알림 단추 */
 .side-foot .error-line { order: 1; width: 100%; margin: 0; }
+/* 다시 빌드하고 켜기: 묻는 글 · 도는 중 · 결과는 단추들 위에 한 줄 통째로 */
+.rebuild { order: -1; width: 100%; margin: 0; padding-bottom: 6px; } .rebuild p { margin: 0 0 6px; } .rebuild .wrap { white-space: pre-line; }
 
 /* PC 설정의 등록 번호 */
 .pair-code { margin: 0 0 4px; font: 700 28px/1.3 var(--mono); letter-spacing: .06em; user-select: all; }

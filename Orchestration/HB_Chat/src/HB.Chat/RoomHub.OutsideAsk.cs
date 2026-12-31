@@ -45,6 +45,9 @@ public sealed partial class RoomHub
     public string? WhyNoOutsideGemini(string roomId) =>
         WhyNoOutsideReads(roomId) ?? (Agy is { } agy ? agy.WhyNotAsk(reads: OutsideReads(roomId) is not null) : "agy가 없어요.");
 
+    /// <summary>이 방에서 Gemini에 못 묻는 까닭이 카나리를 돌리면 풀리는 것인지.</summary>
+    public bool NeedsCanary(string roomId) => WhyNoOutsideReads(roomId) is null && Agy?.NeedsCanary(OutsideReads(roomId) is not null) == true;
+
     /// <summary>밖에 묻는다. 오류 문구, 받으면 null.</summary>
     /// <param name="codex">물을 Codex 모델 (비면 Codex 기본). null이면 Codex에는 묻지 않는다.</param>
     /// <param name="gemini">물을 Gemini 모델. null이면 Gemini에는 묻지 않는다.</param>

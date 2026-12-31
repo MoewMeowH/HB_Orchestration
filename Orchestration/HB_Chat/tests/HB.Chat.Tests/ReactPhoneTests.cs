@@ -100,7 +100,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         Assert.Equal(384, await phone.EvalAsync<int>($"document.querySelector('{List}').getBoundingClientRect().width"));
         Assert.Equal(("방 목록 · HB Chat · pc", false), (await phone.EvalAsync<string>("document.title"), await Seen(phone, ".shade")));
         await phone.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
-        Assert.Equal("알림 켜기|예약|부탁한 일|기록|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
+        Assert.Equal("알림 켜기|예약|부탁한 일|기록|다시 빌드|회사", await Texts(phone, ".side-foot > *")); // 휴지통 · 설정은 폰에서 막혔다
         Assert.DoesNotContain("고르기", await Texts(phone, ".list-tools"));
 
         await Click(phone, ".new-room");
@@ -139,6 +139,57 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await phone.WaitForAsync("[...document.querySelectorAll('.side-form .btn')].find(b => b.textContent === '설정 바꾸기').disabled && document.querySelector('.side-form [name=model]:enabled')?.value === 'sonnet'", "설정 바꿈");
         var room = App.Store.Get(id)!;
         Assert.Equal((true, true, "sonnet"), (room.Pinned, room.PlanNext, room.Model));
+        phone.AssertNoErrors();
+    }
+
+    /// <summary>다시 빌드하고 켜기: 한 번 더 눌러야 부탁하고, 결과는 확인을 누를 때까지 보인다.</summary>
+    [ReactFact]
+    public async Task Rebuild_AsksTwice_ThenShowsTheResultUntilSeen()
+    {
+        const string Foot = ".side-foot", Box = Foot + " > .rebuild";
+        using var desktop = new FakeDesktop(App, screen.Remote.RebuildSignal);
+        await using var phone = await PhoneAsync("/", Foot);
+        await phone.WaitForAsync($"document.querySelector('{Foot} > [title=\"다시 빌드하고 켜기\"]')", "단추");
+        await Click(phone, Foot + " > .btn", "다시 빌드");
+        await phone.WaitForAsync($"document.querySelector('{Box} .btn.primary')", "묻는 글");
+        await ReactOutsideAskTests.AssertFitsAsync(phone, Box);
+        await ReactOutsideAskTests.ShotAsync(phone, "rebuild-ask.png");
+        await Click(phone, Box + " .btn", "그만두기");
+        await phone.WaitForAsync($"!document.querySelector('{Box}')", "그만둠");
+        Assert.Equal(0, desktop.Asked);
+
+        await Click(phone, Foot + " > .btn", "다시 빌드");
+        await phone.WaitForAsync($"document.querySelector('{Box} .btn.primary')", "다시 물음");
+        await Click(phone, Box + " .btn.primary");
+        await phone.WaitForAsync($"document.querySelector('{Box}')?.textContent.startsWith('다시 빌드하는 중이에요')", "도는 중");
+        Assert.Equal(1, desktop.Asked);
+        Assert.False(await Seen(phone, Foot + " > [title=\"다시 빌드하고 켜기\"]"));
+
+        // 다시 켜진 서버에 붙으면 결과를 받지 못했어도 "하는 중"에 머물지 않는다
+        await phone.EvalAsync("""
+            (() => {
+              const real = window.fetch;
+              window.fetch = async (url, init) => {
+                const res = await real(url, init);
+                if (!window.other || !String(url).includes("handler=SideJson")) return res;
+                const side = await res.json();
+                return new Response(JSON.stringify({ ...side, rebuild: { started: "2027-01-01T00:00:00+09:00" } }), { headers: { "Content-Type": "application/json" } });
+              };
+              window.other = true;
+            })()
+            """);
+        var hub = App.Services.GetRequiredService<RoomHub>();
+        hub.TouchAll();
+        await phone.WaitForAsync($"document.querySelector('{Foot} > [title=\"다시 빌드하고 켜기\"]')", "다른 서버면 단추로");
+        await phone.EvalAsync("window.other = false");
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, await desktop.TellAsync("result", new { ok = false, title = "빌드하지 못해 전에 빌드한 앱으로 켰어요", text = "RoomHub.cs(12,3): error CS0029: 암시적으로 'string' 형식을 'int' 형식으로 변환할 수 없습니다.\nB.cs(2,1): error CS1002: ; 필요" }));
+        await phone.WaitForAsync($"document.querySelector('{Box} .warn-text')?.textContent === '빌드하지 못해 전에 빌드한 앱으로 켰어요'", "결과");
+        await ReactOutsideAskTests.AssertFitsAsync(phone, Box);
+        await ReactOutsideAskTests.ShotAsync(phone, "rebuild-failed.png");
+        await phone.EvalAsync("window.before = 1");
+        await Click(phone, Box + " .btn", "확인");
+        await phone.WaitForAsync($"!window.before && document.querySelector('{Foot} > [title=\"다시 빌드하고 켜기\"]') && !document.querySelector('{Box}')", "새로 연 화면");
         phone.AssertNoErrors();
     }
 
@@ -210,7 +261,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await using var wide = await PhoneAsync("/", ".card-form", 1100);
         Assert.True(await Seen(wide, List));
         await wide.WaitForAsync("document.querySelector('.side-foot > .btn')", "알림 단추");
-        Assert.Equal("알림 켜기|예약|부탁한 일|기록|회사", await Texts(wide, ".side-foot > *"));
+        Assert.Equal("알림 켜기|예약|부탁한 일|기록|다시 빌드|회사", await Texts(wide, ".side-foot > *"));
         wide.AssertNoErrors();
     }
 

@@ -357,7 +357,9 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             if (!telemetryOff) return "agy /config에서 Enable Telemetry(학습)를 끄고, 껐다고 확인 칸을 체크해야 켤 수 있어요.";
             if (WhyBadRelay() is { } why) return why;
         }
-        return Update(s => s with { Enabled = enabled, TelemetryOffAt = enabled ? s.TelemetryOffAt ?? DateTimeOffset.Now : s.TelemetryOffAt });
+        var error = Update(s => s with { Enabled = enabled, TelemetryOffAt = enabled ? s.TelemetryOffAt ?? DateTimeOffset.Now : s.TelemetryOffAt });
+        if (error is null && !enabled) lock (_gate) _ = _canary?.CancelAsync(); // 뒤에서 도는 카나리도 멈춘다
+        return error;
     }
 
     /// <summary>agy를 띄울 수 없는 까닭 (켜기 · 폴더 · agy · 중계 설정 파일 — 카나리도 이 조건으로 돌므로 판 확인은 보지 않는다).</summary>
@@ -538,7 +540,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public async Task<(bool Passed, string Message)> RunCanaryAsync(CancellationToken ct = default)
     {
-        if (!await _busy.WaitAsync(0, ct)) return (false, "agy 실행이 도는 중이에요 — 끝난 뒤 하세요.");
+        if (!await _busy.WaitAsync(0, ct)) return (false, RunGoing);
         try
         {
             var (end, message) = await CanaryAsync(ct);
@@ -546,6 +548,51 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         }
         finally { _busy.Release(); }
     }
+
+    private CancellationTokenSource? _canary;
+
+    /// <summary>카나리를 뒤에서 돌리기 시작한다 — 누른 화면을 떠나도 끝까지 돌고(agy를 끄면 멈춘다), 결과는 <see cref="LastResult"/>에 남는다. 시작하지 못한 까닭, 시작했으면 null.</summary>
+    /// <param name="stopping">앱이 끝날 때 — agy를 끝내고 카나리 파일을 치운다.</param>
+    public string? StartCanary(CancellationToken stopping)
+    {
+        if (WhyNotUsable() is { } why) return why;
+        CancellationTokenSource canary;
+        lock (_gate)
+        {
+            if (CanaryGoing || Busy) return RunGoing;
+            _canary = canary = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var (passed, message) = await RunCanaryAsync(canary.Token);
+                LastResult = new(passed, message);
+            }
+            catch (OperationCanceledException) { LastResult = new(false, "카나리가 도중에 멈췄어요. 다시 돌려 주세요."); }
+            catch (Exception ex) { LastResult = new(false, "카나리를 끝내지 못했어요: " + ex.Message); }
+            finally
+            {
+                lock (_gate) _canary = null;
+                canary.Dispose();
+            }
+        }, CancellationToken.None);
+        return null;
+    }
+
+    /// <summary><see cref="StartCanary"/>로 시작한 카나리가 도는 중인지.</summary>
+    public bool CanaryGoing => _canary is not null;
+
+    /// <summary>앱을 켠 뒤 <see cref="StartCanary"/>로 돌린 마지막 카나리의 결과.</summary>
+    public CanaryNote? LastResult { get; private set; }
+
+    public sealed record CanaryNote(bool Passed, string Text);
+
+    /// <summary>지금 agy가 전에 카나리에서 막은 것이 풀린 판이면 그 판 — 다시 돌리기 전에 알린다.</summary>
+    public async Task<string?> LeakedVersionAsync() =>
+        (LastVersion ?? await VersionAsync()) is { } version && Read(out _).FailedChecks.Contains(CheckKey(version)) ? version : null;
+
+    private const string RunGoing = "agy 실행이 도는 중이에요 — 끝난 뒤 하세요.";
 
     /// <summary>
     /// RND 사이클이 run_mode를 부르기 직전: 지금 agy가 확인되지 않았으면 카나리를 스스로 돌리고 끝나기를 기다린다 (agy는 스스로 올라가는데 사용자는 자리에 없다).

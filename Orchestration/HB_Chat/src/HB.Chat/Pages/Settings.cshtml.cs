@@ -52,17 +52,11 @@ public sealed partial class SettingsModel(
         return Redirect("/Settings?done=agy-checked#agy");
     }
 
-    /// <summary>카나리 실행: 앱이 agy를 여섯 번 띄워 바로 판정한다 (몇 분).</summary>
-    public async Task<IActionResult> OnPostAgyCanary()
+    /// <summary>카나리 실행: 앱이 뒤에서 agy를 여섯 번 띄워 판정한다 (몇 분). 화면을 떠나도 끝까지 돈다.</summary>
+    public IActionResult OnPostAgyCanary([FromServices] IHostApplicationLifetime app)
     {
-        string message;
-        // 기다리다 페이지를 떠나면 agy를 끝낸다 — 카나리 파일은 RunCanaryAsync가 정리한다
-        bool passed;
-        try { (passed, message) = await agy.RunCanaryAsync(HttpContext.RequestAborted); }
-        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { return new EmptyResult(); }
-        AgyMessage = message;
-        AgyFailed = !passed;
-        return Page();
+        Error = agy.StartCanary(app.ApplicationStopping);
+        return Error is null ? Redirect("/Settings?done=agy-canary#agy") : Page();
     }
 
     public IActionResult OnPostAgyClearCurrent()
@@ -78,10 +72,6 @@ public sealed partial class SettingsModel(
         if (Error is null) return Redirect("/Settings?done=agy-archive#agy");
         return Page();
     }
-
-    /// <summary>카나리 판정 결과 (그 POST에서 바로 그린다).</summary>
-    public string? AgyMessage { get; private set; }
-    public bool AgyFailed { get; private set; }
 
     // ---- Codex: 켤 수 있는 작업 폴더 · 실행 파일 · 이 계정 모델 ----
 
@@ -284,6 +274,7 @@ public sealed partial class SettingsModel(
         "remote-linked" => "연동했어요.",
         "remote-unlinked" => $"연동을 껐어요. {LinkNote}".TrimEnd(),
         "cli-checked" => "CLI 버전을 확인했어요.",
+        "agy-canary" => "카나리를 돌리고 있어요 — 이 화면을 떠나도 끝까지 돌아요.",
         "agy-on" => "agy를 켰어요 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙어요. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
         "agy-off" => "agy를 껐어요 — 다음 실행부터 도구 · 안내가 빠져요.",
         "agy-checked" => "agy 판과 설정을 다시 봤어요.",

@@ -4,6 +4,7 @@ import { errorText, post } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
+import { asksCanary, Canary } from "./Canary";
 import { sameQuote, type Quote } from "./draft";
 import { LiveText } from "./LiveText";
 
@@ -37,10 +38,11 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
   const [fresh, setFresh] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canary, setCanary] = useState(false); // 여기서 카나리를 통과했다 — 까닭이 사라져도 통과했다는 글은 남긴다
   const box = useRef<HTMLTextAreaElement>(null);
   const touch = useMedia("(pointer: coarse)"); // 본 입력칸과 같게 — 폰에서 Enter는 줄바꿈
-  const { data: choices, error: choicesError } = useRoomJson<OutsideChoicesJson>(room, "OutsideChoices", shown, opened);
-  const { data: gemini, error: geminiError } = useRoomJson<OutsideGeminiJson>(room, "OutsideGemini", shown && !!choices && !choices.geminiOff, opened); // 처음에는 몇 초 걸린다
+  const { data: choices, error: choicesError, reload: reloadChoices } = useRoomJson<OutsideChoicesJson>(room, "OutsideChoices", shown, opened);
+  const { data: gemini, error: geminiError, reload: reloadGemini } = useRoomJson<OutsideGeminiJson>(room, "OutsideGemini", shown && !!choices && !choices.geminiOff, opened); // 처음에는 몇 초 걸린다
   useEffect(() => { if (opened) box.current?.focus(); }, [opened]);
 
   useImperativeHandle(ref, () => ({
@@ -146,6 +148,7 @@ export function OutsideAsk({ ref, room, onSent }: { ref: Ref<OutsideAskHandle>; 
       {codexOff && <div className="muted note">Codex에는 지금 물을 수 없어요: {codexOff}</div>}
       {toCodex && choices.codexPersonal && <div className="muted note">Codex에는 이 PC의 Codex에 적어 둔 개인 지침도 같이 나가요.</div>}
       {geminiOff && <div className="muted note">Gemini에는 지금 물을 수 없어요: {geminiOff}</div>}
+      {(asksCanary(geminiOff) || canary) && <Canary room={room} onPassed={() => { setCanary(true); reloadChoices(); reloadGemini(); }} />}
       {(error ?? choicesError) && <div className="error-line" role="alert">{error ?? choicesError}</div>}
     </form>
   );

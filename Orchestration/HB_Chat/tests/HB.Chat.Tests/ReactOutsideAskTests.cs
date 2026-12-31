@@ -65,6 +65,61 @@ public sealed class ReactOutsideAskTests(OutsideApp outside, ChatBrowser browser
         }
     }
 
+    /// <summary>카나리를 돌리라는 까닭이면 그 자리에서 돌린다 — 화면을 떠났다 와도 도는 중과 결과가 보인다.</summary>
+    [ReactFact]
+    public async Task Canary_RunsFromTheAskBox()
+    {
+        using var old = ChatApp.WithAgy();
+        OutsideApp.Allow(old, "ws");
+        var state = Path.Combine(old.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.DataFolder, "agy.json");
+        var passed = File.ReadAllText(state);
+        File.WriteAllText(state, passed.Replace(AgyRelay.Scheme, "old-check"));
+        var release = new TaskCompletionSource();
+        old.AgyTurn = async (_, ct) => await release.Task.WaitAsync(ct);
+        old.AgyRun = ct => release.Task.WaitAsync(ct);
+        var room = old.Room("카나리 방", ChatApp.User("질문", 0), ChatApp.Conductor("답", 1));
+        async Task<ChatPage> BoxAsync()
+        {
+            var page = await browser.OpenAsync(old.NewUrl($"/Room/{room.Id}"), 384, 800, ".ask-out");
+            await ClickAsync(page, ".ask-out");
+            return page;
+        }
+        await using (var page = await BoxAsync())
+        {
+            await page.WaitForAsync($"[...document.querySelectorAll('{Box} .btn')].some(b => b.textContent.startsWith('카나리 돌리기'))", "단추");
+            await AssertFitsAsync(page, Box);
+            await ShotAsync(page, "canary-ask.png");
+            await ClickAsync(page, Box + " .btn", "카나리 돌리기 (몇 분)");
+            await page.WaitForAsync($"document.querySelector('{Box}').textContent.includes('카나리를 돌리고 있어요')", "도는 중");
+            page.AssertNoErrors();
+        }
+        await using (var page = await BoxAsync())
+        {
+            await page.WaitForAsync($"document.querySelector('{Box}').textContent.includes('카나리를 돌리고 있어요')", "도는 중");
+            await page.EvalAsync("""
+                (() => {
+                  const real = window.fetch;
+                  window.canary = { needed: true, going: false, passed: true, text: "통과 — 폴더 읽기는 확인하지 못했어요", leaked: "1.5.14" };
+                  window.fetch = async (url, init) => String(url).includes("handler=CanaryJson") ? new Response(JSON.stringify(window.canary), { headers: { "Content-Type": "application/json" } }) : real(url, init);
+                })()
+                """);
+            await page.WaitForAsync($"document.querySelector('{Box} .note .err')?.textContent.includes('폴더 읽기는')", "통과했어도 이 방에서는 아직 못 묻는다");
+            Assert.True(await page.EvalAsync<bool>($"[...document.querySelectorAll('{Box} .note .err')].some(e => e.textContent.includes('agy(1.5.14)'))")); // 막은 것이 풀렸던 판이면 돌리기 전에 안다
+            await page.EvalAsync("window.canary.needed = false");
+            await ClickAsync(page, Box + " .btn", "카나리 돌리기 (몇 분)");
+            await page.WaitForAsync($"document.querySelector('{Box}').textContent.includes('이제 물을 수 있어요')", "통과");
+        }
+        await using var again = await BoxAsync();
+        await again.WaitForAsync($"document.querySelector('{Box}').textContent.includes('카나리를 돌리고 있어요')", "떠났다 와도 도는 중");
+        release.SetResult();
+        await again.WaitForAsync($"document.querySelector('{Box} .note .err') && [...document.querySelectorAll('{Box} .btn')].some(b => b.textContent.startsWith('카나리 돌리기'))", "실패한 까닭과 다시 돌리기"); // 가짜 agy는 카나리를 통과하지 못한다
+        await ShotAsync(again, "canary-failed.png");
+        again.AssertNoErrors();
+        await using var later = await BoxAsync();
+        await later.WaitForAsync($"document.querySelector('{Box} .note .err')", "떠났다 와도 실패한 까닭");
+        later.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Off_NoWayToAsk()
     {

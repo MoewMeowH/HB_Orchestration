@@ -102,9 +102,8 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal("light", (string)(await GetAsync("/Settings?handler=GeneralJson"))["theme"]!);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Theme", ("theme", "없는테마"))).StatusCode);
 
-        // 돌리기는 했는데 결과가 실패면 200이어도 실패로 알린다 (꺼진 agy의 카나리)
-        var canary = JsonNode.Parse(await (await PostAsync("/Settings?handler=AgyCanary")).Content.ReadAsStringAsync())!;
-        Assert.True((bool)canary["failed"]! && ((string)canary["text"]!).Length > 0);
+        // 꺼진 agy의 카나리는 시작하지 않는다
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=AgyCanary")).StatusCode);
         // 휴지통을 보는 사이 지워진 방은 되살린 것으로 답하지 않는다
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/?handler=Restore", ("id", "0123456789ab"))).StatusCode);
 

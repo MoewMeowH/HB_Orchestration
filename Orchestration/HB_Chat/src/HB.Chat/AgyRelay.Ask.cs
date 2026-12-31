@@ -38,6 +38,9 @@ public sealed partial class AgyRelay
         ?? (Read(out _).VerifiedVersion is { } verified ? WhyNotChecked(LastVersion ?? verified) : "agy가 아직 카나리를 통과하지 않았어요 — 설정 → 연결 → agy에서 카나리 실행.")
         ?? (reads ? WhyNotReads() : null);
 
+    /// <summary>카나리를 돌리면 풀릴 까닭으로 못 묻는지 — 꺼짐 · 설정 검사처럼 돌려도 그대로인 것은 아니다.</summary>
+    public bool NeedsCanary(bool reads) => WhyNotUsable(create: false) is null && Check().Ok && WhyNotAsk(reads: reads) is not null;
+
     private string? WhyNotReads() => Read(out _).VerifiedReads == ReadScheme ? null
         : "파일 읽기를 켠 폴더에서 Gemini에 물으려면 카나리가 폴더 읽기도 확인해야 해요 — 설정 → 연결 → agy에서 카나리 실행.";
 

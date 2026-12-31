@@ -20,9 +20,9 @@ public sealed class ReactTypesTests
         var want = TsTypes.Write(typeof(LiveEvent), typeof(RoomRow), typeof(ChangesJson), typeof(ChangeDiffJson), typeof(AnswerChangesJson), typeof(AnswerDiffJson),
             typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(OpinionsJson), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson), typeof(SubRoomsJson), typeof(SubWaitJson), typeof(SubPickJson),
             typeof(MessagesJson), typeof(UndoPreview), typeof(UndoOutcome), typeof(ShownDocJson), typeof(LiveHtmlJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson), typeof(WorkFoldersJson), typeof(AttachedJson), typeof(QuickDeletedJson),
-            typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson), typeof(SchedulesJson), typeof(ScheduleNextJson), typeof(RoomTodosJson), typeof(AllTodosJson),
+            typeof(PostedJson), typeof(SideJson), typeof(RebuildStopsJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson), typeof(SchedulesJson), typeof(ScheduleNextJson), typeof(RoomTodosJson), typeof(AllTodosJson),
             typeof(RunListJson), typeof(CallJson), typeof(RunFileTextJson), typeof(VerdictsJson),
-            typeof(SettingsSummaryJson), typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(RemoteJson), typeof(RemotePlanJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson), typeof(ShortcutsJson), typeof(BrowserPickJson), typeof(OutsideChoicesJson), typeof(OutsideGeminiJson));
+            typeof(SettingsSummaryJson), typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(RemoteJson), typeof(RemotePlanJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson), typeof(ShortcutsJson), typeof(BrowserPickJson), typeof(OutsideChoicesJson), typeof(OutsideGeminiJson), typeof(CanaryJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
