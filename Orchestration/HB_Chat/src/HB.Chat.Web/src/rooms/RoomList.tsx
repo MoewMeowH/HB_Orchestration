@@ -99,7 +99,7 @@ export function RoomList(p: ListProps) {
         {phone && <Notices />}
         <a href="/?schedule=1" title="정해 둔 때에 저절로 하는 일" onClick={link}><Icon name="clock" size={14} />예약</a>
         <a href="/?todos=1" title="지휘자들이 부탁해 둔 일 모두 보기" onClick={link}><Icon name="todos" size={14} />부탁한 일</a>
-        <a href="/Runs" title="외부 에이전트 실행과 지휘자 판정" onClick={link}><Icon name="runs" size={14} />기록</a>
+        <a href="/Runs" title="외부 에이전트 실행 · 지휘자 판정 · Claude 세션" onClick={link}><Icon name="runs" size={14} />기록</a>
         {phone && side?.rebuild && <Rebuild {...side.rebuild} />}
         {!phone && <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>}
         {!phone && <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>}

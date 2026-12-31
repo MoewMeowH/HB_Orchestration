@@ -39,12 +39,17 @@ public sealed class RoomContextService(IOptions<RecordReadOptions> options, Chat
     /// <summary>활성 방, 많이 찬 순.</summary>
     public IReadOnlyList<RoomContext> Active()
     {
-        var since = DateTimeOffset.Now - ActiveWindow;
-        var list = Rooms().Where(r => !r.Deleted && (r.Running || r.LastRunAt >= since))
-            .OrderByDescending(r => r.At).Take(MaxRooms).ToArray();
+        var list = ActiveRooms();
         var result = new RoomContext[list.Length];
         Parallel.For(0, list.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => result[i] = Of(list[i]));
         return [.. result.OrderByDescending(r => r.Fill)];
+    }
+
+    /// <summary>활성 방의 목록만 (기록은 읽지 않는다), 최근 순. 하나씩 <see cref="Find"/>로 읽어 갈 때 쓴다.</summary>
+    public ChatAppRoomState[] ActiveRooms()
+    {
+        var since = DateTimeOffset.Now - ActiveWindow;
+        return [.. Rooms().Where(r => !r.Deleted && (r.Running || r.LastRunAt >= since)).OrderByDescending(r => r.At).Take(MaxRooms)];
     }
 
     /// <summary>방 목록에 있는 방만 연다. 없으면 null.</summary>

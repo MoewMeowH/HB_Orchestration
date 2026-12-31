@@ -22,6 +22,7 @@ public sealed class ReactTypesTests
             typeof(MessagesJson), typeof(UndoPreview), typeof(UndoOutcome), typeof(ShownDocJson), typeof(LiveHtmlJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson), typeof(WorkFoldersJson), typeof(AttachedJson), typeof(QuickDeletedJson),
             typeof(PostedJson), typeof(SideJson), typeof(RebuildStopsJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson), typeof(SchedulesJson), typeof(ScheduleNextJson), typeof(RoomTodosJson), typeof(AllTodosJson),
             typeof(RunListJson), typeof(CallJson), typeof(RunFileTextJson), typeof(VerdictsJson),
+            typeof(SessionListJson), typeof(SessionOfRunJson), typeof(SessionJson), typeof(SessionChatJson), typeof(AgentResultsJson), typeof(AgentTextJson), typeof(ContextUseJson),
             typeof(SettingsSummaryJson), typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(RemoteJson), typeof(RemotePlanJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson), typeof(ShortcutsJson), typeof(BrowserPickJson), typeof(OutsideChoicesJson), typeof(OutsideGeminiJson), typeof(CanaryJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {

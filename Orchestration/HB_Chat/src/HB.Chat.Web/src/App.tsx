@@ -26,8 +26,8 @@ function placeInUrl(): Place {
   const room = /^\/Room\/([^/]+)/i.exec(location.pathname)?.[1];
   const { hash } = location;
   if (room) return { view: "room", room, hash };
-  const [, page, call] = /^\/(Runs|Verdicts)(?:\/([^/]+))?\/?$/i.exec(location.pathname) ?? [];
-  if (page) return { view: "records", room: null, hash, tab: page.toLowerCase() === "runs" ? "runs" : "verdicts", call: call ?? null, query: location.search };
+  const [, page, id] = /^\/(Runs|Verdicts|Sessions)(?:\/([^/]+))?\/?$/i.exec(location.pathname) ?? [];
+  if (page) return { view: "records", room: null, hash, tab: page.toLowerCase() as RecordsPlace["tab"], id: id ?? null, query: location.search };
   const query = new URLSearchParams(location.search);
   const asks = (name: string) => ["1", "true"].includes(query.get(name) ?? "");
   return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : asks("trash") ? "trash" : asks("schedule") ? "schedule" : asks("todos") ? "todos" : "home", room: null, hash, workspace: query.get("workspace") };
@@ -141,6 +141,7 @@ export function App() {
     { id: "schedule", name: "예약 작업", icon: "clock", run: () => leave("/?schedule=1") },
     { id: "todos", name: "부탁한 일 모두 보기", icon: "todos", run: () => leave("/?todos=1") },
     { id: "records", name: "외부 실행 · 판정 기록", icon: "runs", run: () => leave("/Runs") },
+    { id: "sessions", name: "Claude 세션 기록", icon: "runs", run: () => leave("/Sessions") },
     ...(phone ? [] : [
       { id: "settings", name: "설정", icon: "settings" as const, run: () => leave("/Settings") },
       { id: "trash", name: "휴지통", icon: "trash" as const, run: () => leave("/?trash=1") },

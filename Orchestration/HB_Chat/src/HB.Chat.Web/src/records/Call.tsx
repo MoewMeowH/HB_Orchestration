@@ -8,7 +8,7 @@ import { inApp, phone, roomPage, type Go } from "../shared/nav";
 import { useJson } from "../shared/useRoomJson";
 import { followDocLink } from "../side/docLinks";
 import { Lines } from "../side/FileBody";
-import { callUrl, Fold, Raw, took, VerdictLine } from "./parts";
+import { callUrl, Fact, Fold, Raw, took, VerdictLine } from "./parts";
 
 interface Props { id: string; query: string; list: string; rooms: RoomRow[] | null; go: Go }
 
@@ -47,6 +47,7 @@ function Detail({ c, query, go }: { c: CallJson; query: string; go: Go }) {
         <Fact name="출력">{amount(c.out)}{c.reasoning != null && <span className="muted"> 추론 {tokens(c.reasoning)}</span>}</Fact>
         <Fact name="폴더"><span title={c.folder ?? undefined}>{c.project}</span></Fact>
       </dl>
+      {c.runId && <p><a href={`/Sessions?run=${c.runId}`} onClick={inApp(go)}>이 실행을 부른 세션</a></p>}
       {c.estimate && <p className="muted">{c.estimate}</p>}
       {c.warnings.length > 0 && <div className="callout" role="note">{c.warnings.map((w, i) => <p key={i}>{w}</p>)}</div>}
       {c.reason && <Part title="부른 까닭"><p className="wrap">{c.reason}</p></Part>}
@@ -95,7 +96,6 @@ function Detail({ c, query, go }: { c: CallJson; query: string; go: Go }) {
   );
 }
 
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="call-part"><h3>{title}</h3>{children}</section>;
 
 function Files({ title, files, url }: { title: string; files: RunFileJson[]; url: (handler: string) => string }) {

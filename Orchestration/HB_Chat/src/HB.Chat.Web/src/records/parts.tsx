@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RunVerdictJson } from "../api-types";
 import { inApp, type Go } from "../shared/nav";
 import { useJson } from "../shared/useRoomJson";
@@ -24,6 +24,26 @@ export function useKeepFresh(active: boolean, reload: () => void) {
   }, [active, reload]);
 }
 
+/** 다 읽지 않은 동안 1초 뒤에 다시 받는다. data는 앞에 받은 것 — 새로 받을 때마다 다시 잰다. 그때 가려져 있었거나 받지 못했으면 5초마다. */
+export function usePollWhile(waiting: boolean, data: unknown, reload: () => void) {
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => { if (!document.hidden) reload(); };
+    const [soon, later] = [setTimeout(again, 1000), setInterval(again, 5000)];
+    return () => { clearTimeout(soon); clearInterval(later); };
+  }, [waiting, data, reload]);
+}
+
+/** 상세를 보는 동안 목록을 숨겨 두었다가(box를 단 칸), 돌아오면 보던 자리로. open은 목록에서 상세를 열 때 쓴다. */
+export function useKeptPlace(away: boolean, go: Go) {
+  const box = useRef<HTMLDivElement>(null);
+  const left = useRef(0); // 상세를 열 때 목록이 내려가 있던 만큼
+  const page = () => box.current!.closest(".page")!;
+  useLayoutEffect(() => { page().scrollTop = away ? 0 : left.current; }, [away]);
+  const open: Go = (to) => { left.current = page().scrollTop; go(to); };
+  return { box, open };
+}
+
 /** 하나를 고르는 단추 줄. */
 export function Pick<T extends string>({ label, options, value, onPick }: { label: string; options: readonly (readonly [T, string])[]; value: string; onPick: (value: T) => void }) {
   return (
@@ -33,16 +53,19 @@ export function Pick<T extends string>({ label, options, value, onPick }: { labe
   );
 }
 
-/** 접어 두는 칸. 처음 펼칠 때 내용을 만든다 — 큰 글은 그때 받는다. */
-export function Fold({ title, note, children }: { title: ReactNode; note?: ReactNode; children: ReactNode }) {
-  const [seen, setSeen] = useState(false);
+/** 접어 두는 칸 (open이면 펴 두고 시작한다). 처음 펼칠 때 내용을 만든다 — 큰 글은 그때 받는다. */
+export function Fold({ title, note, open = false, children }: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
+  const [seen, setSeen] = useState(open);
+  const [first] = useState(open);
   return (
-    <details className="rec-fold" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+    <details className="rec-fold" open={first} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
       <summary><b>{title}</b>{note && <span className="muted"> {note}</span>}</summary>
       {seen && <div className="rec-fold-in">{children}</div>}
     </details>
   );
 }
+
+export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 
 /** 서버가 JSON 글로 주는 원문. */
 export function Raw({ url }: { url: string }) {

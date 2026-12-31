@@ -356,6 +356,8 @@ public sealed class RoomStore
     private List<Room> _rooms = [];
     /// <summary>디스크에 있는 rooms.json 내용 — 다음 저장 때 .prev가 된다. 아직 파일이 없으면 null.</summary>
     private string? _saved;
+    /// <summary>빠른 질문이 쓰다 버린 세션 ID (지운 방 · 되돌리며 치운 기록). 기록 파일이나 서브에이전트 결과가 남아 있을 수 있다.</summary>
+    private IReadOnlyList<string> _goneQuick = [];
 
     public string? LoadError { get; }
 
@@ -391,6 +393,7 @@ public sealed class RoomStore
             else if (read.State == JsonState.Missing) LoadError = MarkLost();
         }
         _rooms = [.. (read.Value?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
+        _goneQuick = read.Value?.GoneQuickSessions ?? [];
         if (read.Value is not null) _saved = Serialize();
         BrokenCopy = LatestBrokenCopy();
     }
@@ -477,6 +480,12 @@ public sealed class RoomStore
         lock (_lock) return _rooms.FirstOrDefault(r => r.Id == id);
     }
 
+    /// <summary>빠른 질문의 모든 세션 ID — 되돌리기 전 것과, 이미 지운 빠른 질문의 것까지.</summary>
+    public HashSet<string> QuickSessions()
+    {
+        lock (_lock) return _rooms.Where(r => r.Quick).SelectMany(r => r.Sessions).Concat(_goneQuick).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>그 작업 폴더의 새 방이 끈 채 시작하는 기본 연결.</summary>
     public IReadOnlyList<string> StartOff(string workspace) => _startOff?.Invoke(workspace) ?? [];
 
@@ -531,15 +540,16 @@ public sealed class RoomStore
             ThrowIfBroken();
             var i = _rooms.FindIndex(r => r.Id == id);
             if (i < 0) return null;
-            var before = _rooms[i];
+            var (before, gone) = (_rooms[i], _goneQuick);
             _rooms[i] = change(before) with { Id = id };
+            if (before.Quick && _rooms[i].Quick) _goneQuick = [.. gone.Union(before.Sessions).Except(_rooms[i].Sessions)];
             try
             {
                 Save();
             }
             catch
             {
-                _rooms[i] = before; // 메모리와 디스크가 어긋나지 않게.
+                (_rooms[i], _goneQuick) = (before, gone); // 메모리와 디스크가 어긋나지 않게.
                 throw;
             }
             return _rooms[i];
@@ -575,9 +585,10 @@ public sealed class RoomStore
         lock (_lock)
         {
             ThrowIfBroken();
-            var before = _rooms;
+            var (before, gone) = (_rooms, _goneQuick);
             var removed = _rooms.Where(remove).Select(r => r.Id).ToList();
             if (removed.Count == 0) return [];
+            _goneQuick = [.. gone.Union(before.Where(r => r.Quick && removed.Contains(r.Id)).SelectMany(r => r.Sessions))];
             _rooms = [.. _rooms.Where(r => !removed.Contains(r.Id))];
             try
             {
@@ -585,7 +596,7 @@ public sealed class RoomStore
             }
             catch
             {
-                _rooms = before;
+                (_rooms, _goneQuick) = (before, gone);
                 throw;
             }
             return removed;
@@ -609,12 +620,14 @@ public sealed class RoomStore
         _saved = text;
     }
 
-    private string Serialize() => _file.Serialize(new RoomFile { Rooms = _rooms });
+    private string Serialize() => _file.Serialize(new RoomFile { Rooms = _rooms, GoneQuickSessions = _goneQuick.Count > 0 ? _goneQuick : null });
 
     private sealed class RoomFile
     {
         public int Version { get; set; } = 1;
         public List<Room> Rooms { get; set; } = [];
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? GoneQuickSessions { get; set; }
     }
 
     /// <summary>새 방 ID (12자 소문자 16진).</summary>

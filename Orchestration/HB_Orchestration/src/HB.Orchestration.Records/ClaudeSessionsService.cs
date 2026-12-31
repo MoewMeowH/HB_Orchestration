@@ -68,6 +68,28 @@ public sealed class ClaudeSessionsService(IOptions<RecordReadOptions> options, I
         return files.Count;
     }
 
+    /// <summary>세션 기록 파일 하나 (내용은 읽지 않은 것).</summary>
+    public sealed record SessionFile(string Path, long Bytes, DateTime WriteUtc)
+    {
+        public string SessionId => System.IO.Path.GetFileNameWithoutExtension(Path);
+    }
+
+    /// <summary>한 파일씩 읽어 가며 보이는 화면용: 기록 파일만, 최근 수정 순. Error는 폴더를 읽지 못한 까닭.</summary>
+    public (IReadOnlyList<SessionFile> Files, string? Error) Files()
+    {
+        var root = Root;
+        if (!Directory.Exists(root)) return ([], "폴더가 없습니다");
+        try { return ([.. ListFiles(root).Select(f => new SessionFile(f.FullName, SafeLength(f), SafeWrite(f))).OrderByDescending(f => f.WriteUtc)], null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ([], $"{ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    /// <summary>이미 읽은 요약. 그 뒤로 파일이 바뀌었으면 Fresh가 false, 읽은 적이 없으면 null.</summary>
+    public (TranscriptSummary Summary, bool Fresh)? Known(SessionFile file) => !_cache.TryGetValue(file.Path, out var hit) ? null
+        : (hit.Summary, hit.WriteUtc > file.WriteUtc || (hit.WriteUtc == file.WriteUtc && hit.Length == file.Bytes));
+
+    /// <summary>그 파일 하나만 읽는다 (바뀌지 않았으면 읽어 둔 것).</summary>
+    public TranscriptSummary ReadOne(SessionFile file) => Read(new FileInfo(file.Path));
+
     private static List<FileInfo> ListFiles(string root) =>
         Directory.Exists(root)
             ? Directory.EnumerateDirectories(root)

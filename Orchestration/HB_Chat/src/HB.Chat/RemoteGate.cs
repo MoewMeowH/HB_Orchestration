@@ -39,6 +39,7 @@ public sealed class RemoteGate : IPageFilter
             "Settings", "Rename", "Pin", "PlanNext", "EndRest", "Continue", "Reserve", "Unreserve", "DismissCut", "TodoSet", "TodoTell", "TodoRun", "TodoStop"),
         .. Handlers("/Runs", "Get", "ListJson", "CallJson", "Prompt", "Answer", "Source", "FileJson", "Image"),
         .. Handlers("/Verdicts", "Get", "VerdictsJson"),
+        .. Handlers("/Sessions", "Get", "ListJson", "RunJson", "DetailJson", "ChatJson", "AgentsJson", "AgentJson", "MissingJson", "ContextsJson", "ContextJson"),
     ];
 
     /// <summary>지문으로 들어오기 전에도 주는 것: 화면을 그리는 코드 · 알림을 띄우는 코드 · 앱 정보와 아이콘. 화면 틀은 <see cref="IsOpenBeforeLogin"/>, 자료는 하나도 없다.</summary>
@@ -206,8 +207,9 @@ public sealed class RemoteGate : IPageFilter
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
     private static bool Under(PathString folder, PathString path) => path.StartsWithSegments(folder, out var rest) && rest.HasValue;
 
-    /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면 · /Room/{방} · /Runs · /Runs/{호출} · /Verdicts — 그 아래 주소는 아니다.</summary>
-    private static bool IsPage(PathString path) => path == "/" || path == "/Runs" || path == "/Verdicts" || IsOneUnder("/Room", path) || IsOneUnder("/Runs", path);
+    /// <summary>처리기 표가 다시 가르는 페이지: 첫 화면 · /Room/{방} · /Runs · /Runs/{호출} · /Verdicts · /Sessions · /Sessions/{세션} — 그 아래 주소는 아니다.</summary>
+    private static bool IsPage(PathString path) => path == "/" || path == "/Runs" || path == "/Verdicts" || path == "/Sessions"
+        || IsOneUnder("/Room", path) || IsOneUnder("/Runs", path) || IsOneUnder("/Sessions", path);
     private static bool IsOneUnder(PathString folder, PathString path) => path.StartsWithSegments(folder, out var rest) && rest.Value is ['/', _, ..] id && id.LastIndexOf('/') == 0;
 
     internal static bool IsOpenHandler(string page, string method, string? handler) => OpenHandlers.Contains((page, method, handler ?? ""));

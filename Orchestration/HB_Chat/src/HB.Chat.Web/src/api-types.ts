@@ -1,5 +1,41 @@
 // C# 타입에서 만든 파일 — 손으로 고치지 않는다 (tests/HB.Chat.Tests/ReactTypesTests.cs).
 
+export interface AgentResultJson {
+  key: string;
+  at?: string | null;
+  folder: string;
+  dir?: string | null;
+  agent: string;
+  about?: string | null;
+  chars: number;
+  session?: string | null;
+  link: string;
+  runId?: string | null;
+  via?: string | null;
+  similarity: number;
+  pending: boolean;
+}
+
+export interface AgentResultsJson {
+  agents: string[];
+  results: AgentResultJson[];
+  archive: string;
+  kept: number;
+  unreadable: number;
+  syncedAt?: string | null;
+  added: number;
+  scanned: number;
+  noResult: number;
+  errors: string[];
+}
+
+export interface AgentTextJson {
+  result: AgentResultJson;
+  agentId: string;
+  cwd?: string | null;
+  text: string;
+}
+
 export interface AgyJson {
   enabled: boolean;
   telemetryOff: boolean;
@@ -226,7 +262,6 @@ export interface ChatJson {
   contextWindow?: number | null;
   compactAt?: number | null;
   costUsd?: number | null;
-  dashboard?: string | null;
   trashDays?: number | null;
   forkOf?: string | null;
   forkSourceGrew: boolean;
@@ -354,6 +389,40 @@ export interface ConnectionsJson {
   runsCommands: boolean;
   unity: string;
   unityProjects: OptionJson[];
+}
+
+export interface ContextGroupJson {
+  kind: string;
+  tokens: number;
+  items: ContextItemJson[];
+  rest: number;
+  restTokens: number;
+}
+
+export interface ContextItemJson {
+  name: string;
+  tokens: number;
+  count: number;
+}
+
+export interface ContextUseJson {
+  room: string;
+  session: string;
+  title: string;
+  folder: string;
+  dir?: string | null;
+  running: boolean;
+  at?: string | null;
+  why?: string | null;
+  total?: number | null;
+  limit: number;
+  fill: number;
+  heavy: boolean;
+  measured: boolean;
+  saves: number;
+  max?: number | null;
+  unused: string[];
+  groups: ContextGroupJson[];
 }
 
 export interface CutJson {
@@ -651,6 +720,17 @@ export interface McpImportJson {
   name: string;
   command: string;
   added: boolean;
+}
+
+export interface McpServerJson {
+  pid: number;
+  folder: string;
+  dir?: string | null;
+  startedAt: string;
+  updatedAt: string;
+  build?: string | null;
+  old: boolean;
+  runs: string;
 }
 
 export interface MessageJson {
@@ -1130,7 +1210,6 @@ export interface RoomInfoJson {
   packs: OptionJson[];
   allowsAgents: boolean;
   agents?: string[] | null;
-  dashboard?: string | null;
   memo?: string | null;
   memoAt?: string | null;
   shells: OptionJson[];
@@ -1378,6 +1457,121 @@ export interface SearchJson {
   hits: SearchHitJson[];
   max: number;
   maxQuery: number;
+}
+
+export interface SessionChatJson {
+  from: number;
+  to: number;
+  total: number;
+  problem?: string | null;
+  messages: SessionMessageJson[];
+}
+
+export interface SessionFolderJson {
+  name: string;
+  dir: string;
+  count: number;
+}
+
+export interface SessionGuideJson {
+  path: string;
+  type?: string | null;
+  bytes: number;
+  sha: string;
+  state: string;
+  same?: boolean | null;
+}
+
+export interface SessionGuidesJson {
+  at?: string | null;
+  line: number;
+  files: SessionGuideJson[];
+}
+
+export interface SessionJson {
+  id: string;
+  title: string;
+  app: boolean;
+  room?: string | null;
+  folder: string;
+  dir?: string | null;
+  startedAt?: string | null;
+  at: string;
+  bytes: number;
+  version?: string | null;
+  problem?: string | null;
+  bad: number;
+  pastRoom?: string | null;
+  otherId?: string | null;
+  runCount: number;
+  runs: SessionRunJson[];
+  guides: SessionGuidesJson[];
+  unread: number;
+}
+
+export interface SessionListJson {
+  root: string;
+  error?: string | null;
+  all: number;
+  count: number;
+  unread: number;
+  page: number;
+  pages: number;
+  folders: SessionFolderJson[];
+  sessions: SessionRowJson[];
+  servers: McpServerJson[];
+}
+
+export interface SessionMessageJson {
+  index: number;
+  at?: string | null;
+  role: string;
+  name: string;
+  detail?: string | null;
+  html: string;
+  fold: boolean;
+  chars: number;
+  sticker?: string | null;
+  failed: boolean;
+  tools: number;
+  run?: string | null;
+  estimated: boolean;
+  link?: string | null;
+  linkLabel?: string | null;
+}
+
+export interface SessionOfRunJson {
+  session?: string | null;
+  unread: number;
+  all: number;
+}
+
+export interface SessionRowJson {
+  id: string;
+  title?: string | null;
+  folder?: string | null;
+  dir?: string | null;
+  at: string;
+  bytes: number;
+  messages?: number | null;
+  runs?: number | null;
+  estimated: number;
+  contested: number;
+  bad: number;
+  problem?: string | null;
+  app: boolean;
+  room?: string | null;
+  pastRoom?: string | null;
+}
+
+export interface SessionRunJson {
+  at?: string | null;
+  mode?: string | null;
+  runId?: string | null;
+  callId?: string | null;
+  link: string;
+  sure: boolean;
+  source?: string | null;
 }
 
 export interface SettingsSummaryJson {
