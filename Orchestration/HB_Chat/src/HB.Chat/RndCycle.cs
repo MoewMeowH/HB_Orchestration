@@ -37,7 +37,7 @@ public static partial class RndCycle
         list.Error is not null ? "모드 목록을 읽지 못함"
         // 작업 폴더의 모드 파일은 방이 고칠 수 있어, 같은 이름으로 다른 일을 시킬 수 있다
         : !list.ServerDefault ? $"서버의 기본 모드 파일이 아님 ({ModeCatalog.ProjectFileName}이나 따로 지정한 파일)"
-        : card.Error is not null ? $"서버의 모드 파일에 {card.Mode} 모드가 없음 (HB_Orchestration.bat modes로 새 모드 파일을 넣어야 해요)"
+        : card.Error is not null ? $"서버의 모드 파일에 {card.Mode} 모드가 없음 (트레이 메뉴 \"새 판 받고 다시 켜기\"나 HB_Orchestration.bat modes로 새 모드 파일을 넣어야 해요)"
         : JsonNode.Parse(inputJson) is JsonObject input && input.FirstOrDefault(p => !Plain.Contains(p.Key) && !Empty(p.Value)) is { Key: { } extra } ? $"인자 {extra}가 있음"
         : card.Files.FirstOrDefault(f => SecretName().IsMatch(f)) is { } secret ? $"비밀이 들었을 수 있는 파일이 붙음 ({secret})"
         : null;

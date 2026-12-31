@@ -6,10 +6,10 @@ using HB.Chat.Desktop;
 
 namespace HB.Chat.Desktop.Tests;
 
-/// <summary>"새 판 받고 다시 켜기": 임시 폴더의 진짜 git 저장소 둘(원격 노릇 · 이 PC)로 확인 · 받기 · 남은 일을 본다.</summary>
+/// <summary>"새 판 받고 다시 켜기": 임시 폴더의 진짜 git 저장소 둘(원격 노릇 · 이 PC)로 확인 · 받기 · 옛 판 가리기 · 남은 일을 본다.</summary>
 public sealed class RepoUpdateTests : IDisposable
 {
-    private const string Server = "src/HB.Orchestration.Agents/Run.cs", Modes = "src/HB.Orchestration.Mcp/modes.json",
+    private const string Server = "src/HB.Orchestration.Agents/Run.cs", Modes = "src/HB.Orchestration.Mcp/modes.json", Settings = "src/HB.Orchestration.Mcp/appsettings.json",
         Page = "src/HB.Orchestration.Dashboard/Page.cs", App = "../HB_Chat/src/HB.Chat/App.cs";
 
     private readonly string _dir = Directory.CreateTempSubdirectory("hbchat-update-").FullName;
@@ -28,7 +28,7 @@ public sealed class RepoUpdateTests : IDisposable
         _publish = Path.Combine(_mine, "Orchestration", "Publish_Output"); // 설정이 없을 때 배치가 게시하는 곳
         Directory.CreateDirectory(_remote);
         Git(_remote, "init", "-q", "-b", "main");
-        Commit("처음", (Server, "1\n"), (Modes, "{}\n"), ("project-files/a.md", "1\n"), (Page, "1\n"), (App, "1\n"));
+        Commit("처음", (Server, "1\n"), (Modes, "{}\n"), (Settings, "{}\n"), ("project-files/a.md", "1\n"), (Page, "1\n"), (App, "1\n"));
         Git(_dir, "clone", "-q", "remote", "mine");
     }
 
@@ -44,8 +44,8 @@ public sealed class RepoUpdateTests : IDisposable
         var update = Update();
         var before = Head(_mine);
         var none = await update.CheckAsync(before, default);
-        Assert.Equal((null, before, 0, false, false), (none.Error, none.From, none.Commits, none.Publish, none.Stale));
-        Assert.Null(none.Question(new RunningWork(1, 1), ["대시보드"]));
+        Assert.Equal((null, before, 0, Outdated.None, false), (none.Error, none.From, none.Commits, none.Outdated, none.Stale));
+        Assert.StartsWith("이미 최신이에요. 그래도 다시 빌드한 뒤 켤 수 있어요.", none.Question(new RunningWork(0, 0), []));
 
         for (var i = 1; i <= 9; i++) Commit($"커밋 {i}", (Server, $"새 {i}\n"));
         var found = await update.CheckAsync(before, default);
@@ -99,7 +99,7 @@ public sealed class RepoUpdateTests : IDisposable
             Assert.Null(await PullAsync()); // 받은 뒤 앱이 꺼졌거나 손으로 받았다
             var found = await update.CheckAsync(built, default);
             Assert.Equal((0, true, built), (found.Commits, found.Stale, found.From)); // 앞 앱의 커밋부터 알려야 할 일을 놓치지 않는다
-            Assert.Contains("지금 켜진 앱이 받아 둔 코드보다 옛 판", found.Question(new RunningWork(0, 0), []));
+            Assert.Contains("새 커밋은 없지만 지금 켜진 앱이 받아 둔 코드보다 옛 판", found.Question(new RunningWork(0, 0), []));
             Assert.False((await update.CheckAsync(Head(_mine), default)).Stale);
         }
         var unknown = await update.CheckAsync(null, default); // 커밋이 적히지 않은 빌드
@@ -121,7 +121,10 @@ public sealed class RepoUpdateTests : IDisposable
         Git(_mine, "commit", "-q", "-m", "내 커밋");
         Assert.Equal((null, 0), ((await Update().CheckAsync(null, default)).Error, (await Update().CheckAsync(null, default)).Commits));
         Commit("원격 커밋", (Server, "2\n"));
-        Assert.Contains("이 PC에만 있는 커밋이 1개", (await Update().CheckAsync(null, default)).Error);
+        var apart = await Update().CheckAsync(null, default);
+        Assert.Contains("이 PC에만 있는 커밋이 1개", apart.Error);
+        Assert.Equal((0, Head(_mine)), (apart.Commits, apart.From)); // 받지 않고 지금 코드로 다시 빌드할 수는 있다
+        Assert.Contains("새 판을 받지 않고 지금 코드로 다시 빌드", apart.Question(new RunningWork(0, 0), []));
 
         Git(_mine, "checkout", "-q", "-b", "alone");
         Assert.Contains("따라가는 원격 브랜치가 없어서", (await Update().CheckAsync(null, default)).Error);
@@ -143,78 +146,188 @@ public sealed class RepoUpdateTests : IDisposable
     }
 
     [Fact]
-    public async Task Publish_OnlyWhenTheServerSourceMoved()
+    public async Task Server_IsOutdatedOnlyWhenItsSourceMoved()
     {
         var update = Update();
         var first = Head(_mine);
-        Assert.False((await update.CheckAsync(first, default)).Publish); // 게시한 적이 없는 PC
+        Assert.Equal(Outdated.None, (await update.CheckAsync(first, default)).Outdated); // 게시한 적이 없는 PC
 
         Published(first);
-        Commit("대시보드 · 모드만", (Page, "2\n"), (Modes, "{ }\n"));
+        Commit("대시보드만", (Page, "2\n"));
         var found = await update.CheckAsync(first, default);
-        Assert.Equal((1, false), (found.Commits, found.Publish));
+        Assert.Equal((1, Outdated.None), (found.Commits, found.Outdated));
+        Assert.DoesNotContain("함께 맞춰요", found.Question(new RunningWork(0, 0), []));
 
         Commit("서버", (Server, "2\n"));
         found = await update.CheckAsync(first, default);
-        Assert.Equal((2, true), (found.Commits, found.Publish));
-        Assert.Contains("새로 publish해요", found.Question(new RunningWork(0, 0), []));
+        Assert.Equal((2, Outdated.Server), (found.Commits, found.Outdated));
+        Assert.Contains("함께 맞춰요: 오케스트레이션 서버.\n서버를 새로 배포하면", found.Question(new RunningWork(0, 0), []));
 
         // 받았지만 게시는 못 했다: 다음에 눌러도 잡힌다
         Assert.Null(await update.MergeAsync());
         found = await update.CheckAsync(Head(_mine), default);
-        Assert.Equal((0, true, false), (found.Commits, found.Publish, found.Stale));
-        Assert.Contains("서버가 지금 코드보다 옛 판", found.Question(new RunningWork(0, 0), []));
+        Assert.Equal((0, Outdated.Server, false), (found.Commits, found.Outdated, found.Stale));
+        Assert.Contains("앱과 함께 쓰는 것 가운데 일부가 받아 둔 코드보다 옛 판", found.Question(new RunningWork(0, 0), []));
 
-        Published(Head(_mine));
-        Assert.False((await update.CheckAsync(first, default)).Publish);
-        Published(new string('a', 40)); // 이 저장소에 없는 커밋
-        Assert.True((await update.CheckAsync(first, default)).Publish);
+        Published(Head(_mine), config: false);
+        Assert.Equal(Outdated.None, (await update.CheckAsync(first, default)).Outdated);
+        Published(new string('a', 40), config: false); // 이 저장소에 없는 커밋
+        Assert.Equal(Outdated.Server, (await update.CheckAsync(first, default)).Outdated);
 
         // 배치가 읽는 설정의 폴더를 본다 — 거기에 게시한 적이 없으면 할 것이 없다
         File.WriteAllText(At(_mine, "HB_Orchestration.config"), $"PUBLISH_DIR={Path.Combine(_dir, "elsewhere")}\r\n");
-        Assert.False((await update.CheckAsync(first, default)).Publish);
+        Assert.Equal(Outdated.None, (await update.CheckAsync(first, default)).Outdated);
+    }
+
+    /// <summary>쓰고 있는 모드 파일이 원본의 어느 옛 판 그대로일 때만 바꾼다 — 이 PC에서 고친 모드를 덮지 않게.</summary>
+    [Fact]
+    public async Task Modes_AreOutdatedOnlyWhenNobodyEditedThem()
+    {
+        var update = Update();
+        Published(Head(_mine));
+        Commit("모드 2", (Modes, "{ \"a\": 1 }\n"));
+        Commit("모드 3", (Modes, "{ \"a\": 2 }\n"));
+        Assert.Equal(Outdated.Modes, (await update.CheckAsync(null, default)).Outdated); // 받기 전에도 받을 판과 견준다
+        Assert.Null(await update.MergeAsync());
+
+        foreach (var (live, expected) in new[]
+        {
+            ("{}\n", Outdated.Modes), ("{ \"a\": 1 }\n", Outdated.Modes), ("{ \"a\": 2 }\n", Outdated.None),
+            ("{ \"a\": 9 }\n", Outdated.None), // 이 PC에서 고침
+        })
+        {
+            File.WriteAllText(Path.Combine(_publish, "modes.json"), live);
+            Assert.Equal((live, expected), (live, await update.PrepareAsync(default)));
+        }
+
+        // 줄바꿈만 다른 것은 같은 판이다 (Windows에서 받은 원본을 복사한 파일)
+        Git(_mine, "config", "core.autocrlf", "true");
+        File.WriteAllText(Path.Combine(_publish, "modes.json"), "{ \"a\": 1 }\r\n");
+        Assert.Equal(Outdated.Modes, await update.PrepareAsync(default));
+        File.WriteAllText(Path.Combine(_publish, "modes.json"), "{ \"a\": 2 }\r\n");
+        Assert.Equal(Outdated.None, await update.PrepareAsync(default));
+
+        // 커밋하지 않은 원본 수정도 배치가 복사하므로 옛 판으로 본다
+        Write(_mine, Modes, "{ \"a\": 3 }\n");
+        Assert.Equal(Outdated.Modes, await update.PrepareAsync(default));
+        File.Delete(Path.Combine(_publish, "modes.json"));
+        Assert.Equal(Outdated.None, await update.PrepareAsync(default));
     }
 
     [Fact]
-    public async Task Result_ListsWhatIsLeftToDo()
+    public async Task Settings_AreOutdatedUntilTheBaselineMoves_AndAMissingBaselineIsMade()
+    {
+        var update = Update();
+        Published(Head(_mine));
+        Commit("설정", (Settings, "{ \"a\": 1 }\n"), (Server, "2\n"));
+        Assert.Equal(Outdated.Server | Outdated.Settings, (await update.CheckAsync(null, default)).Outdated);
+        Assert.Null(await update.MergeAsync());
+
+        var baseline = Path.Combine(_publish, ".config-baseline", "appsettings.json");
+        File.Delete(baseline); // 기준이 없는 PC: 게시된 서버를 빌드한 커밋의 원본으로 만든다
+        Assert.Equal(Outdated.Server | Outdated.Settings, await update.PrepareAsync(default));
+        Assert.Equal("{}", File.ReadAllText(baseline));
+
+        File.WriteAllText(baseline, "내 기준"); // 있는 기준은 그대로 둔다
+        await update.PrepareAsync(default);
+        Assert.Equal("내 기준", File.ReadAllText(baseline));
+
+        File.Copy(At(_mine, Settings), baseline, overwrite: true); // 배치가 맞춘 뒤
+        Assert.Equal(Outdated.Server, await update.PrepareAsync(default));
+
+        File.Delete(baseline);
+        Published(new string('a', 40), config: false); // 커밋을 모르면 만들지 못한다 — 새로 생긴 것만 넣는다
+        Assert.Equal(Outdated.Server | Outdated.Settings, await update.PrepareAsync(default));
+        Assert.False(File.Exists(baseline));
+    }
+
+    [Fact]
+    public async Task Result_TellsWhatWasDoneAndWhatIsLeft()
     {
         var update = Update();
         var from = Head(_mine);
         Published(from);
         Commit("대시보드", (Page, "2\n"));
         Git(_mine, "pull", "-q", "--ff-only");
-        var result = await update.ResultAsync(from, Head(_mine), [], false, default);
+        var result = await update.ResultAsync(from, Head(_mine), [], false, Matched.None, default);
         Assert.False(result.NeedsAttention);
         Assert.Equal("새 판으로 바꿨어요 (커밋 1개).", result.Text);
 
-        result = await update.ResultAsync(from, Head(_mine), ["채팅 서버", "대시보드"], true, default); // 앱만 새로 빌드됐다
+        result = await update.ResultAsync(from, Head(_mine), ["채팅 서버", "대시보드"], true, Matched.None, default); // 앱만 새로 빌드됐다
         Assert.True(result.NeedsAttention);
         Assert.Equal(2, result.Todo.Count);
         Assert.StartsWith("채팅 서버 · 대시보드는 따로 켠 것이라", result.Todo[0]);
         Assert.StartsWith("화면을 빌드하지 못해서", result.Todo[1]);
 
-        result = await update.ResultAsync(from, from, [], false, default); // 빌드가 실패해 전에 빌드한 앱으로 켜졌다
+        result = await update.ResultAsync(from, from, [], false, Matched.None, default); // 빌드가 실패해 전에 빌드한 앱으로 켜졌다
         Assert.True(result.NeedsAttention);
         Assert.Contains("빌드하지 못해서", result.Text);
 
+        // 서버를 게시하지 못했다 — 나머지도 그대로다
         from = Head(_mine);
-        Commit("셋 다", (Server, "2\n"), (Modes, "{ }\n"), ("project-files/a.md", "2\n"));
+        Commit("모두", (Server, "2\n"), (Modes, "{ }\n"), (Settings, "{ }\n"), ("project-files/a.md", "2\n"));
         Git(_mine, "pull", "-q", "--ff-only");
-        result = await update.ResultAsync(from, Head(_mine), [], false, default);
-        Assert.Equal(3, result.Todo.Count);
+        var before = Outdated.Server | Outdated.Modes | Outdated.Settings;
+        result = await update.ResultAsync(from, Head(_mine), [], false, new(before, [], []), default);
+        Assert.Equal((before, 0, 2), (result.Left, result.Done.Count, result.Todo.Count));
+        Assert.StartsWith("오케스트레이션 서버 · 모드 · 에이전트 설정이 아직 옛 판이에요.", result.Todo[0]);
         Assert.EndsWith("HB_Orchestration.bat publish", result.Todo[0]);
-        Assert.EndsWith("HB_Orchestration.bat modes", result.Todo[1]);
-        Assert.Contains("Sync-ProjectFiles.ps1", result.Todo[2]);
+        Assert.Contains("Sync-ProjectFiles.ps1", result.Todo[1]);
+
+        // 서버만 됐다
+        Published(Head(_mine), config: false);
+        result = await update.ResultAsync(from, Head(_mine), [], false, new(before, [], []), default);
+        Assert.Equal(Outdated.Modes | Outdated.Settings, result.Left);
+        Assert.StartsWith("오케스트레이션 서버를 새로 배포했어요.", Assert.Single(result.Done));
+        Assert.EndsWith("HB_Orchestration.bat modes", result.Todo[0]);
+        Assert.EndsWith("HB_Orchestration.bat settings", result.Todo[1]);
+
+        // 다 됐다. 손으로 켰으면 앞 앱의 커밋을 모른다
+        Published(Head(_mine));
+        result = await update.ResultAsync(null, Head(_mine), [], false, new(before, ["a의 Effort (사용 중 medium → 원본 high)"], []), default);
+        Assert.False(result.NeedsAttention);
+        Assert.Equal("다시 빌드하고 켰어요.\n\n오케스트레이션 서버를 새로 배포했어요. 열려 있는 다른 Claude 세션은 /mcp에서 다시 이어 주세요.\n\n모드를 새 판으로 바꿨어요.\n\n"
+            + "에이전트 설정을 새 판에 맞췄어요.\n· a의 Effort (사용 중 medium → 원본 high)", result.Text);
+    }
+
+    [Fact]
+    public async Task Result_TellsWhatThisPcKept()
+    {
+        var update = Update();
+        var from = Head(_mine);
+        Published(from);
+        File.WriteAllText(Path.Combine(_publish, "modes.json"), "내가 고침");
+        Commit("모드", (Modes, "{ }\n"));
+        Git(_mine, "pull", "-q", "--ff-only");
+        var result = await update.ResultAsync(from, Head(_mine), [], false, new(Outdated.Settings, [], ["a의 Model (사용 중 내 것 → 원본 새것)"]), default);
+        Assert.Equal(Outdated.None, result.Left);
+        Assert.Contains("이 PC에서 고친 것은 그대로 뒀어요", result.Todo[0]);
+        Assert.EndsWith("\n· a의 Model (사용 중 내 것 → 원본 새것)", result.Todo[0]);
+        Assert.Contains("이 PC에서 고친 모드가 있어 그대로 뒀어요", result.Todo[1]);
+
+        // 원본이 그대로면 고친 모드를 되풀이해 알리지 않는다
+        Assert.Empty((await update.ResultAsync(Head(_mine), Head(_mine), [], false, Matched.None, default)).Todo);
+    }
+
+    [Fact]
+    public void Matched_ReadsTheBatchMarks()
+    {
+        const string Log = "\r\n[Settings] C:\\x\\appsettings.json\r\n[맞춤] a의 Effort (사용 중 medium → 원본 high)\r\n[남김] b의 Model (내용 다름)\r\n[OK] Done.\r\n";
+        var matched = Matched.Read("5", Log);
+        Assert.Equal(Outdated.Server | Outdated.Settings, matched.Before);
+        Assert.Equal(["a의 Effort (사용 중 medium → 원본 high)"], matched.Followed);
+        Assert.Equal(["b의 Model (내용 다름)"], matched.Kept);
+        matched = Matched.Read(null, "");
+        Assert.Equal((Outdated.None, 0, 0), (matched.Before, matched.Followed.Count, matched.Kept.Count));
     }
 
     [Fact]
     public void Question_TellsWhatStops()
     {
-        var found = new UpdateCheck(null, "", 1, ["제목"], false, false);
+        var found = new UpdateCheck(null, "", 1, ["제목"], Outdated.None, false);
         Assert.DoesNotContain("멈춰요", found.Question(new RunningWork(0, 0), []));
         Assert.Contains("지금 도는 턴 1개 · 백그라운드 작업 2개가 있어요. 앱을 끄면 멈춰요.", found.Question(new RunningWork(1, 2), []));
         Assert.Contains("확인하지 못했어요", found.Question(null, []));
-        Assert.DoesNotContain("publish", found.Question(null, []));
         Assert.DoesNotContain("따로 켠", found.Question(null, []));
         Assert.Contains("채팅 서버는 따로 켠 것이라 새로 빌드하지 못해요", found.Question(null, ["채팅 서버"]));
     }
@@ -233,17 +346,15 @@ public sealed class RepoUpdateTests : IDisposable
     }
 
     [Fact]
-    public void Batch_GetsPublishMark_AndOneUpdatedFrom()
+    public void Batch_GetsOneUpdatedFrom()
     {
         var (old, now) = (new string('1', 40), new string('2', 40));
-        var info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--updated-from=" + old, "--chat-url=http://localhost:5299"], new DesktopSettings(), true, now);
-        Assert.Equal("1", info.Environment["HB_PUBLISH"]);
+        var info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--updated-from=" + old, "--chat-url=http://localhost:5299"], new DesktopSettings(), now);
         Assert.Contains("--updated-from=" + now, info.Arguments);
         Assert.DoesNotContain(old, info.Arguments);
 
-        info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--updated-from=" + old], new DesktopSettings());
-        Assert.False(info.Environment.ContainsKey("HB_PUBLISH"));
-        Assert.DoesNotContain("--updated-from", info.Arguments); // 새 판을 받지 않은 다시 켜기는 다시 알리지 않는다
+        info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--updated-from=" + old], new DesktopSettings(), null);
+        Assert.DoesNotContain("--updated-from", info.Arguments); // 앞 앱의 커밋을 모르면 더 앞의 것을 넘기지 않는다
 
         Assert.Equal(now, RebuildCommand.UpdatedFrom(["--rebuild", "--updated-from=" + now]));
         Assert.Null(RebuildCommand.UpdatedFrom(["--updated-from=--upload-pack=x"]));
@@ -255,12 +366,12 @@ public sealed class RepoUpdateTests : IDisposable
     public void Batch_GetsPhoneMark_OnlyWhenAskedFromPhone()
     {
         var settings = new DesktopSettings { DataFolder = @"C:\d" };
-        var info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--data=C:\\d"], settings, phone: true);
+        var info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--data=C:\\d"], settings, null, phone: true);
         Assert.Contains("\"--asked-from-phone\"", info.Arguments);
         Assert.Equal(Path.Combine(settings.LogFolder, "rebuild-errors.log"), info.Environment["HB_REBUILD_ERRORS"]);
         Assert.True(RebuildCommand.FromPhone(["--rebuild", "--asked-from-phone"]));
 
-        info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--rebuild", "--asked-from-phone"], settings);
+        info = RebuildCommand.Create(@"C:\x\HB_Chat_Desktop.bat", ["--rebuild", "--asked-from-phone"], settings, null);
         Assert.DoesNotContain("--asked-from-phone", info.Arguments);
         Assert.False(info.Environment.ContainsKey("HB_REBUILD_ERRORS"));
         Assert.False(RebuildCommand.FromPhone([]));
@@ -269,13 +380,19 @@ public sealed class RepoUpdateTests : IDisposable
     [Fact]
     public void Outcome_TellsWhyTheBuildFailed()
     {
-        Assert.Equal((true, "다시 빌드하고 켰어요", null), RebuildCommand.Outcome(false, false, "", ""));
-        Assert.Equal((false, "다시 켰지만 화면은 빌드하지 못했어요", "전에 빌드한 화면을 써요."), RebuildCommand.Outcome(false, true, "", ""));
+        Assert.Equal((true, "다시 빌드하고 켰어요", null), RebuildCommand.Outcome(false, false, "", "", null));
+        Assert.Equal((false, "다시 켰지만 화면은 빌드하지 못했어요", "전에 빌드한 화면을 써요."), RebuildCommand.Outcome(false, true, "", "", null));
         // 이미 떠 있어 건너뛴 서버 — 폰이 쓰는 채팅 서버면 다시 빌드한 것이 아니다
-        Assert.Equal((true, "다시 빌드하고 켰어요", "대시보드는 이미 떠 있어 빌드하지 않았어요."), RebuildCommand.Outcome(false, false, "dashboard;", ""));
-        var (skipped, title, _) = RebuildCommand.Outcome(false, false, "chat server;dashboard;", "");
+        Assert.Equal((true, "다시 빌드하고 켰어요", "대시보드는 이미 떠 있어 빌드하지 않았어요."), RebuildCommand.Outcome(false, false, "dashboard;", "", null));
+        var (skipped, title, _) = RebuildCommand.Outcome(false, false, "chat server;dashboard;", "", null);
         Assert.Equal((false, "다시 켰지만 채팅 서버는 빌드하지 못했어요"), (skipped, title));
-        Assert.Equal((false, "빌드하지 못해 전에 빌드한 앱으로 켰어요", null), RebuildCommand.Outcome(true, false, "", "\r\n"));
+        // 함께 맞춘 것 · 남은 것. 빌드하지 못했으면 맞추지도 않았다
+        var left = new UpdateResult(0, true, Outdated.Server, [], ["아직 옛 판이에요."]);
+        Assert.Equal((false, "다시 켰지만 옛 판이 남았어요 (오케스트레이션 서버)", "아직 옛 판이에요."), RebuildCommand.Outcome(false, false, "", "", left));
+        Assert.Equal((true, "다시 빌드하고 켰어요", "모드를 바꿨어요.\n\n규칙이 바뀌었어요."), RebuildCommand.Outcome(false, false, "", "", new(0, true, Outdated.None, ["모드를 바꿨어요."], ["규칙이 바뀌었어요."])));
+        Assert.Equal((false, "다시 켰지만 화면은 빌드하지 못했어요", "전에 빌드한 화면을 써요.\n\n아직 옛 판이에요."), RebuildCommand.Outcome(false, true, "", "", left));
+        Assert.Null(RebuildCommand.Outcome(true, false, "", "", left).Text);
+        Assert.Equal((false, "빌드하지 못해 전에 빌드한 앱으로 켰어요", null), RebuildCommand.Outcome(true, false, "", "\r\n", null));
 
         // dotnet build -flp:errorsonly가 적는 모양. 같은 오류가 되풀이되고, 위치 없는 오류도 있다
         const string Errors = """
@@ -285,10 +402,10 @@ public sealed class RepoUpdateTests : IDisposable
                  1>C:\src\B.cs(2,1): error CS1002: ; 필요 [C:\src\B.csproj]
                  1>C:\src\B.cs(3,1): error CS1002: ; 필요 [C:\src\B.csproj]
             """;
-        var (ok, _, text) = RebuildCommand.Outcome(true, false, "", Errors);
+        var (ok, _, text) = RebuildCommand.Outcome(true, false, "", Errors, null);
         Assert.False(ok);
         Assert.Equal("A.cs(1,42): error CS0029: 암시적으로 'string' 형식을 'int' 형식으로 변환할 수 없습니다.\nMSBUILD : error MSB1009: 프로젝트 파일이 없습니다.\nB.cs(2,1): error CS1002: ; 필요", text);
-        Assert.True(RebuildCommand.Outcome(true, false, "", new string('가', 5000)).Text!.Length < 1000); // 서버가 받는 길이 안
+        Assert.True(RebuildCommand.Outcome(true, false, "", new string('가', 5000), null).Text!.Length < 1000); // 서버가 받는 길이 안
     }
 
     /// <summary>폰에서 누르면 PC 앞에 아무도 없다 — 진짜 배치가 키를 기다리지 않고, 빌드에 실패해도 옛 앱을 켠다.</summary>
@@ -310,17 +427,18 @@ public sealed class RepoUpdateTests : IDisposable
     }
 
     [Fact]
-    public void RealBatch_PublishesAfterTheBuilds_AndDropsTheMark()
+    public void RealBatch_MatchesTheRestAfterTheBuilds()
     {
         var batch = RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory));
         Assert.NotNull(batch);
         var text = File.ReadAllText(batch);
         int[] order =
         [
-            text.IndexOf("set \"PUBLISH=%HB_PUBLISH%\"", StringComparison.Ordinal),
-            text.IndexOf("set \"HB_PUBLISH=\"", StringComparison.Ordinal), // 다시 켠 앱이 물려받으면 다음 다시 빌드 때마다 게시한다
+            text.IndexOf("set \"HB_OUTDATED=\"", StringComparison.Ordinal), // 다시 켠 앱이 물려받지 않게 먼저 비운다
+            text.IndexOf("set \"HB_SETTINGS_UPDATE=\"", StringComparison.Ordinal),
             text.IndexOf("dotnet build \"%DESK_PROJ%\"", StringComparison.Ordinal),
-            text.IndexOf("if defined PUBLISH call", StringComparison.Ordinal),
+            text.IndexOf("call :match_orchestration", StringComparison.Ordinal),
+            text.IndexOf("\nstart \"\" \"%DESK_EXE%\"\r\n", StringComparison.Ordinal), // 탐색기에서 켠 것도 맞춘 뒤에
             text.IndexOf("start \"\" \"%DESK_EXE%\" %*", StringComparison.Ordinal),
         ];
         Assert.DoesNotContain(-1, order);
@@ -338,6 +456,46 @@ public sealed class RepoUpdateTests : IDisposable
         Assert.Equal(screen.Order(), screen);
     }
 
+    /// <summary>진짜 배치의 맞추는 부분을 진짜 앱(--outdated)과 흉내 낸 HB_Orchestration.bat으로 돌린다.</summary>
+    [Theory]
+    [InlineData(0, 0, 0, "", "")]
+    [InlineData(1, 0, 0, "publish --yes|", "1")]
+    [InlineData(1, 1, 0, "publish --yes|modes --yes|settings|", "7")]
+    [InlineData(0, 1, 0, "modes --yes|settings|", "6")]
+    [InlineData(1, 1, 1, "publish --yes|", "7")] // 게시하지 못하면 모드와 설정도 그대로 둔다
+    public void RealBatch_CallsOnlyWhatIsBehind(int server, int config, int publishFails, string calls, string outdated)
+    {
+        Published(Head(_mine));
+        if (server == 1) Commit("서버", (Server, "2\n"));
+        if (config == 1) Commit("모드 · 설정", (Modes, "{ }\n"), (Settings, "{ }\n"));
+        if (server + config > 0) Git(_mine, "pull", "-q", "--ff-only");
+
+        var chat = Path.Combine(_mine, "Orchestration", "HB_Chat");
+        Directory.CreateDirectory(Path.Combine(chat, "src", "HB.Chat"));
+        File.WriteAllText(Path.Combine(chat, "src", "HB.Chat", "HB.Chat.csproj"), ""); // RepoLayout이 찾는 파일
+        var app = Directory.CreateDirectory(Path.Combine(chat, "app")).FullName;
+        foreach (var file in Directory.GetFiles(AppContext.BaseDirectory, "*.*").Where(f => Path.GetExtension(f) is ".dll" or ".exe" or ".json")) File.Copy(file, Path.Combine(app, Path.GetFileName(file)));
+        File.WriteAllText(At(_mine, "HB_Orchestration.bat"), $"@echo off\r\n<nul set /p \"=%*|\">>\"%~dp0calls.txt\"\r\necho [맞춤] %1\r\nif \"%1\"==\"publish\" exit /b {publishFails}\r\nexit /b 0\r\n");
+
+        var real = File.ReadAllText(RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory))!);
+        var part = real[real.IndexOf("\r\n:match_orchestration", StringComparison.Ordinal)..real.IndexOf("rem %1 = port", StringComparison.Ordinal)];
+        var test = Path.Combine(chat, "test.bat");
+        File.WriteAllText(test, "@echo off\r\nchcp 65001 >nul\r\nset \"HB_SETTINGS_UPDATE=\"\r\ncall :match_orchestration\r\n"
+            + "echo OUTDATED=%HB_OUTDATED%;%HB_SETTINGS_UPDATE%;\r\nexit /b 0\r\n" + part);
+        var start = new ProcessStartInfo("cmd.exe", $"/d /s /c \"\"{test}\"\"") { RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
+        start.Environment["DESK_EXE"] = Path.Combine(app, "HB.Chat.Desktop.exe");
+        start.Environment["LOCALAPPDATA"] = Path.Combine(_dir, "local");
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+
+        var made = At(_mine, "calls.txt");
+        Assert.Equal(calls, File.Exists(made) ? File.ReadAllText(made).Replace(" |", "|") : "");
+        var log = calls.Contains("settings", StringComparison.Ordinal) ? Path.Combine(_dir, "local", "HB_Orchestration", "settings-update.log") : "";
+        Assert.Contains($"OUTDATED={outdated};{log};", output);
+        if (log.Length > 0) Assert.Equal(["settings"], Matched.Read(outdated, File.ReadAllText(log)).Followed);
+    }
+
     private RepoLayout Layout => new("", "", Path.Combine(_mine, "Orchestration", "HB_Orchestration"), "");
 
     private RepoUpdate Update(string? git = null) => new(Layout, git);
@@ -350,8 +508,8 @@ public sealed class RepoUpdateTests : IDisposable
         Git(_remote, "commit", "-q", "-m", title);
     }
 
-    /// <summary>게시된 서버 흉내: 이 시험 dll의 제품 버전에서 커밋만 바꾼다.</summary>
-    private void Published(string commit)
+    /// <summary>게시된 서버 흉내: 이 시험 dll의 제품 버전에서 커밋만 바꾼다. config면 모드 · 에이전트 설정 · 그 기준도 지금 원본으로.</summary>
+    private void Published(string commit, bool config = true)
     {
         var source = typeof(RepoUpdateTests).Assembly.Location;
         var built = RepoUpdate.BuiltCommit(source);
@@ -361,6 +519,10 @@ public sealed class RepoUpdateTests : IDisposable
         Directory.CreateDirectory(_publish);
         File.WriteAllBytes(Path.Combine(_publish, "HB.Orchestration.Mcp.dll"), bytes);
         Assert.Equal(commit, RepoUpdate.BuiltCommit(Path.Combine(_publish, "HB.Orchestration.Mcp.dll")));
+        if (!config) return;
+        Directory.CreateDirectory(Path.Combine(_publish, ".config-baseline"));
+        File.Copy(At(_mine, Modes), Path.Combine(_publish, "modes.json"), overwrite: true);
+        foreach (var name in (string[])["appsettings.json", @".config-baseline\appsettings.json"]) File.Copy(At(_mine, Settings), Path.Combine(_publish, name), overwrite: true);
     }
 
     private static string At(string repo, string path) => Path.Combine(repo, "Orchestration", "HB_Orchestration", path);

@@ -21,6 +21,7 @@ internal static class Program
         // WebView2는 이 환경 변수의 브라우저 인자(원격 디버깅 등)를 그대로 받는다 — 앱이 정한 인자만 쓰게 지운다.
         // 띄우는 서버도 물려받지 않는다. 시험용 원격 디버깅은 --debug-port=로만 (지휘자 검토 R4).
         Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null);
+        if (args.Contains(RepoUpdate.OutdatedFlag)) return PrepareUpdate();
         ApplicationConfiguration.Initialize();
         var (settings, warning) = DesktopSettings.Load(args);
         var key = "HB_Chat_Desktop_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.DataFolder.ToLowerInvariant())))[..12];
@@ -49,6 +50,20 @@ internal static class Program
         Application.Run(new MainForm(settings, warning, show, exitSignal, args));
         GC.KeepAlive(mutex);
         return 0;
+    }
+
+    /// <summary>배치가 빌드한 뒤 부른다: 앱과 함께 맞출 것 가운데 옛 판인 것을 종료 코드로. 읽지 못하면 0 — 다시 켜진 앱이 한 번 더 보고 알린다.</summary>
+    private static int PrepareUpdate()
+    {
+        if (RepoLayout.Find(AppContext.BaseDirectory) is not { } layout) return 0;
+        try
+        {
+            return (int)Task.Run(() => new RepoUpdate(layout).PrepareAsync(CancellationToken.None)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
     }
 
     private static int RequestExit(string mutexName, EventWaitHandle exitSignal)

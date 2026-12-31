@@ -48,11 +48,14 @@ HB_Orchestration.bat publish
 HB_Orchestration.bat dashboard
 HB_Orchestration.bat all
 HB_Orchestration.bat modes             # 사용 중 modes.json을 원본으로 바꿈
+HB_Orchestration.bat settings          # 원본 appsettings.json에서 바뀐 것을 사용 중 설정에 넣음
 HB_Orchestration.bat publish --yes     # 실행 중인 MCP 서버를 묻지 않고 종료
 HB_Orchestration.bat publish --force   # 도는 외부 호출이 있어도 종료
 ```
 
 두 번째 인자는 `--yes`와 `--force`만 받습니다. 그 밖의 값은 오류입니다.
+
+HB_Chat 데스크톱 앱을 쓰면 트레이 메뉴 **새 판 받고 다시 켜기** 한 번이 `publish` · `modes` · `settings` 가운데 필요한 것을 합니다 ([HB_Chat README](../../HB_Chat/README.md#함께-맞추는-것)).
 
 | 종료 코드 | 뜻 |
 |---|---|
@@ -128,6 +131,16 @@ publish는 사용 중 `modes.json`을 바꾸지 않습니다. 원본으로 바�
 - 게시된 서버가 원본 `modes.json`의 칸(`Kinds` · `Second`)을 모르는 옛 빌드면 바꾸지 않고 멈춥니다. 먼저 `publish`를 합니다.
 - 합치기 전 모드 이름(`review_high` · `perf_*` · `sub_self` 등)을 쓰는 앱 · 명령 파일이 새 이름을 쓰게 된 뒤에 바꿉니다. 이름으로 구성을 보는 HB_Chat 카드가 옛 이름을 찾지 못합니다.
 
+**원본 appsettings.json에서 바뀐 것 넣기**
+
+publish는 사용 중 `appsettings.json`도 바꾸지 않습니다. `HB_Orchestration.bat settings`는 이 PC에서 고친 값을 두고 원본의 변경만 넣습니다. 고친 값을 덮지 않으므로 묻지 않습니다.
+
+- `[맞춤]`: 넣은 것. 기준([값 변경과 기준](#publish와-설정-파일))과 같던 값, 원본에만 있던 키 · 에이전트입니다. 사용 중 설정에서 지운 에이전트도 원본에 있으면 다시 들어오니, 쓰지 않으려면 지우지 말고 `Enabled`를 끕니다.
+- `[남김]`: 이 PC에서 고친 값인데 원본도 바뀐 것. 필요하면 대시보드에서 고칩니다.
+- `Note`(설명)는 따로 알리지 않습니다.
+- 끝나면 기준을 지금 원본으로 옮깁니다. 그 뒤 이 PC에서 옛 값으로 되돌려도 다시 덮지 않습니다. `비교 못 함`이 있으면 옮기지 않습니다.
+- 바꾸기 전에 위 폴더에 백업합니다. 서버를 다시 띄우지 않아도 다음 호출부터 새 값을 씁니다.
+
 **원본과의 차이 알림**
 
 publish가 끝나면 원본(`src/HB.Orchestration.Mcp/`)과 사용 중 설정을 비교해 알려 줍니다.
@@ -140,7 +153,7 @@ publish가 끝나면 원본(`src/HB.Orchestration.Mcp/`)과 사용 중 설정을
 modes.json: 알릴 것 없음
 ```
 
-- 파일은 바꾸지 않습니다. 필요한 항목은 사용 중 설정에 직접(또는 대시보드로) 옮깁니다.
+- 파일은 바꾸지 않습니다. 필요한 항목은 위의 `modes` · `settings`로 넣거나 사용 중 설정에 직접(또는 대시보드로) 옮깁니다.
 - 원본에만 있는 키는 그 경로 하나만 보입니다. 안쪽은 펼치지 않습니다.
 - 같은 경로에서 자료형이 다르면 `자료형 다름`으로 알립니다.
 - 알리지 않는 것: 사용 중에만 있는 키, 원본에서 지워졌는데 사용 중에 남은 키.

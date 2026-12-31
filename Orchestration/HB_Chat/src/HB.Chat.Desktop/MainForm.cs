@@ -108,7 +108,7 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _petItem = new("펫 보이기");
     private const int WmHotkey = 0x0312;
 
-    /// <param name="args">앱이 받은 인자 — "다시 빌드하고 켜기"가 같은 인자로 다시 켠다.</param>
+    /// <param name="args">앱이 받은 인자 — 다시 빌드하고 켤 때 같은 인자로 켠다.</param>
     public MainForm(DesktopSettings settings, string? startWarning, EventWaitHandle show, EventWaitHandle exit, IReadOnlyList<string> args)
     {
         _settings = settings;
@@ -193,11 +193,7 @@ public sealed class MainForm : Form
         if (layout is not null) _update = new RepoUpdate(layout);
         _updatedFrom = RebuildCommand.UpdatedFrom(args);
         _trayMenu.Items.Add(new ToolStripMenuItem("새 판 받고 다시 켜기", null, (_, _) => UpdateAndRebuild(batch!, args)) { Enabled = batch is not null });
-        _trayMenu.Items.Add(new ToolStripMenuItem("다시 빌드하고 켜기", null, (_, _) =>
-        {
-            if (!_updating && !_confirming) Rebuild(batch!, args); // 새 판을 받는 중에 배치를 띄우면 도는 배치 파일이 바뀐다
-        }) { Enabled = batch is not null });
-        _tellPhone = RebuildCommand.FromPhone(args);
+        _tellPhone = _fromPhone = RebuildCommand.FromPhone(args);
         if (batch is not null)
         {
             _phoneSignal = new EventWaitHandle(false, EventResetMode.AutoReset, _phoneSignalName);
@@ -1157,19 +1153,17 @@ public sealed class MainForm : Form
     private Process? _rebuild;
 
     private readonly RepoUpdate? _update;
-    /// <summary>새 판을 받고 다시 켜졌으면 앞 앱을 빌드한 커밋.</summary>
+    /// <summary>다시 빌드해 켜졌으면 앞 앱을 빌드한 커밋.</summary>
     private readonly string? _updatedFrom;
     private bool _updating;
-    /// <summary>지금 도는 배치는 도는 일이 멈춰도 되는지 이미 물은 것이다 (새 판을 받기 전이나 폰에서) — 받은 뒤 끄기를 취소하면 옛 서버가 새 파일을 읽고, 폰에서 눌렀으면 창에 답할 사람이 없다.</summary>
-    private bool _stopAgreed;
 
-    /// <summary>새 판이 있으면 묻고 받은 뒤 <see cref="Rebuild"/>로 잇는다. 받지 못하면 까닭을 보이고 앱은 그대로 둔다.</summary>
+    /// <summary>새 판이 있는지 보고, 물은 뒤 받아서 <see cref="StartRebuild"/>로 잇는다. 새 판이 없거나 받을 수 없으면 지금 코드로 다시 빌드할지 묻는다.</summary>
     private async void UpdateAndRebuild(string batch, IReadOnlyList<string> args)
     {
         if (_updating || _confirming) return;
         if (_rebuild is { HasExited: false })
         {
-            Rebuild(batch, args); // 이미 하는 중이라고 알린다
+            SetStatus(AlreadyRebuilding);
             return;
         }
         _updating = true;
@@ -1180,19 +1174,9 @@ public sealed class MainForm : Form
             var found = await _update!.CheckAsync(RepoUpdate.BuiltCommit(Application.ExecutablePath), _cts.Token);
             ShowServerStatus();
             await OtherQuestionClosedAsync();
-            if (found.Error is { } error)
-            {
-                Ask(error, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
             for (var work = WorkToStop(); ;)
             {
-                if (found.Question(work, AttachedServers()) is not { } question)
-                {
-                    Ask("이미 최신이에요.", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (Ask(found.Question(work, AttachedServers()), MessageBoxButtons.YesNo, found.Error is null ? MessageBoxIcon.Question : MessageBoxIcon.Warning) != DialogResult.Yes) return;
                 var now = WorkToStop();
                 if (!RunningWork.Grew(work, now)) break;
                 work = now; // 묻는 동안 새로 시작한 일이 있다 — 그것까지 멈춰도 되는지 다시 묻는다
@@ -1203,14 +1187,10 @@ public sealed class MainForm : Form
                 var failed = await _update.MergeAsync();
                 ShowServerStatus();
                 await OtherQuestionClosedAsync();
-                if (failed is not null)
-                {
-                    Ask(failed, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                if (failed is not null && Ask(failed + "\n\n새 판을 받지 않고 지금 코드로 다시 빌드하고 켤까요?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             }
-            Trace($"새 판 받기: 커밋 {found.Commits}개, publish {found.Publish}, 앱 옛 판 {found.Stale}");
-            Rebuild(batch, args, found.Publish, found.From);
+            Trace($"새 판 받기: 커밋 {found.Commits}개, 앱 옛 판 {found.Stale}, 함께 맞출 것 {found.Outdated}");
+            if (StartRebuild(batch, args, found.From) is { } why) SetStatus(why);
         }
         catch (OperationCanceledException)
         {
@@ -1226,14 +1206,24 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>새 판을 받고 다시 켜졌으면 결과를 알린다: 사람이 할 일이 있으면 창, 없으면 풍선.</summary>
+    private static bool ScreenFailed => Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null; // 배치가 적는다
+
+    private static string ReadOrEmpty(string? path)
+    {
+        try { return path is null ? "" : File.ReadAllText(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>배치가 앱과 함께 맞춘 것.</summary>
+    private readonly Matched _matched = Matched.Read(Environment.GetEnvironmentVariable("HB_OUTDATED"), ReadOrEmpty(Environment.GetEnvironmentVariable("HB_SETTINGS_UPDATE")));
+
+    /// <summary>다시 빌드해 켜졌거나 배치가 켜면서 맞춘 것이 있으면 결과를 알린다: 사람이 할 일이 있으면 창, 없으면 풍선. 폰에서 눌렀으면 폰에 알린다 (<see cref="TellPhone"/>).</summary>
     private async Task TellUpdatedAsync()
     {
-        if (_updatedFrom is null || _update is null || _closing) return;
+        if ((_updatedFrom is null && _matched.Before == Outdated.None) || _fromPhone || _update is null || _closing) return;
         try
         {
-            var result = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), AttachedServers(),
-                screenFailed: Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null, _cts.Token); // 배치가 적는다
+            var result = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), AttachedServers(), ScreenFailed, _matched, _cts.Token);
+            Trace($"다시 켠 결과: 맞춘 것 {_matched.Before & ~result.Left}, 아직 옛 판 {result.Left}");
             await OtherQuestionClosedAsync();
             if (result.NeedsAttention)
             {
@@ -1253,7 +1243,9 @@ public sealed class MainForm : Form
     private readonly string _phoneSignalName = @"Local\HB_Chat_rebuild_" + Guid.NewGuid().ToString("N");
     private readonly EventWaitHandle? _phoneSignal;
     private readonly RegisteredWaitHandle? _phoneWait;
-    /// <summary>폰에서 눌러 다시 켜진 앱이라 채팅 서버가 준비되면 결과를 알려야 하는지.</summary>
+    /// <summary>폰에서 눌러 다시 켜진 앱인지.</summary>
+    private readonly bool _fromPhone;
+    /// <summary>채팅 서버가 준비되면 폰에 결과를 알려야 하는지 (한 번).</summary>
     private bool _tellPhone;
 
     /// <summary>폰에서 누른 "다시 빌드하고 켜기". 먼저 서버에 답하고, 받아들여지면 시작한다 — 폰이 못 들었거나 그만둔 것을 PC가 하지 않게. 도는 일이 멈춰도 되는지는 폰에서 물었다.</summary>
@@ -1262,7 +1254,7 @@ public sealed class MainForm : Form
         string? WhyNot() => _updating || _confirming ? "PC에서 새 판을 받고 있거나 답을 기다리는 창이 떠 있어요. PC에서 먼저 끝내 주세요." : _rebuild is { HasExited: false } ? AlreadyRebuilding : null;
         var why = WhyNot();
         if (!await TellRebuildAsync("answer", new { error = why }) || why is not null || _closing) return;
-        why = WhyNot() ?? StartRebuild(batch, args, phone: true); // 답하는 사이 PC에서 무엇을 눌렀을 수 있다
+        why = WhyNot() ?? StartRebuild(batch, args, RepoUpdate.BuiltCommit(Application.ExecutablePath), phone: true); // 답하는 사이 PC에서 무엇을 눌렀을 수 있다
         if (why is null)
         {
             try
@@ -1281,10 +1273,16 @@ public sealed class MainForm : Form
     /// <summary>폰에서 눌러 다시 켜진 뒤의 결과를 서버에 알린다 — 폰 알림과 화면에 한 번 보인다. 막 켜진 서버가 바빠 늦을 수 있어 몇 번 다시 보낸다.</summary>
     private async void TellPhone()
     {
-        var errors = "";
-        try { errors = File.ReadAllText(RebuildCommand.ErrorLog(_settings)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        var (ok, title, text) = RebuildCommand.Outcome(Environment.GetEnvironmentVariable("HB_BUILD_FAILED") is not null, Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null,
-            Environment.GetEnvironmentVariable("HB_NOT_REBUILT") ?? "", errors);
+        UpdateResult? matched = null;
+        try
+        {
+            // 못 빌드한 서버 · 화면은 Outcome이 말한다
+            if (_update is not null) matched = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), [], screenFailed: false, _matched, _cts.Token);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace("맞춘 결과를 읽지 못함: " + ex.Message); }
+        catch (OperationCanceledException) { return; } // 앱을 닫는 중
+        var (ok, title, text) = RebuildCommand.Outcome(Environment.GetEnvironmentVariable("HB_BUILD_FAILED") is not null, ScreenFailed,
+            Environment.GetEnvironmentVariable("HB_NOT_REBUILT") ?? "", ReadOrEmpty(RebuildCommand.ErrorLog(_settings)), matched);
         Trace("폰에서 누른 다시 빌드: " + title);
         try
         {
@@ -1312,21 +1310,18 @@ public sealed class MainForm : Form
 
     private const string AlreadyRebuilding = "이미 다시 빌드하는 중이에요 — 열린 콘솔 창을 보세요";
 
-    private void Rebuild(string batch, IReadOnlyList<string> args, bool publish = false, string? updatedFrom = null)
-    {
-        if (StartRebuild(batch, args, publish, updatedFrom) is { } why) SetStatus(why);
-    }
-
-    /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다. 시작하지 못한 까닭, 시작했으면 null.</summary>
-    private string? StartRebuild(string batch, IReadOnlyList<string> args, bool publish = false, string? updatedFrom = null, bool phone = false)
+    /// <summary>
+    /// 새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 시작하지 못한 까닭, 시작했으면 null.
+    /// 도는 일이 멈춰도 되는지는 부르기 전에 묻는다 — 새 판을 받은 뒤 끄기를 취소하면 옛 서버가 새 파일을 읽고, 폰에서 눌렀으면 창에 답할 사람이 없다.
+    /// </summary>
+    private string? StartRebuild(string batch, IReadOnlyList<string> args, string? from, bool phone = false)
     {
         if (_rebuild is { HasExited: false }) return AlreadyRebuilding; // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
         Trace("다시 빌드하고 켜기" + (phone ? " (폰에서)" : ""));
         try
         {
             _rebuild?.Dispose(); _rebuild = null;
-            _stopAgreed = phone || updatedFrom is not null;
-            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings, publish, updatedFrom, phone));
+            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings, from, phone));
             return null;
         }
         catch (Win32Exception ex)
@@ -1379,7 +1374,7 @@ public sealed class MainForm : Form
         }
         // 이 앱이 띄운 채팅 서버에 도는 턴 · 백그라운드 작업이 있거나 있는지 모르면 묻는다 — 끄면 서버와 claude가 같이 끝나 멈춘다.
         // Windows 종료 때 · 서버가 이미 끝났을 때는 묻지 않는다.
-        var agreed = _stopAgreed && _rebuild is { HasExited: false };
+        var agreed = _rebuild is { HasExited: false }; // 다시 빌드하기 전에 물었다
         if (e.CloseReason != CloseReason.WindowsShutDown && !agreed && OwnsChatServer
             && RunningWork.ExitQuestion(ReadRunning()) is { } question
             && Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)

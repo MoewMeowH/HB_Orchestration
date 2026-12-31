@@ -6,6 +6,8 @@ rem    <this>.bat publish     : publish MCP server only
 rem    <this>.bat dashboard   : build + run dashboard only
 rem    <this>.bat all         : publish, then dashboard
 rem    <this>.bat modes       : replace the live modes.json with the source one (backup first)
+rem    <this>.bat settings    : bring what changed in the source appsettings.json into the live one (backup first).
+rem                             Values edited on this PC are kept, so it does not ask.
 rem    add --yes to skip the question (publish, all, modes). It still stops when an agent call is running.
 rem    add --force after publish or all to stop the server even then - those calls are lost
 rem  Settings are read from the .config file with the SAME NAME as this batch file
@@ -42,8 +44,9 @@ if /i "%~1"=="publish"   goto :arg_publish
 if /i "%~1"=="dashboard" goto :arg_dashboard
 if /i "%~1"=="all"       goto :arg_all
 if /i "%~1"=="modes"     goto :arg_modes
+if /i "%~1"=="settings"  goto :arg_settings
 if not "%~1"=="" (
-    echo [ERROR] Unknown argument: %~1   - use publish, dashboard, all or modes
+    echo [ERROR] Unknown argument: %~1   - use publish, dashboard, all, modes or settings
     exit /b 2
 )
 
@@ -110,6 +113,10 @@ exit /b %errorlevel%
 
 :arg_modes
 call :modes
+exit /b %errorlevel%
+
+:arg_settings
+call :settings
 exit /b %errorlevel%
 
 :publish_and_dashboard
@@ -428,6 +435,31 @@ set /p "ANSWER=Replace the live modes.json? Edits made only there are lost. [y/N
 if /i "%ANSWER%"=="Y" exit /b 0
 if /i "%ANSWER%"=="YES" exit /b 0
 exit /b 1
+
+
+rem ============================================================================
+rem  Bring the source agent settings into the live appsettings.json
+rem ============================================================================
+:settings
+echo.
+echo [Settings] %MCP_SRC%\appsettings.json
+echo            to %PUBLISH_DIR%\appsettings.json
+rem An older server does not know the flag below: it would start as a server and wait for input.
+findstr /m /c:ConfigFollow "%PUBLISH_DIR%\HB.Orchestration.Agents.dll" >nul 2>nul || (
+    echo [ERROR] The published server is missing or too old for this. Run publish first. Nothing was changed.
+    exit /b 1
+)
+call :backup_config || (
+    echo [ERROR] Could not back up the live config. Nothing was changed.
+    exit /b 1
+)
+dotnet "%MCP_DLL%" --config-follow "%MCP_SRC%" "%PUBLISH_DIR%" "%PUBLISH_DIR%\.config-baseline"
+if not "%errorlevel%"=="0" (
+    echo [ERROR] Not everything could be compared - see above. Backup of this run: "%CFG_BACKUP%"
+    exit /b 1
+)
+echo [OK] Done. The next call uses it. To undo, copy appsettings.json back from: %CFG_BACKUP%
+exit /b 0
 
 
 rem ============================================================================

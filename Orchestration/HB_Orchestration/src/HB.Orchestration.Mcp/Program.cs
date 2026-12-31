@@ -51,6 +51,13 @@ if (args.Length > 0 && args[0] == ConfigDriftReport.Flag)
     return ConfigDriftReport.Run(args, Console.Out, Console.Error);
 }
 
+// HB_Orchestration.bat settings가 부른다: 원본에서 바뀐 에이전트 설정을, 이 PC에서 고친 값은 두고 사용 중 설정에 넣는다. 서버를 띄우지 않는다.
+if (args.Length > 0 && args[0] == ConfigFollow.Flag)
+{
+    Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+    return ConfigFollow.Run(args, Console.Out, Console.Error);
+}
+
 // 배포가 서버를 끄기 전에 부르는 확인: 지금 도는 외부 호출이 있는지. 서버를 띄우지 않는다.
 if (args.Length > 0 && args[0] == InflightReport.Flag)
 {

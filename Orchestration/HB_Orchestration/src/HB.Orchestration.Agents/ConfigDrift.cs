@@ -19,7 +19,11 @@ public enum ConfigDriftKind
     ValueDiffers,
 }
 
-public sealed record ConfigDriftItem(ConfigDriftKind Kind, string Path, string? Detail = null);
+public sealed record ConfigDriftItem(ConfigDriftKind Kind, string Path, string? Detail = null)
+{
+    /// <summary>비교한 사용 중 트리에 원본 값을 넣는다. 이 PC에서 고친 값이거나 짝을 지을 수 없으면 null.</summary>
+    internal Action? Follow { get; init; }
+}
 
 /// <summary>
 /// 원본 설정(src)과 사용 중 설정(publish 폴더)의 차이를 찾는다. 파일은 바꾸지 않는다.
@@ -91,7 +95,11 @@ public static class ConfigDrift
         else kind = ConfigDriftKind.BothChanged;
 
         var detail = source is JsonArray ? "내용 다름" : $"사용 중 {Show(live)} → 원본 {Show(source)}";
-        items.Add(new(kind, Display(path), detail));
+        items.Add(new(kind, Display(path), detail)
+        {
+            // 자료형이 같고 값이 다르므로 둘 다 null이 아니다
+            Follow = kind == ConfigDriftKind.SourceValueChanged ? () => live!.ReplaceWith(source!.DeepClone()) : null,
+        });
     }
 
     private static string Show(JsonNode? node)
@@ -157,7 +165,7 @@ public static class ConfigDrift
         {
             var child = ChildPath(path, key);
             if (liveByKey.TryGetValue(key, out var liveValue)) Walk(sourceValue, liveValue, ChildOf(baseline, key), child, items);
-            else items.Add(new(ConfigDriftKind.OnlyInSource, child));
+            else items.Add(new(ConfigDriftKind.OnlyInSource, child) { Follow = () => live[key] = sourceValue?.DeepClone() });
         }
     }
 
@@ -187,7 +195,7 @@ public static class ConfigDrift
         {
             var child = $"{path}[Name={QuoteIfNeeded(name)}]";
             if (liveNames!.TryGetValue(name, out var liveElement)) Walk(sourceElement, liveElement, ElementOf(baseline, name), child, items);
-            else items.Add(new(ConfigDriftKind.OnlyInSource, child));
+            else items.Add(new(ConfigDriftKind.OnlyInSource, child) { Follow = () => live.Add(sourceElement.DeepClone()) });
         }
     }
 
@@ -350,10 +358,10 @@ public static class ConfigDriftReport
         }
     }
 
-    private static bool IsReadFailure(Exception ex) =>
+    internal static bool IsReadFailure(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException;
 
     // 서버(ModeStore)와 같은 방식으로 글자를 푼다 (BOM · 인코딩).
-    private static JsonNode? Load(string path) =>
+    internal static JsonNode? Load(string path) =>
         ConfigDrift.Parse(GuidelinesLoader.DecodeLikeReadAllText(File.ReadAllBytes(path)));
 }

@@ -31,7 +31,7 @@ export function Rebuild({ started, result }: RebuildJson) {
     <>
       {asking ? (
         <div className="rebuild">
-          <p>PC에 받아 둔 코드로 다시 빌드하고 켤까요? 몇 분 동안 앱이 꺼져 있어요.</p>
+          <p>PC에 받아 둔 코드로 다시 빌드하고 켤까요? 몇 분 동안 앱이 꺼져 있어요. 오케스트레이션 서버 · 모드 · 에이전트 설정도 옛 판이면 함께 맞춰요.</p>
           {asking.text && <p className="warn-text">지금 {asking.text}가 있어요. 앱을 끄면 멈춰요.</p>}
           <p className="pills">
             <button type="button" className="btn primary" disabled={busy} onClick={() => void start(asking)}>다시 빌드하고 켜기</button>

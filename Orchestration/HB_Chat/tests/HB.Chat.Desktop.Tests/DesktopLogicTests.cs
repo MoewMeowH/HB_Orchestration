@@ -134,7 +134,7 @@ public sealed class DesktopLogicTests : IDisposable
 
             var data = Path.Combine(dir, "데이터 a&b");
             string[] args = ["--rebuild", "--data=" + Path.GetRelativePath(Environment.CurrentDirectory, data), "--chat-url=http://localhost:5299"];
-            var info = RebuildCommand.Create(batch, args, new DesktopSettings { DataFolder = data, ChatUrl = "http://localhost:5299", DashboardUrl = "http://localhost:5289" });
+            var info = RebuildCommand.Create(batch, args, new DesktopSettings { DataFolder = data, ChatUrl = "http://localhost:5299", DashboardUrl = "http://localhost:5289" }, null);
             info.CreateNoWindow = true;
             using (var process = System.Diagnostics.Process.Start(info)!) Assert.True(process.WaitForExit(10_000));
             // 한글은 콘솔 코드 페이지로 적힌다 — 인자 모양만 본다
@@ -143,7 +143,7 @@ public sealed class DesktopLogicTests : IDisposable
             Assert.EndsWith("a&b\" \"--chat-url=http://localhost:5299\"", line);
 
             // 끝이 \ 인 폴더 (드라이브 루트)도 닫는 따옴표를 먹지 않는다
-            Assert.Contains("\"--data=D:\\\\\"", RebuildCommand.Create(batch, [@"--data=D:\"], new DesktopSettings { DataFolder = @"D:\" }).Arguments);
+            Assert.Contains("\"--data=D:\\\\\"", RebuildCommand.Create(batch, [@"--data=D:\"], new DesktopSettings { DataFolder = @"D:\" }, null).Arguments);
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -8,18 +8,19 @@ rem  A server whose port is already in use is not rebuilt (its exe is locked by 
 rem  If the desktop app is already running, this only brings its window to the front.
 rem    <this>.bat --rebuild [app args] : close the running app (it asks if turns are running), build, start it again
 rem                 with the same args. The tray menu does this too. Do not run it from a chat room: it stops with the server.
-rem    HB_PUBLISH=1 in the environment (set by the tray menu "get the new version") : also publish the MCP server after the build.
 rem    HB_REBUILD_ERRORS=<file> in the environment (set when asked from the phone) : nobody is at the PC, so never wait for a key,
 rem                 and write the build errors to that file.
+rem  After the build it also brings the MCP server (publish), the modes and the agent settings up to this code when they are behind,
+rem  however it was started. Modes and values edited on this PC are kept. The app tells what was done and what is left.
 rem  Desktop settings: %LOCALAPPDATA%\HB_Chat\desktop.json (optional). Server logs: %LOCALAPPDATA%\HB_Chat\logs.
 rem ============================================================================
 setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
 
-rem Kept under another name and cleared: the app started below must not hand it on to its next rebuild.
-set "PUBLISH=%HB_PUBLISH%"
-set "HB_PUBLISH="
+rem The app started below reads these: what was behind before this run, and the file that lists the agent settings that followed the source.
+set "HB_OUTDATED="
+set "HB_SETTINGS_UPDATE="
 rem Read by the app after an update: the screen could not be built, so it runs with the last good build.
 set "HB_SCREEN_FAILED="
 rem Read by the app after a rebuild asked from the phone: the build failed, so it runs with the last good build.
@@ -68,8 +69,8 @@ echo [Build] desktop app...
 dotnet build "%DESK_PROJ%" -c %CONFIGURATION% --nologo -v q %ERROR_LOG%
 if errorlevel 1 goto :fail
 
-rem The app starts even if this fails (an agent run is going on, ...): it tells that the publish is still to be done.
-if defined PUBLISH call "%~dp0..\HB_Orchestration\HB_Orchestration.bat" publish --yes
+rem The app starts even if this fails (an agent run is going on, ...): it looks again and tells what is still behind.
+call :match_orchestration
 
 echo [Info] Starting HB Chat Desktop.
 if defined REBUILD goto :start_same
@@ -111,6 +112,30 @@ rem Both ports: a server still closing would look "in use" and not be rebuilt.
 :wait_port
 powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT%,%DASH_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
 goto :build
+
+rem The app just built knows what is behind: 1 = MCP server, 2 = modes, 4 = agent settings, added up in its exit code.
+rem When the server cannot be published the rest is left as it is: an old server may not know the new modes.
+:match_orchestration
+start "" /wait "%DESK_EXE%" --outdated
+set "HB_OUTDATED=%errorlevel%"
+if %HB_OUTDATED% LSS 1 goto :match_nothing
+if %HB_OUTDATED% GTR 7 goto :match_nothing
+set "ORCH_BAT=%~dp0..\HB_Orchestration\HB_Orchestration.bat"
+set /a "OLD_SERVER=HB_OUTDATED & 1, OLD_MODES=HB_OUTDATED & 2, OLD_SETTINGS=HB_OUTDATED & 4"
+if "%OLD_SERVER%"=="0" goto :match_modes
+call "%ORCH_BAT%" publish --yes
+if errorlevel 1 exit /b 1
+:match_modes
+if not "%OLD_MODES%"=="0" call "%ORCH_BAT%" modes --yes
+if "%OLD_SETTINGS%"=="0" exit /b 0
+if not exist "%LOCALAPPDATA%\HB_Orchestration\" mkdir "%LOCALAPPDATA%\HB_Orchestration"
+set "HB_SETTINGS_UPDATE=%LOCALAPPDATA%\HB_Orchestration\settings-update.log"
+call "%ORCH_BAT%" settings > "%HB_SETTINGS_UPDATE%"
+type "%HB_SETTINGS_UPDATE%"
+exit /b 0
+:match_nothing
+set "HB_OUTDATED="
+exit /b 0
 
 rem %1 = port, %2 = project, %3 = name, %4 = screen build (optional, a failure only warns while an earlier build is there).
 rem Skips the build when something already listens on the port.

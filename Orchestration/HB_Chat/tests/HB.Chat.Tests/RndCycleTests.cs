@@ -30,7 +30,7 @@ public sealed class RndCycleTests(ChatApp app) : IClassFixture<ChatApp>
     {
         var list = ModeList.Empty with { ServerDefault = true };
         string? Why(string[] files, string? error = null) => RndCycle.WhyCard(new ModeCard("rnd_main", null, null, "", 0, files, 0, [], [], error), list, "{}");
-        Assert.Contains("rnd_main 모드가 없음 (HB_Orchestration.bat modes", Why([], "모드 목록에 'rnd_main'가 없어요"));
+        Assert.Contains("rnd_main 모드가 없음 (트레이 메뉴 \"새 판 받고 다시 켜기\"나 HB_Orchestration.bat modes", Why([], "모드 목록에 'rnd_main'가 없어요"));
         Assert.Contains("읽지 못함", RndCycle.WhyCard(new ModeCard("rnd_main", null, null, "", 0, [], 0, [], [], "x"), ModeList.Empty with { Error = "x" }, "{}"));
         foreach (var secret in new[] { ".mcp.json:1-9", "@orch/.npmrc:1-2", ".claude/settings.json", "a\\id_rsa", "tools/api-token.json:1-3", "Secrets.yaml" })
             Assert.Contains("비밀", Why([secret]));
