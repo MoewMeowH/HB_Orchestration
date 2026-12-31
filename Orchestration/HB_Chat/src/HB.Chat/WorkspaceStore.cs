@@ -503,7 +503,7 @@ public sealed partial class WorkspaceStore
         if (System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(chat.ProjectsRoot))) is { Length: > 0 } claudeDir)
             guarded.Add(claudeDir);
         guarded.Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"));
-        // 설정 파일 작업 폴더 기준 편집 금지 폴더 (Orchestration/HB_Chat · Orchestration/Publish_Output)
+        // 설정 파일 작업 폴더 기준 편집 금지 폴더 (Orchestration/HB_Chat · HB_Orchestration · Publish_Output)
         foreach (var ws in chat.Workspaces.Values.Where(v => !string.IsNullOrWhiteSpace(v)))
             foreach (var rule in ClaudeArgs.EditDenied.Where(r => !r.StartsWith("**", StringComparison.Ordinal) && r.EndsWith("/**", StringComparison.Ordinal)))
                 if (System.IO.Path.Combine(ws.Trim(), rule[..^3]) is var folder && Directory.Exists(folder)) guarded.Add(folder);
