@@ -42,8 +42,11 @@ public static class ConfigDrift
 {
     private const int MaxShownText = 40;
 
-    /// <summary>값 비교의 기준 쪽. Known이면 기준 파일이 있고, Present면 그 안에 지금 경로가 있다.</summary>
-    private readonly record struct Baseline(bool Known, bool Present, JsonNode? Node);
+    /// <summary>
+    /// 값 비교의 기준 쪽. Known이면 기준 파일이 있고, Present면 그 안에 지금 경로가 있다.
+    /// Followed면 마지막으로 맞춘 때의 원본이다 — 거기 있는데 사용 중에 없는 것은 이 PC에서 지운 것이다.
+    /// </summary>
+    private readonly record struct Baseline(bool Known, bool Present, JsonNode? Node, bool Followed);
 
     /// <summary>서버와 같은 허용 문법: 주석 건너뜀, 후행 쉼표 허용 (ModeStore · Microsoft.Extensions.Configuration).</summary>
     public static readonly JsonDocumentOptions ParseOptions = new()
@@ -58,33 +61,39 @@ public static class ConfigDrift
     public static IReadOnlyList<ConfigDriftItem> Compare(JsonNode? source, JsonNode? live)
     {
         var items = new List<ConfigDriftItem>();
-        Walk(source, live, null, "", items);
+        Walk(source, live, null, "", null, items);
         return items;
     }
 
     /// <param name="hasBaseline">기준 파일이 있는가. 없으면 값이 다른 경로를 모두 <see cref="ConfigDriftKind.ValueDiffers"/>로 낸다.</param>
-    public static IReadOnlyList<ConfigDriftItem> CompareValues(JsonNode? source, JsonNode? live, bool hasBaseline, JsonNode? baseline)
+    /// <param name="followed">기준이 사용자가 확인한 때가 아니라 마지막으로 맞춘 때의 원본인가. 그러면 이 PC에서 지운 것을 원본에만 있는 것과 가른다.</param>
+    public static IReadOnlyList<ConfigDriftItem> CompareValues(JsonNode? source, JsonNode? live, bool hasBaseline, JsonNode? baseline, bool followed = false)
     {
         var items = new List<ConfigDriftItem>();
-        Walk(source, live, new Baseline(hasBaseline, hasBaseline, baseline), "", items);
+        Walk(source, live, new Baseline(hasBaseline, hasBaseline, baseline, followed), "", null, items);
         return items;
     }
 
-    private static void Walk(JsonNode? source, JsonNode? live, Baseline? baseline, string path, List<ConfigDriftItem> items)
+    /// <param name="put">사용 중 트리의 이 자리에 값을 넣는다 (최상위면 null).</param>
+    private static void Walk(JsonNode? source, JsonNode? live, Baseline? baseline, string path, Action<JsonNode?>? put, List<ConfigDriftItem> items)
     {
         var sourceKind = KindOf(source);
         var liveKind = KindOf(live);
         if (sourceKind != liveKind)
         {
-            items.Add(new(ConfigDriftKind.KindMismatch, Display(path), $"원본 {sourceKind}, 사용 중 {liveKind}"));
+            if (baseline is { Followed: true, Present: true } told && SameValue(told.Node, source)) return;
+            var untouched = baseline is { Present: true } b && SameValue(b.Node, live);
+            items.Add(new(ConfigDriftKind.KindMismatch, Display(path), $"원본 {sourceKind}, 사용 중 {liveKind}") { Follow = untouched ? Put(put, source) : null });
             return;
         }
         if (source is JsonObject sourceObject) WalkObject(sourceObject, (JsonObject)live!, baseline, path, items);
-        else if (source is JsonArray sourceArray) WalkArray(sourceArray, (JsonArray)live!, baseline, path, items);
-        else CheckValue(source, live, baseline, path, items);
+        else if (source is JsonArray sourceArray) WalkArray(sourceArray, (JsonArray)live!, baseline, path, put, items);
+        else CheckValue(source, live, baseline, path, put, items);
     }
 
-    private static void CheckValue(JsonNode? source, JsonNode? live, Baseline? baseline, string path, List<ConfigDriftItem> items)
+    private static Action? Put(Action<JsonNode?>? put, JsonNode? source) => put is null ? null : () => put(source?.DeepClone());
+
+    private static void CheckValue(JsonNode? source, JsonNode? live, Baseline? baseline, string path, Action<JsonNode?>? put, List<ConfigDriftItem> items)
     {
         if (baseline is not { } b || SameValue(source, live)) return;
 
@@ -95,11 +104,14 @@ public static class ConfigDrift
         else kind = ConfigDriftKind.BothChanged;
 
         var detail = source is JsonArray ? "내용 다름" : $"사용 중 {Show(live)} → 원본 {Show(source)}";
-        items.Add(new(kind, Display(path), detail)
-        {
-            // 자료형이 같고 값이 다르므로 둘 다 null이 아니다
-            Follow = kind == ConfigDriftKind.SourceValueChanged ? () => live!.ReplaceWith(source!.DeepClone()) : null,
-        });
+        items.Add(new(kind, Display(path), detail) { Follow = kind == ConfigDriftKind.SourceValueChanged ? Put(put, source) : null });
+    }
+
+    /// <summary>사용 중에 없는 것. 마지막으로 맞춘 때 있었으면 이 PC에서 지운 것이라 되살리지 않고, 그 뒤 원본이 바뀌었을 때만 알린다.</summary>
+    private static void CheckMissing(JsonNode? source, Baseline? baseline, string path, Action<JsonNode?> put, List<ConfigDriftItem> items)
+    {
+        if (baseline is not { Followed: true, Present: true } b) items.Add(new(ConfigDriftKind.OnlyInSource, path) { Follow = Put(put, source) });
+        else if (!SameValue(b.Node, source)) items.Add(new(ConfigDriftKind.BothChanged, path, "이 PC에서 지움"));
     }
 
     private static string Show(JsonNode? node)
@@ -158,24 +170,23 @@ public static class ConfigDrift
             return;
         }
 
-        var liveByKey = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in live) liveByKey[key] = value;
+        var keyInLive = live.ToDictionary(p => p.Key, p => p.Key, StringComparer.OrdinalIgnoreCase);
 
         foreach (var (key, sourceValue) in source)
         {
             var child = ChildPath(path, key);
-            if (liveByKey.TryGetValue(key, out var liveValue)) Walk(sourceValue, liveValue, ChildOf(baseline, key), child, items);
-            else items.Add(new(ConfigDriftKind.OnlyInSource, child) { Follow = () => live[key] = sourceValue?.DeepClone() });
+            if (keyInLive.TryGetValue(key, out var liveKey)) Walk(sourceValue, live[liveKey], ChildOf(baseline, key), child, v => live[liveKey] = v, items);
+            else CheckMissing(sourceValue, ChildOf(baseline, key), child, v => live[key] = v, items);
         }
     }
 
-    private static void WalkArray(JsonArray source, JsonArray live, Baseline? baseline, string path, List<ConfigDriftItem> items)
+    private static void WalkArray(JsonArray source, JsonArray live, Baseline? baseline, string path, Action<JsonNode?>? put, List<ConfigDriftItem> items)
     {
         var (sourceShape, sourceNames) = Classify(source);
         // 일반 배열이거나 원본이 비어 있으면 안쪽을 짝짓지 않고 값으로 본다.
         if (sourceShape is ArrayShape.Plain or ArrayShape.Empty)
         {
-            CheckValue(source, live, baseline, path, items);
+            CheckValue(source, live, baseline, path, put, items);
             return;
         }
         if (sourceShape == ArrayShape.BrokenNames)
@@ -194,8 +205,8 @@ public static class ConfigDrift
         foreach (var (name, sourceElement) in sourceNames!)
         {
             var child = $"{path}[Name={QuoteIfNeeded(name)}]";
-            if (liveNames!.TryGetValue(name, out var liveElement)) Walk(sourceElement, liveElement, ElementOf(baseline, name), child, items);
-            else items.Add(new(ConfigDriftKind.OnlyInSource, child) { Follow = () => live.Add(sourceElement.DeepClone()) });
+            if (liveNames!.TryGetValue(name, out var liveElement)) Walk(sourceElement, liveElement, ElementOf(baseline, name), child, null, items); // 둘 다 객체다
+            else CheckMissing(sourceElement, ElementOf(baseline, name), child, live.Add, items);
         }
     }
 

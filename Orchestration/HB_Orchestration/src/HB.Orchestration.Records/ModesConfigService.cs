@@ -582,21 +582,8 @@ public sealed partial class ModesConfigService(IOptions<RecordReadOptions> optio
     // ── 파일 쓰기 ────────────────────────────────────────────────────────────
 
     // 저장은 동기 처리다. 여러 대시보드 프로세스도 같은 Mutex로 읽기부터 교체까지 직렬화한다.
-    private static SaveResult WithSaveLock(Func<SaveResult> save)
-    {
-        using var mutex = new Mutex(false, "HB.Orchestration.Dashboard.ConfigSave");
-        var acquired = false;
-        try
-        {
-            try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
-            catch (AbandonedMutexException) { acquired = true; } // 이전 소유자가 종료됐어도 다시 읽고 버전을 검사한다.
-            return acquired ? save() : SaveResult.Fail("다른 설정 저장이 진행 중입니다. 잠시 뒤 다시 저장하세요.");
-        }
-        finally
-        {
-            if (acquired) mutex.ReleaseMutex();
-        }
-    }
+    private static SaveResult WithSaveLock(Func<SaveResult> save) =>
+        ConfigSaveLock.Run(save, () => SaveResult.Fail("다른 설정 저장이 진행 중입니다. 잠시 뒤 다시 저장하세요."));
 
     private static string Serialize(JsonObject root) => root.ToJsonString(WriteOptions) + Environment.NewLine;
 

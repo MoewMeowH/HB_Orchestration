@@ -219,7 +219,7 @@ codex가 **일을 시작하기 전에** 막혔을 때만 다시 보냅니다. ag
 | `sessions/` | 서버 프로세스마다 모드 실행 횟수 |
 | `subagents/` | 검토형 서브에이전트가 돌려준 결과 원문 ([dashboard.md](dashboard.md) "서브에이전트 결과") |
 | `commit_gate/` | 커밋 뒤 시험 결과 (커밋마다 한 파일) |
-| `config-backup/` | publish 전 설정 백업 (최근 20개, [setup.md](setup.md#publish와-설정-파일)) |
+| `config-backup/` | 설정을 바꾸기 전 백업 (최근 60개, [setup.md](setup.md#publish와-설정-파일)) |
 | `dumps/` | `Debug.DumpToolResults`를 켰을 때만 |
 
 예전 기록의 큰 프롬프트를 `blobs/`로 옮기려면 한 번 돌립니다. 원래 파일은 `calls.jsonl.bak-…`으로 남습니다. 종료 코드 1이면 옮기지 못한 것이 있다는 뜻입니다.

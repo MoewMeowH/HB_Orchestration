@@ -114,12 +114,13 @@ powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnectio
 goto :build
 
 rem The app just built knows what is behind: 1 = MCP server, 2 = modes, 4 = agent settings, added up in its exit code.
+rem 8 = the modes were edited on this PC and stay as they are: nothing to do here, the app started below tells it.
 rem When the server cannot be published the rest is left as it is: an old server may not know the new modes.
 :match_orchestration
 start "" /wait "%DESK_EXE%" --outdated
 set "HB_OUTDATED=%errorlevel%"
 if %HB_OUTDATED% LSS 1 goto :match_nothing
-if %HB_OUTDATED% GTR 7 goto :match_nothing
+if %HB_OUTDATED% GTR 15 goto :match_nothing
 set "ORCH_BAT=%~dp0..\HB_Orchestration\HB_Orchestration.bat"
 set /a "OLD_SERVER=HB_OUTDATED & 1, OLD_MODES=HB_OUTDATED & 2, OLD_SETTINGS=HB_OUTDATED & 4"
 if "%OLD_SERVER%"=="0" goto :match_modes

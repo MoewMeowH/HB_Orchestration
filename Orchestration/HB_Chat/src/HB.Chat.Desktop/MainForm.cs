@@ -1174,20 +1174,15 @@ public sealed class MainForm : Form
             var found = await _update!.CheckAsync(RepoUpdate.BuiltCommit(Application.ExecutablePath), _cts.Token);
             ShowServerStatus();
             await OtherQuestionClosedAsync();
-            for (var work = WorkToStop(); ;)
-            {
-                if (Ask(found.Question(work, AttachedServers()), MessageBoxButtons.YesNo, found.Error is null ? MessageBoxIcon.Question : MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                var now = WorkToStop();
-                if (!RunningWork.Grew(work, now)) break;
-                work = now; // 묻는 동안 새로 시작한 일이 있다 — 그것까지 멈춰도 되는지 다시 묻는다
-            }
+            if (!AskToRebuild(found)) return;
             if (found.Commits > 0)
             {
                 SetStatus("새 판을 받는 중…");
                 var failed = await _update.MergeAsync();
+                if (failed is not null) found = await _update.WithoutNewAsync(found, failed, _cts.Token);
                 ShowServerStatus();
                 await OtherQuestionClosedAsync();
-                if (failed is not null && Ask(failed + "\n\n새 판을 받지 않고 지금 코드로 다시 빌드하고 켤까요?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                if (failed is not null && !AskToRebuild(found)) return;
             }
             Trace($"새 판 받기: 커밋 {found.Commits}개, 앱 옛 판 {found.Stale}, 함께 맞출 것 {found.Outdated}");
             if (StartRebuild(batch, args, found.From) is { } why) SetStatus(why);
@@ -1206,7 +1201,20 @@ public sealed class MainForm : Form
         }
     }
 
-    private static bool ScreenFailed => Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null; // 배치가 적는다
+    /// <summary>다시 빌드하고 켤지 묻는다.</summary>
+    private bool AskToRebuild(UpdateCheck found)
+    {
+        for (var work = WorkToStop(); ;)
+        {
+            if (Ask(found.Question(work, AttachedServers()), MessageBoxButtons.YesNo, found.Error is null ? MessageBoxIcon.Question : MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+            var now = WorkToStop();
+            if (!RunningWork.Grew(work, now)) return true;
+            work = now; // 묻는 동안 새로 시작한 일이 있다 — 그것까지 멈춰도 되는지 다시 묻는다
+        }
+    }
+
+    private static bool BuildFailed => Environment.GetEnvironmentVariable("HB_BUILD_FAILED") is not null; // 아래와 함께 배치가 적는다
+    private static bool ScreenFailed => Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null;
 
     private static string ReadOrEmpty(string? path)
     {
@@ -1222,7 +1230,7 @@ public sealed class MainForm : Form
         if ((_updatedFrom is null && _matched.Before == Outdated.None) || _fromPhone || _update is null || _closing) return;
         try
         {
-            var result = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), AttachedServers(), ScreenFailed, _matched, _cts.Token);
+            var result = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), AttachedServers(), BuildFailed, ScreenFailed, _matched, _cts.Token);
             Trace($"다시 켠 결과: 맞춘 것 {_matched.Before & ~result.Left}, 아직 옛 판 {result.Left}");
             await OtherQuestionClosedAsync();
             if (result.NeedsAttention)
@@ -1277,11 +1285,11 @@ public sealed class MainForm : Form
         try
         {
             // 못 빌드한 서버 · 화면은 Outcome이 말한다
-            if (_update is not null) matched = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), [], screenFailed: false, _matched, _cts.Token);
+            if (_update is not null) matched = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), [], BuildFailed, screenFailed: false, _matched, _cts.Token);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace("맞춘 결과를 읽지 못함: " + ex.Message); }
         catch (OperationCanceledException) { return; } // 앱을 닫는 중
-        var (ok, title, text) = RebuildCommand.Outcome(Environment.GetEnvironmentVariable("HB_BUILD_FAILED") is not null, ScreenFailed,
+        var (ok, title, text) = RebuildCommand.Outcome(BuildFailed, ScreenFailed,
             Environment.GetEnvironmentVariable("HB_NOT_REBUILT") ?? "", ReadOrEmpty(RebuildCommand.ErrorLog(_settings)), matched);
         Trace("폰에서 누른 다시 빌드: " + title);
         try

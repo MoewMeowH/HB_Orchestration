@@ -349,7 +349,7 @@ exit /b 0
 :backup_config
 rem Copies the live config to a new folder (CFG_BACKUP). Returns 1 when it could not.
 set "CFG_BACKUP_ROOT=%LOCALAPPDATA%\HB_Orchestration\config-backup"
-set "CFG_BACKUP_KEEP=20"
+set "CFG_BACKUP_KEEP=60"
 set "CFG_STAMP="
 for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "(Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + (Get-Random -Maximum 10000).ToString('0000')"`) do set "CFG_STAMP=%%T"
 set "CFG_BACKUP=%CFG_BACKUP_ROOT%\%CFG_STAMP%"
@@ -425,6 +425,10 @@ copy /y "%MODES_SRC%" "%MODES_LIVE%" >nul || (
     echo [ERROR] Could not write "%MODES_LIVE%". The backup is in "%CFG_BACKUP%".
     exit /b 1
 )
+rem What this PC was matched to: HB Chat replaces the modes again only when the source is no longer this one.
+set "FOLLOWED=%PUBLISH_DIR%\.config-baseline\followed"
+if not exist "%FOLLOWED%\" mkdir "%FOLLOWED%" >nul 2>nul
+copy /y "%MODES_SRC%" "%FOLLOWED%\modes.json" >nul 2>nul || echo [WARN] Could not write "%FOLLOWED%\modes.json".
 echo [OK] Replaced. The next call uses it. To undo, copy modes.json back from: %CFG_BACKUP%
 exit /b 0
 

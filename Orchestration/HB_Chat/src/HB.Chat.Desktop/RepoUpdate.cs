@@ -5,9 +5,12 @@ using System.Text.RegularExpressions;
 
 namespace HB.Chat.Desktop;
 
-/// <summary>앱과 함께 맞출 것 가운데 지금 코드보다 옛 판인 것. 배치가 이 수를 더한 종료 코드로 받는다.</summary>
+/// <summary>
+/// 앱과 함께 맞출 것 가운데 지금 코드보다 옛 판인 것. 배치가 이 수를 더한 종료 코드로 받는다.
+/// KeptModes는 맞출 것이 아니다 — 모드의 원본이 바뀌었지만 이 PC에서 고친 모드라 그대로 둔다고 알릴 것 (<see cref="RepoUpdate.PrepareAsync"/>만 낸다).
+/// </summary>
 [Flags]
-public enum Outdated { None = 0, Server = 1, Modes = 2, Settings = 4 }
+public enum Outdated { None = 0, Server = 1, Modes = 2, Settings = 4, KeptModes = 8 }
 
 /// <summary>
 /// "새 판 받고 다시 켜기"의 git 쪽: 새 커밋이 있는지 보고, 받고, 무엇이 옛 판인지 가리고, 다시 켜진 뒤 남은 일을 찾는다. git CLI를 인자 목록으로(셸 없이) 부른다.
@@ -84,17 +87,21 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
               + "\n\n파일을 되돌리거나 다른 곳으로 옮긴 뒤 다시 눌러 주세요.";
     }
 
+    /// <summary>받지 못했을 때 (<see cref="MergeAsync"/>의 글) 지금 코드로 다시 빌드할지 물을 것.</summary>
+    public async Task<UpdateCheck> WithoutNewAsync(UpdateCheck found, string error, CancellationToken ct) =>
+        found with { Error = error, Commits = 0, Titles = [], Outdated = await OutdatedAsync("HEAD", ct) };
+
     /// <summary>
     /// 다시 켜진 뒤 알릴 것. from은 앞 앱을 빌드한 커밋(모르면 null), builtCommit은 지금 도는 앱을 빌드한 커밋 —
-    /// 지금 커밋과 다르면 빌드가 실패해 전에 빌드한 앱으로 켜진 것이다. attached · screenFailed: 새로 빌드하지 못한 서버 · 화면. matched: 배치가 맞춘 것.
+    /// 지금 커밋과 다르면 빌드가 실패해 전에 빌드한 앱으로 켜진 것이다. 새 커밋이 없었으면 같으므로 배치가 알린 것(buildFailed)도 본다.
+    /// attached · screenFailed: 새로 빌드하지 못한 서버 · 화면. matched: 배치가 맞춘 것.
     /// </summary>
-    public async Task<UpdateResult> ResultAsync(string? from, string? builtCommit, IReadOnlyList<string> attached, bool screenFailed, Matched matched, CancellationToken ct)
+    public async Task<UpdateResult> ResultAsync(string? from, string? builtCommit, IReadOnlyList<string> attached, bool buildFailed, bool screenFailed, Matched matched, CancellationToken ct)
     {
         from ??= "HEAD";
         var head = (await RunAsync(["rev-parse", "HEAD"], ReadTimeout, ct)).Output;
         int.TryParse((await RunAsync(["rev-list", "--count", from + "..HEAD"], ReadTimeout, ct)).Output, out var commits);
-        var changed = (await RunAsync(["diff", "--name-only", "--relative", from, "HEAD", "--", Modes, "project-files"], ReadTimeout, ct))
-            .Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var rules = (await RunAsync(["diff", "--name-only", from, "HEAD", "--", "project-files"], ReadTimeout, ct)).Output;
         var left = await OutdatedAsync("HEAD", ct);
         var batch = Quote(Path.Combine(layout.OrchestrationDir, "HB_Orchestration.bat"));
 
@@ -115,13 +122,12 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
             if (left.HasFlag(Outdated.Modes)) todo.Add($"모드를 새 판으로 바꾸지 못했어요.\n{batch} modes");
             if (left.HasFlag(Outdated.Settings)) todo.Add($"에이전트 설정을 다 맞추지 못했어요.\n{batch} settings");
         }
-        if (matched.Kept.Count > 0) todo.Add("에이전트 설정 가운데 이 PC에서 고친 것은 그대로 뒀어요. 원본도 바뀌었으니 필요하면 대시보드에서 고쳐 주세요.\n" + List(matched.Kept));
-        if (changed.Contains(Modes) && await ModesAsync("HEAD", ct) == ModesState.Edited)
-            todo.Add($"모드의 원본이 바뀌었는데, 이 PC에서 고친 모드가 있어 그대로 뒀어요. 원본으로 바꾸려면 (지금 것은 백업돼요):\n{batch} modes");
-        if (changed.Any(f => f.StartsWith("project-files/", StringComparison.Ordinal)))
+        if (matched.Kept.Count > 0) todo.Add("에이전트 설정 가운데 이 PC에서 고친 것은 원본과 달라도 그대로 뒀어요. 필요하면 대시보드에서 고쳐 주세요.\n" + List(matched.Kept));
+        if (matched.Before.HasFlag(Outdated.KeptModes)) todo.Add($"이 PC에서 고친 모드가 있어서 모드는 원본과 달라도 그대로 뒀어요. 원본으로 바꾸려면 (지금 것은 백업돼요):\n{batch} modes");
+        if (rules.Length > 0)
             todo.Add("규칙 · 훅의 원본이 바뀌었어요. 다른 프로젝트와 비교하려면:\npowershell -ExecutionPolicy Bypass -File "
                 + Quote(Path.Combine(layout.OrchestrationDir, "tools", "Sync-ProjectFiles.ps1")) + " -All");
-        return new(commits, builtCommit == head, left, done, todo);
+        return new(commits, !buildFailed && builtCommit == head, left, done, todo);
 
         static string List(IEnumerable<string> lines) => string.Join('\n', lines.Select(l => "· " + l));
     }
@@ -133,13 +139,14 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
     }.Where(x => what.HasFlag(x.Item1)).Select(x => x.Item2));
 
     /// <summary>
-    /// 배치가 맞추기 전에 묻는 것: 무엇이 옛 판인지. 에이전트 설정의 기준이 없는 PC면 만들어 둔다 — 게시된 서버를 빌드한 커밋의 원본이고,
-    /// 배치가 서버를 새로 게시하면 그 커밋을 알 수 없게 된다.
+    /// 배치가 맞추기 전에 묻는 것: 무엇이 옛 판인지. git이 안 되면 모두 옛 판으로 보이므로 없음.
+    /// 에이전트 설정의 기준이 없는 PC면 만들어 둔다 — 게시된 서버를 빌드한 커밋의 원본이고, 배치가 서버를 새로 게시하면 그 커밋을 알 수 없게 된다.
     /// </summary>
     public async Task<Outdated> PrepareAsync(CancellationToken ct)
     {
-        var found = await OutdatedAsync("HEAD", ct);
-        if (found.HasFlag(Outdated.Settings) && !File.Exists(SettingsBaseline) && BuiltCommit(ServerDll) is { } built
+        if (!(await RunAsync(["rev-parse", "--verify", "HEAD"], ReadTimeout, ct)).Ok) return Outdated.None;
+        var found = await OutdatedAsync("HEAD", ct, prepare: true);
+        if (found.HasFlag(Outdated.Settings) && !File.Exists(Followed(Settings)) && !File.Exists(SettingsBaseline) && BuiltCommit(ServerDll) is { } built
             && await RunAsync(["show", $"{built}:./{Settings}"], ReadTimeout, ct) is { Ok: true } source)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsBaseline)!);
@@ -148,25 +155,34 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
         return found;
     }
 
-    /// <summary>target의 원본보다 옛 판인 것. 게시한 적이 없으면(아직 안 쓰는 PC) 없음.</summary>
-    private async Task<Outdated> OutdatedAsync(string target, CancellationToken ct)
+    /// <summary>target의 원본보다 옛 판인 것. 게시한 적이 없으면(아직 안 쓰는 PC) 없음. prepare: 배치가 맞추기 직전이다 (<see cref="ModesAsync"/>).</summary>
+    private async Task<Outdated> OutdatedAsync(string target, CancellationToken ct, bool prepare = false)
     {
         if (!File.Exists(ServerDll)) return Outdated.None;
-        // 기준은 배치가 맞춘 때의 원본이다 — 그 뒤 원본이 바뀌었으면 볼 것이 있다
-        var settings = !File.Exists(SettingsBaseline) || await BlobAsync(Settings, SettingsBaseline, ct) != await SourceBlobAsync(Settings, target, ct);
-        return (await PublishNeededAsync(target, ct) ? Outdated.Server : 0) | (await ModesAsync(target, ct) == ModesState.Old ? Outdated.Modes : 0)
-            | (settings ? Outdated.Settings : 0);
+        var settings = !File.Exists(Followed(Settings)) || await BlobAsync(Settings, Followed(Settings), ct) != await SourceBlobAsync(Settings, target, ct);
+        var modes = await ModesAsync(target, prepare, ct);
+        return (await PublishNeededAsync(target, ct) ? Outdated.Server : 0) | (prepare ? modes : modes & Outdated.Modes) | (settings ? Outdated.Settings : 0);
     }
 
-    private enum ModesState { Same, Old, Edited }
-
-    /// <summary>쓰고 있는 modes.json이 원본과 같은지, 원본의 옛 판 그대로인지(바꿔도 잃을 것이 없다), 이 PC에서 고친 것인지. git 이력의 판들과 비교한다.</summary>
-    private async Task<ModesState> ModesAsync(string target, CancellationToken ct)
+    /// <summary>
+    /// 쓰고 있는 modes.json을 바꿀지. 마지막으로 맞춘 때의 원본에서 바뀐 것이 없으면 다르더라도 없음 — 이 PC에서 고쳤거나 일부러 되돌린 것이다.
+    /// 바뀌었으면, 맞춘 그대로거나 원본의 옛 판 그대로일 때(git 이력의 판들과 비교 — 바꿔도 잃을 것이 없다) Modes, 이 PC에서 고친 것이면 KeptModes.
+    /// record: 바꿀 것이 없으면 지금 원본을 맞춘 것으로 적어 둔다 — KeptModes도 한 번만 알린다. 바꾸는 것은 배치가 바꾼 뒤 적는다.
+    /// </summary>
+    private async Task<Outdated> ModesAsync(string target, bool record, CancellationToken ct)
     {
         var live = await BlobAsync(Modes, Path.Combine(layout.PublishDir(), "modes.json"), ct);
-        if (live == await SourceBlobAsync(Modes, target, ct)) return ModesState.Same;
-        var versions = await RunAsync(["log", "--raw", "--no-abbrev", "--format=", target, "--", Modes], ReadTimeout, ct);
-        return live.Length > 0 && versions.Output.Contains(live, StringComparison.Ordinal) ? ModesState.Old : ModesState.Edited;
+        var source = await SourceBlobAsync(Modes, target, ct);
+        var followed = await BlobAsync(Modes, Followed(Modes), ct);
+        if (live.Length == 0 || source.Length == 0 || source == followed) return Outdated.None;
+        if (live != source && (live == followed
+            || (await RunAsync(["log", "--raw", "--no-abbrev", "--format=", target, "--", Modes], ReadTimeout, ct)).Output.Contains(live, StringComparison.Ordinal))) return Outdated.Modes;
+        if (record)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Followed(Modes))!);
+            File.Copy(Path.Combine(layout.OrchestrationDir, Modes), Followed(Modes), overwrite: true);
+        }
+        return live == source ? Outdated.None : Outdated.KeptModes;
     }
 
     /// <summary>원본 파일의 판. 받아 둔 코드면 배치가 복사하는 작업 폴더의 파일로 본다 — 커밋하지 않은 수정도 옮겨진다.</summary>
@@ -180,7 +196,10 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
 
     private string ServerDll => Path.Combine(layout.PublishDir(), "HB.Orchestration.Mcp.dll");
 
-    /// <summary>에이전트 설정을 마지막으로 맞춘 때의 원본 (HB_Orchestration.bat이 쓰고 옮긴다).</summary>
+    /// <summary>마지막으로 맞춘 때의 원본 (HB_Orchestration.bat의 modes · settings가 쓴다).</summary>
+    private string Followed(string source) => Path.Combine(layout.PublishDir(), ".config-baseline", "followed", Path.GetFileName(source));
+
+    /// <summary>사용자가 확인한 때의 원본 — 아직 맞춘 적이 없으면 settings가 이것을 기준으로 한다 (HB_Orchestration.bat의 publish가 쓴다).</summary>
     private string SettingsBaseline => Path.Combine(layout.PublishDir(), ".config-baseline", "appsettings.json");
 
     /// <summary>
@@ -189,9 +208,9 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
     /// </summary>
     private Task<bool> PublishNeededAsync(string target, CancellationToken ct) => MovedAsync(BuiltCommit(ServerDll), target, ServerSource, ct);
 
-    /// <summary>빌드한 커밋과 target 사이에 그 소스가 바뀌었는지. 커밋을 모르면 true.</summary>
+    /// <summary>빌드한 커밋과 target 사이에 그 소스가 바뀌었는지. 커밋을 모르거나 저장소에 없으면 true, git이 답하지 못했으면(-1) false.</summary>
     private async Task<bool> MovedAsync(string? built, string target, string[] source, CancellationToken ct) =>
-        built is null || !(await RunAsync(["diff", "--quiet", built, target, "--", .. source], ReadTimeout, ct)).Ok;
+        built is null || (await RunAsync(["diff", "--quiet", built, target, "--", .. source], ReadTimeout, ct)).Exit is not (0 or -1);
 
     /// <summary>빌드한 파일에 .NET SDK가 적어 둔 커밋 (제품 버전 "1.0.0+커밋"). 없으면 null.</summary>
     public static string? BuiltCommit(string path) =>

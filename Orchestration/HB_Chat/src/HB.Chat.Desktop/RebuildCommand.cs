@@ -60,7 +60,7 @@ public static class RebuildCommand
                 : screenFailed ? (false, "다시 켰지만 화면은 빌드하지 못했어요", "전에 빌드한 화면을 써요.")
                 : matched is { Left: not Outdated.None } ? (false, $"다시 켰지만 옛 판이 남았어요 ({RepoUpdate.Names(matched.Left)})", null)
                 : (true, "다시 빌드하고 켰어요", skipped.Contains("dashboard", StringComparison.Ordinal) ? "대시보드는 이미 떠 있어 빌드하지 않았어요." : (string?)null);
-            var all = string.Join("\n\n", new[] { note }.Concat(matched?.Done ?? []).Concat(matched?.Todo ?? []).Where(t => t is not null));
+            var all = string.Join("\n\n", new[] { note }.Concat(matched?.Todo ?? []).Concat(matched?.Done ?? []).Where(t => t is not null)); // 길면 뒤가 잘린다 — 할 일이 먼저
             return (ok, title, Cut(all));
         }
         // "2:6>C:\폴더\파일.cs(12,3): error CS1002: 까닭 [C:\폴더\이름.csproj]"에서 파일 이름부터 까닭까지만
