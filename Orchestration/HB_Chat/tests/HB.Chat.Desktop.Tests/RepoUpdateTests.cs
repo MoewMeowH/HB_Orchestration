@@ -429,9 +429,7 @@ public sealed class RepoUpdateTests : IDisposable
     [Fact]
     public void RealBatch_MatchesTheRestAfterTheBuilds()
     {
-        var batch = RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory));
-        Assert.NotNull(batch);
-        var text = File.ReadAllText(batch);
+        var text = RealBatch();
         int[] order =
         [
             text.IndexOf("set \"HB_OUTDATED=\"", StringComparison.Ordinal), // 다시 켠 앱이 물려받지 않게 먼저 비운다
@@ -456,6 +454,9 @@ public sealed class RepoUpdateTests : IDisposable
         Assert.Equal(screen.Order(), screen);
     }
 
+    /// <summary>진짜 배치의 글. 줄 끝은 받은 곳의 git 설정에 따라 달라서 cmd가 읽는 CRLF로 맞춘다.</summary>
+    private static string RealBatch() => File.ReadAllText(RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory))!).ReplaceLineEndings("\r\n");
+
     /// <summary>진짜 배치의 맞추는 부분을 진짜 앱(--outdated)과 흉내 낸 HB_Orchestration.bat으로 돌린다.</summary>
     [Theory]
     [InlineData(0, 0, 0, "", "")]
@@ -477,7 +478,7 @@ public sealed class RepoUpdateTests : IDisposable
         foreach (var file in Directory.GetFiles(AppContext.BaseDirectory, "*.*").Where(f => Path.GetExtension(f) is ".dll" or ".exe" or ".json")) File.Copy(file, Path.Combine(app, Path.GetFileName(file)));
         File.WriteAllText(At(_mine, "HB_Orchestration.bat"), $"@echo off\r\n<nul set /p \"=%*|\">>\"%~dp0calls.txt\"\r\necho [맞춤] %1\r\nif \"%1\"==\"publish\" exit /b {publishFails}\r\nexit /b 0\r\n");
 
-        var real = File.ReadAllText(RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory))!);
+        var real = RealBatch();
         var part = real[real.IndexOf("\r\n:match_orchestration", StringComparison.Ordinal)..real.IndexOf("rem %1 = port", StringComparison.Ordinal)];
         var test = Path.Combine(chat, "test.bat");
         File.WriteAllText(test, "@echo off\r\nchcp 65001 >nul\r\nset \"HB_SETTINGS_UPDATE=\"\r\ncall :match_orchestration\r\n"
