@@ -96,7 +96,7 @@ public static partial class ClaudeArgs
     /// <summary>
     /// 명령 단계에서 Edit · Write를 막는 경로 (작업 폴더 기준 gitignore 모양, /self-review security b19234c862 C1).
     /// 고치면 다음 실행에 명령 실행 · 권한 확장 · 다른 세션 지시 변경으로 이어지는 파일들: 이 앱 자신(설정 · 코드), 이 앱과 함께 빌드되는 HB_Orchestration(공유 라이브러리 · 대시보드 · MCP 서버), 그 게시 폴더(설정 · modes.json),
-    /// 모든 appsettings, 지휘자 지시 파일(Codex 지휘자 지시 · 설정 · 스킬 AGENTS.md · .codex · .agents 포함), 스크립트. `.claude/` · `.mcp.json`은 CLI가 보호 경로로 따로 막지만(문서) 겹쳐 둔다.
+    /// 모든 appsettings, 지휘자 지시 파일(Codex 지휘자 지시 · 설정 · 스킬 AGENTS.md · .codex · .agents 포함), 스크립트, 위 폴더에 두기만 해도 빌드가 읽어 실행하는 빌드 설정. `.claude/` · `.mcp.json`은 CLI가 보호 경로로 따로 막지만(문서) 겹쳐 둔다.
     /// Edit(…) 규칙은 Write 도구에도 걸린다 (2026-10-28 실측, 2.1.311).
     /// </summary>
     public static readonly IReadOnlyList<string> EditDenied =
@@ -106,6 +106,7 @@ public static partial class ClaudeArgs
         "**/CLAUDE.md", "**/CLAUDE.local.md", "**/PROJECT.md", "**/MISTAKES.md", "**/REVIEW_GUIDELINES.md",
         "**/AGENTS*.md", "**/.codex/**", "**/.agents/**",
         "**/*.bat", "**/*.cmd", "**/*.ps1",
+        "**/Directory.*.props", "**/Directory.*.targets", "**/Directory.*.rsp", "**/nuget.config", "**/global.json",
     ];
 
     /// <summary>

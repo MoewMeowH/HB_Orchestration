@@ -48,6 +48,9 @@ public sealed class CodexPartsTests : IDisposable
         // 명령 단계: 작업 폴더 안은 카드 없이 · 보호 경로 · git 폴더는 거절 · 상대 경로는 작업 폴더 기준
         Assert.Equal(CodexPolicy.EditVerdict.Allow, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P("src/a.cs"), "b.txt"], Guards()).Verdict);
         Assert.Equal(CodexPolicy.EditVerdict.Deny, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P("a.txt"), P("CLAUDE.md")], Guards()).Verdict);
+        foreach (var build in new[] { "Directory.Build.targets", "Orchestration/directory.build.props", "Directory.Build.rsp", "Directory.Packages.props", "NuGet.Config", "global.json" }) // 빌드가 위 폴더에서 찾아 읽는다
+            Assert.Equal(CodexPolicy.EditVerdict.Deny, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P(build)], Guards()).Verdict);
+        Assert.Equal(CodexPolicy.EditVerdict.Allow, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P("src/a.csproj")], Guards()).Verdict);
         Assert.Equal(CodexPolicy.EditVerdict.Deny, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P(".git/config")], Guards()).Verdict);
         Assert.Equal(CodexPolicy.EditVerdict.Deny, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, [P("sub/.mcp.json")], Guards()).Verdict);
         Assert.Equal(CodexPolicy.EditVerdict.Deny, CodexPolicy.JudgeEdit(PermissionLevel.Command, _ws, ["../ws/../ws/.claude/x"], Guards()).Verdict);

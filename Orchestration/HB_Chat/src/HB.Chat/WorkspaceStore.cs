@@ -451,7 +451,7 @@ public sealed partial class WorkspaceStore
 
     /// <summary>
     /// 쓰지 않는 이름이면 그 이름 — 편집 금지 규칙(<see cref="ClaudeArgs.EditDenied"/>) 중 이름 규칙(<c>**/이름</c> · <c>**/폴더/**</c>)과 같은 것
-    /// (지시 파일 · .claude · .mcp*.json · appsettings · 스크립트) + <see cref="WriteBlockedFolders"/> · <see cref="WriteBlockedFiles"/>. 대소문자는 가리지 않는다.
+    /// (지시 파일 · .claude · .mcp*.json · appsettings · 스크립트 · 빌드 설정) + <see cref="WriteBlockedFolders"/> · <see cref="WriteBlockedFiles"/>. 대소문자는 가리지 않는다.
     /// </summary>
     public static string? WriteBlockedName(string fullPath) => InsideBlockedName(fullPath) ?? EditDeniedName(fullPath);
 
