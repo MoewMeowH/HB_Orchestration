@@ -72,7 +72,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await using var phone = await PhoneAsync("/Room/" + room.Id, ".run-start a");
         await Click(phone, ".run-start a", "호출 상세");
         await phone.WaitForAsync("location.pathname === '/Runs/caa000000091' && document.querySelectorAll('.verdict').length === 4", "상세");
-        Assert.Equal("← 폰에서 볼 실행", await Texts(phone, ".call > p > a"));
+        Assert.Equal("← 폰에서 볼 실행", await Texts(phone, ".call > p:first-child > a"));
         await FitsAsync(phone);
         await Click(phone, ".call-steps a:nth-child(3)");
         await phone.WaitForAsync("document.querySelector('.call .out.err')?.textContent.includes('시간 안에 답이 없음')", "실패한 단계");
@@ -86,6 +86,28 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await Click(phone, ".rec-tools button", "전체");
         await phone.WaitForAsync("document.querySelectorAll('.rates li').length > 0", "판정 숫자");
         await FitsAsync(phone);
+        phone.AssertNoErrors();
+    }
+
+    /// <summary>폰에서도 밖에서 연 세션을 읽고, 앱의 방은 방으로 간다. 빠른 질문은 없다.</summary>
+    [ReactFact]
+    public async Task Sessions_ReadHere_RoomsOpen_WithoutQuickAsks()
+    {
+        SessionRecords.Write(App, SessionRecords.Id(77), @"F:\outside", DateTime.UtcNow, ChatApp.User("폰에서 읽을 세션", 0), ChatApp.Conductor("답 " + new string('w', 300), 1));
+        var room = App.Room("폰에서 열 방", ChatApp.User("말", 1));
+        var quick = App.Room("숨긴 빠른 질문", ChatApp.User("고래고래", 1));
+        App.Store.Update(quick.Id, r => r with { Quick = true });
+        await using var phone = await PhoneAsync("/Sessions", ".run");
+        await phone.WaitForAsync("!document.querySelector('.rec').textContent.includes('읽는 중')", "다 찬 목록");
+        Assert.DoesNotContain("숨긴 빠른 질문", await Texts(phone, ".run"));
+        await FitsAsync(phone);
+        await Click(phone, $".run-main[href='/Sessions/{SessionRecords.Id(77)}']");
+        await phone.WaitForAsync("document.querySelectorAll('.ses-talk .msg').length === 2", "대화");
+        await FitsAsync(phone);
+        await Click(phone, ".ses > p > a");
+        await phone.WaitForAsync("document.querySelector('.run')?.checkVisibility()", "목록");
+        await Click(phone, $".run-main[href='/Room/{room.Id}']");
+        await phone.WaitForAsync($"location.pathname === '/Room/{room.Id}' && document.querySelector('.msg')", "방");
         phone.AssertNoErrors();
     }
 
@@ -118,7 +140,7 @@ public sealed class ReactPhoneTests(RemoteScreen screen) : IClassFixture<RemoteS
         await Click(phone, ".switch-chip");
         await phone.WaitForAsync("document.querySelector('.switch-chip[aria-checked=true]:not(:disabled)')", "계획 먼저 켬");
         await Click(phone, ".hdr [title='방 메뉴']");
-        Assert.Matches(@"^[^|]*찾기[^|]*\|이름 바꾸기\|이 방 고정\|세션 [^|]*$", await Texts(phone, ".hdr .menu-items > *"));
+        Assert.Matches(@"^[^|]*찾기[^|]*\|이름 바꾸기\|이 방 고정\|세션 정보\|세션 [^|]*$", await Texts(phone, ".hdr .menu-items > *"));
         await AssertMenuFits(phone, ".hdr .menu-items");
         await Click(phone, ".hdr .menu-items button", "이 방 고정");
         await phone.WaitForAsync($"document.querySelector('.pinned [data-room=\"{id}\"]')", "고정됨");

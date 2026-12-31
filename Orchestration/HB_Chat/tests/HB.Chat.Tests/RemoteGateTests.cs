@@ -19,10 +19,13 @@ public sealed class RemoteApp : IDisposable
     public const string Host = "pc.tail1234.ts.net";
     public const string Login = "me@example.com";
 
-    public RemoteApp()
+    public RemoteApp() : this(null) { }
+
+    /// <param name="prepare">앱이 켜지기 전의 데이터 폴더를 채운다.</param>
+    internal RemoteApp(Action<string>? prepare)
     {
         Port = FreePort();
-        App = Start(Port, ("Chat:RebuildSignal", RebuildSignal));
+        App = Start(prepare, Port, ("Chat:RebuildSignal", RebuildSignal));
         Cookie = SignIn();
     }
 
@@ -37,8 +40,10 @@ public sealed class RemoteApp : IDisposable
 
     internal string SignIn() => $"{RemoteLogin.Cookie}={RemoteDevicesTests.Add(Devices, (byte)(Devices.All().Count + 1))}";
 
-    internal static ChatApp Start(int port, params (string Key, string Value)[] settings) =>
-        new([("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login), .. settings]);
+    internal static ChatApp Start(int port, params (string Key, string Value)[] settings) => Start(null, port, settings);
+
+    private static ChatApp Start(Action<string>? prepare, int port, params (string Key, string Value)[] settings) =>
+        new(prepare, [("Chat:Remote:Port", port.ToString()), ("Chat:Remote:Address", $"https://{Host}"), ("Chat:Remote:Login", Login), .. settings]);
 
     /// <summary>비어 있는 포트. Windows가 연결마다 나눠 주는 범위(49152~) 밖에서 고른다 — 안이면 앱이 열기 전에 다른 시험의 연결이 가져갈 수 있다.</summary>
     internal static int FreePort()
@@ -521,7 +526,7 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
                 all.Add($"{page.ViewEnginePath} {h.HttpMethod} {h.Name}");
 
         var open = all.Where(h => h.Split(' ') is [var page, var method, var name] && RemoteGate.IsOpenHandler(page, method, name)).ToList();
-        Assert.Equal(89, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
+        Assert.Equal(98, open.Count); // 표에 적었는데 코드에 없는 이름(오타 · 지운 처리기)도 여기서 드러난다
         Assert.Empty(open.Intersect(Blocked));
         Assert.True(all.SetEquals(open.Concat(Blocked)),
             "폰에서 열지 막을지 정하지 않은 처리기 (열면 RemoteGate.OpenHandlers, 막으면 이 파일의 Blocked에 적는다): " + string.Join(", ", all.Except(open).Except(Blocked))
@@ -567,6 +572,63 @@ public sealed class RemoteGateTests(RemoteApp remote) : IClassFixture<RemoteApp>
         Assert.Contains("\"user:1\"", await pc.Http.GetStringAsync($"/Room/{room.Id}?handler=MessagesJson"));
         App.Store.Update(room.Id, r => r with { Quick = false });
         Assert.Equal(HttpStatusCode.OK, (await Phone($"/Room/{room.Id}?handler=ChatJson")).Code);
+    }
+
+    /// <summary>세션 기록으로도 빠른 질문을 읽을 수 없다.</summary>
+    [Fact]
+    public async Task Phone_NeverGetsQuickAsks_FromSessionRecords()
+    {
+        var room = App.Room("폰에 없는 방", ChatApp.User("고래고래", 1), ChatApp.Tool("mcp__hb-orchestration__run_mode", new() { ["mode"] = "review_main" }, 2), ChatLines.Result("t2", "runId: fa00000001\n답", 3));
+        // 답을 되돌리면 앞 기록이 다른 세션으로 남는다
+        var past = SessionRecords.Id(4242);
+        SessionRecords.Write(App, past, @"F:\outside", DateTime.UtcNow, ChatApp.User("되돌린 고래고래", 0));
+        SessionRecords.Handback(App, past, "q1", "self-reviewer", "빠른 질문의 검토", "넘긴 글", DateTimeOffset.Now.AddHours(-2));
+        App.Store.Update(room.Id, r => r with { Quick = true, LastRunAt = DateTimeOffset.Now, PastSessions = [past] });
+        await SessionRecords.ReadAllAsync(App);
+        using var pc = new AppClient(App);
+        foreach (var url in new[] { "/Sessions?handler=ListJson", "/Sessions?handler=RunJson&run=fa00000001", "/Sessions?handler=ContextsJson" })
+        {
+            Assert.Contains(room.SessionId, await pc.Http.GetStringAsync(url));
+            var (code, text) = await Phone(url);
+            Assert.Equal(HttpStatusCode.OK, code);
+            Assert.DoesNotContain(room.SessionId, text);
+            Assert.DoesNotContain(past, text);
+        }
+        Assert.Contains(past, await pc.Http.GetStringAsync("/Sessions?handler=AgentsJson"));
+        Assert.DoesNotContain(past, (await Phone("/Sessions?handler=AgentsJson")).Text);
+        foreach (var url in new[] { $"/Sessions/{room.SessionId}?handler=DetailJson", $"/Sessions/{room.SessionId.ToUpperInvariant()}?handler=ChatJson", $"/Sessions?handler=ContextJson&room={room.Id}", $"/Sessions/{past}?handler=ChatJson" })
+        {
+            await pc.Http.GetStringAsync(url); // PC에서는 열린다
+            Assert.Equal(HttpStatusCode.NotFound, (await Phone(url)).Code);
+        }
+
+        // 지운 뒤에 기록이나 서브에이전트 결과가 남아도, 앱을 다시 켜도 폰에는 없다
+        Assert.Equal("0", (await Phone("/Sessions?handler=MissingJson")).Text);
+        App.Store.RemoveWhere(r => r.Id == room.Id);
+        foreach (var url in new[] { "/Sessions?handler=ListJson", "/Sessions?handler=AgentsJson" })
+        {
+            Assert.Contains(past, await pc.Http.GetStringAsync(url));
+            Assert.DoesNotContain(past, (await Phone(url)).Text);
+        }
+        Assert.Equal("0", (await Phone("/Sessions?handler=MissingJson")).Text);
+        Assert.Equal(HttpStatusCode.NotFound, (await Phone($"/Sessions/{room.SessionId}?handler=ChatJson")).Code);
+        Assert.Superset(new HashSet<string> { past, room.SessionId }, new RoomStore(Path.Combine(App.Dir, "data", "rooms.json")).QuickSessions());
+    }
+
+    /// <summary>방 목록을 되살린 뒤에는 어느 세션이 빠른 질문이었는지 믿을 수 없다 — 폰에 세션을 주지 않는다.</summary>
+    [Fact]
+    public async Task Phone_GetsNoSessions_WhenRoomListIsUntrusted()
+    {
+        using var broken = new RemoteApp(data => File.WriteAllText(Path.Combine(data, "rooms.json.broken-20270101-000000-000"), "깨진 목록"));
+        Assert.NotNull(broken.App.Store.Untrusted);
+        SessionRecords.Write(broken.App, SessionRecords.Id(1), @"F:\outside", DateTime.UtcNow, ChatApp.User("고래고래", 0));
+        using var tests = new RemoteGateTests(broken);
+        using var pc = new AppClient(broken.App);
+        foreach (var url in new[] { "/Sessions?handler=ListJson", $"/Sessions/{SessionRecords.Id(1)}?handler=ChatJson", "/Sessions?handler=AgentsJson" })
+        {
+            await pc.Http.GetStringAsync(url);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await tests.Phone(url)).Code);
+        }
     }
 
     [Fact]

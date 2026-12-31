@@ -135,16 +135,26 @@ builder.Services.AddSingleton(sp => new CliTools(() => CliTools.Paths.From(sp.Ge
 // 설정 화면 저장소 추가 (규칙 파일은 같은 저장소의 HB_Orchestration이 원본)
 builder.Services.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(),
     Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "..", "..", "HB_Orchestration"))));
-// "기록" 화면 (실행 · 판정): MCP 서버가 남긴 기록과 그 설정을 읽기만 한다. publish 폴더를 설정에서 바꾸면 다시 켤 때부터
+// "기록" 화면 (실행 · 판정 · 세션): MCP 서버와 Claude Code가 남긴 기록과 그 설정을 읽기만 한다. publish 폴더를 설정에서 바꾸면 다시 켤 때부터
 builder.Services.AddOptions<RecordReadOptions>().Configure<IOptions<ChatOptions>, RepoAdder>((o, chat, repos) =>
 {
     o.LogPath = chat.Value.CallLogFile;
     o.McpConfigDir = repos.PublishDir();
+    o.ClaudeProjectsDir = chat.Value.ProjectsRoot;
+    o.ChatAppRoomsPath = Path.Combine(chat.Value.DataFolder, "rooms.json");
+    o.ChatAppUrl = null; // 방은 화면이 스스로 연다
+    o.ChatAutoCompactWindow = chat.Value.AutoCompactWindow;
 });
 builder.Services.AddSingleton<CallLogCache>();
 builder.Services.AddHostedService<CallLogWarmup>();
 builder.Services.AddSingleton<VerdictLogCache>();
 builder.Services.AddSingleton<ModesConfigService>();
+// 세션 기록은 크므로 켤 때 읽지 않는다 — 화면이 처음 물을 때 SessionScan이 한 파일씩 읽는다
+builder.Services.AddSingleton<ClaudeSessionsService>();
+builder.Services.AddSingleton<SessionScan>();
+builder.Services.AddSingleton<SubagentResultsService>();
+builder.Services.AddSingleton<ChatAppRooms>();
+builder.Services.AddSingleton<RoomContextService>();
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<ChatOptions>>();

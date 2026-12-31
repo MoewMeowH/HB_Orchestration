@@ -16,7 +16,7 @@ public sealed record RoomInfoJson(string? Title, string FirstWords, bool Codex, 
     string Workspace, string? Folder, string? Branch, string? BranchFrom,
     string? Session, long? ContextTokens, long? ContextWindow, long? CompactAt, double? CostUsd, long InputTokens, long OutputTokens,
     DateTimeOffset CreatedAt, DateTimeOffset? LastRunAt, string Pack, IReadOnlyList<OptionJson> Packs,
-    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead, RuleSizesJson Rules);
+    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead, RuleSizesJson Rules);
 
 /// <summary>곁칸 "첨부" 한 줄.</summary>
 public sealed record AttachmentJson(string Name, long Bytes, DateTimeOffset At, bool Image);
@@ -78,7 +78,7 @@ public sealed partial class RoomModel
             room.Workspace, WorkspacePath, room.Worktree?.Branch, room.Worktree is { } wt ? $"{wt.RepoRoot} · {wt.BaseCommit[..Math.Min(8, wt.BaseCommit.Length)]}" : null,
             room.IsCodexConductor ? room.CodexThread : room.SessionId, room.ContextTokens, room.ContextWindow, ContextUse.CompactAt(room, options.Value.AutoCompactWindow), (double?)room.TotalCostUsd,
             room.CodexInputTokens, room.CodexOutputTokens, room.CreatedAt, room.LastRunAt, room.StickerPack ?? "", PackOptions(),
-            !room.IsCodexConductor && ClaudeArgs.AllowsAgents(room.Level), Agents, DashboardLink, memo?.Text, memo?.At,
+            !room.IsCodexConductor && ClaudeArgs.AllowsAgents(room.Level), Agents, memo?.Text, memo?.At,
             [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))], RoomHub.WhyNotLead(room) is null, Rules()));
     }
 

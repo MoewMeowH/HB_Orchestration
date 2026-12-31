@@ -5,7 +5,7 @@ import { errorText, post, roomUrl } from "../shared/api";
 import { tokens } from "../shared/format";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
-import { phone } from "../shared/nav";
+import { phone, recordLink, sessionUrl } from "../shared/nav";
 import { keyHint, shortcuts, useKeys } from "../shared/shortcuts";
 import type { ChatState } from "./store";
 
@@ -70,7 +70,7 @@ export function Header(p: HeaderProps) {
             {phone && p.pin && <button type="button" onClick={p.pin.flip}>{p.pin.on ? "이 방 고정 해제" : "이 방 고정"}</button>}
             {!phone && !chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
             {!phone && <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>}
-            {!phone && chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
+            {!chat.codex && <a {...recordLink(sessionUrl(chat.session))} title="이 세션에서 부른 외부 실행과 불러온 지침">세션 정보</a>}
             {p.quick ? <button type="button" onClick={p.quick.remove}>빠른 질문 지우기</button>
               : !phone && chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
             <span className="mono muted menu-note" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>

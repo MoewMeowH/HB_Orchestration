@@ -376,7 +376,8 @@ public sealed class ChatRoomService(
         return best.ToDictionary(kv => kv.Key, kv => new RunRoom(kv.Value.Session, kv.Value.Rank == Estimated), StringComparer.Ordinal);
     }
 
-    private static HashSet<string> EstimatedRunIds(TranscriptSummary session, IReadOnlyDictionary<TranscriptSummary, List<RunLink>> links)
+    /// <summary>추정으로만 이어진 실행.</summary>
+    public static HashSet<string> EstimatedRunIds(TranscriptSummary session, IReadOnlyDictionary<TranscriptSummary, List<RunLink>> links)
     {
         if (!links.TryGetValue(session, out var list)) return [];
         var confirmed = list.Where(l => l.Kind == RunLinkKind.Confirmed && l.RunId is not null).Select(l => l.RunId!).ToHashSet(StringComparer.Ordinal);
@@ -384,7 +385,8 @@ public sealed class ChatRoomService(
             .Select(l => l.RunId!).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static List<string> RunIdsFor(TranscriptSummary session, IReadOnlyDictionary<TranscriptSummary, List<RunLink>> links)
+    /// <summary>세션에 이어진 실행 (확정 · 추정 · 판정).</summary>
+    public static List<string> RunIdsFor(TranscriptSummary session, IReadOnlyDictionary<TranscriptSummary, List<RunLink>> links)
     {
         var ids = new HashSet<string>(session.VerdictRunIds, StringComparer.Ordinal);
         if (links.TryGetValue(session, out var list))

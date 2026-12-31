@@ -1,10 +1,10 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { DayTokensJson, RoomRow, RunItemJson, RunListJson, RunStepJson } from "../api-types";
 import { shortTime, tokens } from "../shared/format";
 import { inApp, type Go } from "../shared/nav";
 import { useJson } from "../shared/useRoomJson";
 import { Call } from "./Call";
-import { callUrl, percent, Pick, took, useKeepFresh } from "./parts";
+import { callUrl, percent, Pick, took, useKeepFresh, useKeptPlace } from "./parts";
 
 const periods = [["1", "24시간"], ["7", "7일"], ["30", "30일"], ["0", "전체"]] as const;
 const step = 60; // 한 번에 받는 실행 수
@@ -37,11 +37,7 @@ export function RunList({ call, query, rooms, go }: { call: string | null; query
   const { data, error, reload } = useJson<RunListJson>(`/Runs?handler=ListJson&days=${encodeURIComponent(filter.days)}&take=${take}${url.replace("?", "&")}`, call === null, 0);
   useKeepFresh(call === null, reload);
 
-  const box = useRef<HTMLDivElement>(null);
-  const left = useRef(0); // 상세를 열 때 목록이 내려가 있던 만큼
-  const page = () => box.current!.closest(".page")!;
-  useLayoutEffect(() => { page().scrollTop = call === null ? left.current : 0; }, [call]);
-  const open: Go = (to) => { left.current = page().scrollTop; go(to); };
+  const { box, open } = useKeptPlace(call !== null, go);
 
   const pick = (change: Partial<Filter>) => {
     const to = "/Runs" + queryOf({ ...filter, ...change });

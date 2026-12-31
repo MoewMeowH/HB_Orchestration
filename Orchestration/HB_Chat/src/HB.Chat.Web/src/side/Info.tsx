@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { OptionJson, RoomInfoJson } from "../api-types";
 import { errorText, HttpError, post } from "../shared/api";
 import { fileSize, longTime, shortTime, tokens } from "../shared/format";
-import { phone } from "../shared/nav";
+import { phone, recordLink, sessionUrl } from "../shared/nav";
 import type { useRoomJson } from "../shared/useRoomJson";
 import { LevelHelp } from "../shared/rules";
 import type { AskRest } from "./live";
@@ -123,7 +123,7 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
         </>
       ) : (
         <>
-          <Fact name="세션" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요"><span className="mono">{info.session}</span></Fact>
+          <Fact name="세션" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요"><span className="mono">{info.session}</span> {info.session && <a {...recordLink(sessionUrl(info.session))}>실행 · 지침 보기</a>}</Fact>
           <Fact name="컨텍스트" title={`쓴 양 / 자동으로 압축되는 곳 (토큰, 어림)${info.contextWindow ? `\n모델 최대 ${tokens(info.contextWindow)}` : ""}`}>{info.contextTokens == null ? "—" : tokens(info.contextTokens)}{info.contextTokens != null && !!info.compactAt && ` / ${tokens(info.compactAt)}`}</Fact>
           <Fact name="비용" title="이 방 누적 예상 비용 (claude 추정)">{info.costUsd == null ? "—" : `≈$${info.costUsd.toFixed(3)}`}</Fact>
         </>
@@ -146,7 +146,6 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
       )}
       {info.allowsAgents && <Fact name="서브에이전트">{info.agents?.length ? info.agents.join(" · ") : "이 방이 한 번 돈 뒤에 보여요"} <span className="muted">(이 방 권한 안에서만)</span></Fact>}
       {!info.allowsAgents && !info.codex && info.level === "Command" && <Fact name="서브에이전트"><span className="muted">명령 방에서는 쓰지 않아요 — 에이전트가 명령 승인을 건너뛸 수 있어서예요 (읽기 · 앱 방에서 써요).</span></Fact>}
-      {!phone && info.dashboard && <Fact name="대시보드"><a href={info.dashboard} target="_blank" rel="noopener">채팅방 열기</a></Fact>}
     </dl>
   );
 }

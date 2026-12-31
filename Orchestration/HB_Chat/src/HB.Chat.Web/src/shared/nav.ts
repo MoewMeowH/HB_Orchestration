@@ -14,6 +14,9 @@ export const newRoomPage = phone ? "/#new" : "/";
 
 export const roomPage = (id: string) => `/Room/${encodeURIComponent(id)}${mini ? "?view=mini" : ""}`;
 
+/** 세션 하나의 기록 — 이어진 실행 · 불러온 지침 · 대화. run은 대화에서 먼저 보일 실행. */
+export const sessionUrl = (id: string, run?: string) => `/Sessions/${encodeURIComponent(id)}${run ? `?run=${encodeURIComponent(run)}` : ""}`;
+
 /** 화면 안에서 옮겨 간다 (다시 불러오지 않고). */
 export type Go = (url: string) => void;
 

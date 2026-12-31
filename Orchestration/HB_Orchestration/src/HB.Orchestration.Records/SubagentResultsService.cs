@@ -181,14 +181,19 @@ public sealed class SubagentResultsService(IOptions<RecordReadOptions> options, 
         }
     }
 
+    /// <summary>그 결과들 가운데 최근에 넘겼는데 기록 없음인 수. 넘긴 시각을 모르는 결과는 기간 안으로 센다 (화면과 같은 규칙).</summary>
+    public static int UnrecordedRecent(IReadOnlyList<SubagentView> views)
+    {
+        var since = DateTimeOffset.Now - RecentWindow;
+        return views.Count(v => v.Link.Kind == SubagentLinkKind.None && (v.Result.ReturnedAt is null || v.Result.ReturnedAt >= since) && !MaybePending(v));
+    }
+
     /// <summary>최근 RecentWindow 안에 넘긴 결과 중 기록 없음 수 (첫 화면 안내, 진행 중일 수 있는 것은 뺌). 실패해도 0.</summary>
     public int UnrecordedRecent(IReadOnlyList<CallRecord> calls)
     {
         try
         {
-            var since = DateTimeOffset.Now - RecentWindow;
-            // 넘긴 시각을 모르는 결과는 기간 안으로 센다 (화면과 같은 규칙).
-            return Load(calls).Views.Count(v => v.Link.Kind == SubagentLinkKind.None && (v.Result.ReturnedAt is null || v.Result.ReturnedAt >= since) && !MaybePending(v));
+            return UnrecordedRecent(Load(calls).Views);
         }
         catch (Exception ex)
         {
